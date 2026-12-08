@@ -1,0 +1,75 @@
+name: Policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled, milestoned, demilestoned]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: No AI attribution in commits, title or body
+        # Dependabot copies third party release notes, which are not our attribution
+        # The bare word Claude is allowed: CLAUDE.md and Claude Code are part of this repository
+        if: github.actor != 'dependabot[bot]'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pattern='co-authored-by|(generated|made|created) (with|by|using) \[?claude|noreply@anthropic\.com|🤖'
+          fail=0
+          if printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | grep -qiE "$pattern"; then
+            echo "PR title or body contains a forbidden attribution."
+            fail=1
+          fi
+          if git log "$BASE_SHA..$HEAD_SHA" --format=%B | grep -qiE "$pattern"; then
+            echo "A commit message contains a forbidden attribution."
+            fail=1
+          fi
+          exit $fail
+
+      - name: Bilingual PR title
+        if: github.actor != 'dependabot[bot]'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|docs|chore|refactor|test|ci|perf|build'
+          regex="^($types)(\([a-z0-9-]+\))?: .{3,} / .{3,}( \(#[0-9]+\))?$"
+          if ! echo "$PR_TITLE" | grep -qE "$regex"; then
+            echo "Title format: type(scope): English title / título en español"
+            exit 1
+          fi
+
+      - name: Bilingual PR body
+        if: github.actor != 'dependabot[bot]'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          echo "$PR_BODY" | grep -q '## Resumen' || { echo "Missing section: Resumen"; exit 1; }
+          echo "$PR_BODY" | grep -q '## Summary' || { echo "Missing section: Summary"; exit 1; }
+
+      - name: Labels and milestone inherited from the issue
+        if: github.actor != 'dependabot[bot]'
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          MILESTONE: ${{ github.event.pull_request.milestone.title }}
+        run: |
+          fail=0
+          for prefix in "type: " "area: " "phase: "; do
+            echo ",$LABELS" | grep -q ",$prefix" || { echo "Missing a label that starts with: $prefix"; fail=1; }
+          done
+          [ -n "$MILESTONE" ] || { echo "Missing milestone"; fail=1; }
+          [ "$fail" = 0 ] || echo "Copy the labels and the milestone from the issue the PR closes."
+          exit $fail

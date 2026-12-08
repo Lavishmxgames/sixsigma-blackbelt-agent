@@ -1,0 +1,40 @@
+name: Bug / Error
+description: The agent or a script gives a wrong result or fails / El agente o un script da un resultado incorrecto o falla
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        * No pegues datos reales de la empresa, usa datos inventados con la misma forma
+        * Do not paste real company data, use invented data with the same shape
+  - type: textarea
+    id: es
+    attributes:
+      label: Descripcion (ES)
+      description: Que paso, como reproducirlo y que se esperaba
+    validations:
+      required: true
+  - type: textarea
+    id: en
+    attributes:
+      label: Description (EN)
+      description: What happened, how to reproduce it and what was expected
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Reference value / Valor de referencia
+      description: For a wrong number, the expected value and where it comes from, for example Minitab / Para un numero incorrecto, el valor esperado y de donde sale
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase / Fase
+      options:
+        - "0 Definicion"
+        - "1 Arranque del Green Belt"
+        - "2 Estadistica"
+        - "3 Material de aprendizaje"
+        - "4 Integraciones"
+    validations:
+      required: true

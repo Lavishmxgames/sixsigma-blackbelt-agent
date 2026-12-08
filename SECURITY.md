@@ -1,19 +1,19 @@
-# Política de seguridad
+Español: [SECURITY.es.md](SECURITY.es.md)
 
-## Reportar una vulnerabilidad
+# Security policy
 
-**No abras un issue con detalles del problema.** Contacta al propietario del repositorio ([@Lavishmxgames](https://github.com/Lavishmxgames)) por un canal privado ya acordado y envía:
+## Report a vulnerability
 
-- Descripción del problema y su impacto.
-- Pasos para reproducirlo.
+* Do not open an issue with details of the problem
+* Contact the owner ([@Lavishmxgames](https://github.com/Lavishmxgames)) through a private channel you already agreed on
+* Send a description, its impact and the steps to reproduce it
+* Only the `main` branch receives fixes
 
-Solo la rama `main` recibe correcciones.
+## Project data
 
-## Datos de los proyectos
-
-- Este repositorio es **privado**. Los datos de `proyectos/` (mediciones, defectos, costos, nombres) pertenecen a la organización.
-- Solo se da acceso a quien participa en los proyectos: Black Belt, Green Belts y champions.
-- El agente trabaja con Claude: los archivos que lee se envían al modelo para analizarlos. Usa este agente solo con datos que la política de tu organización permita procesar con Claude.
-- No pegues datos reales en issues ni pull requests: usa datos inventados con la misma forma.
-- Si un proyecto tiene datos especialmente sensibles, anonimízalos (p. ej. `Operador A` en lugar de nombres) o descomenta en `.gitignore` la regla que excluye `proyectos/*/datos/`.
-- CI revisa cada cambio con Gitleaks para detectar secretos.
+* This repository is private. The data in `proyectos/` (measurements, defects, costs, names) belongs to the organization
+* Only people who take part in the projects get access: the Black Belt, the Green Belts and the champions
+* The agent works with Claude: the files it reads are sent to the model to be analyzed. Use it only with data that the organization's policy allows to be processed with Claude
+* Never paste real data in issues or pull requests, use invented data with the same shape
+* For very sensitive projects, anonymize the data (for example `Operador A` instead of names) or uncomment the rule in `.gitignore` that leaves `proyectos/*/datos/` out
+* CI scans every change with Gitleaks and audits the Python dependencies

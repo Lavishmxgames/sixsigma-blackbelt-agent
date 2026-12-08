@@ -4,4 +4,4 @@
 |---|---|---|---|---|---|---|---|---|
 | | | | | | | | | |
 
-Sistema de medición validado (MSA): ☐ Sí — resultado: ____  ☐ Pendiente
+Sistema de medición validado (MSA): [ ] Sí, resultado: ____  [ ] Pendiente

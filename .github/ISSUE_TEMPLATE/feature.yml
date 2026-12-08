@@ -1,0 +1,37 @@
+name: Feature / Funcionalidad
+description: A new tool, criterion, template or skill for the agent / Una herramienta, criterio, plantilla o skill nueva para el agente
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: es
+    attributes:
+      label: Descripcion (ES)
+      description: Que se necesita y por que
+    validations:
+      required: true
+  - type: textarea
+    id: en
+    attributes:
+      label: Description (EN)
+      description: What is needed and why
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria / Criterios de aceptacion
+      placeholder: "* [ ] ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase / Fase
+      options:
+        - "0 Definicion"
+        - "1 Arranque del Green Belt"
+        - "2 Estadistica"
+        - "3 Material de aprendizaje"
+        - "4 Integraciones"
+    validations:
+      required: true

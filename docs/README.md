@@ -1,0 +1,9 @@
+Español: [README.es.md](README.es.md)
+
+# Documentation
+
+* [setup.md](setup.md): install the tools and start working with the agent
+* [work-batches.md](work-batches.md): how issues are grouped and taken in batches
+* [adr/](adr/): decisions that are costly to reverse
+  * [0001](adr/0001-agent-as-a-claude-code-repository.md): the agent is a Claude Code repository
+  * [0002](adr/0002-agent-content-in-spanish.md): the agent's content is in Spanish

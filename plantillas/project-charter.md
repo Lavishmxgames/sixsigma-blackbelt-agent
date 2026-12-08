@@ -13,9 +13,9 @@
 <!-- Qué pasa, dónde, desde cuándo y cuánto. Sin causas ni soluciones. -->
 
 ## Métrica principal (Y)
-- Definición operacional:
-- Unidad / fórmula:
-- Línea base (valor y periodo):
+* Definición operacional:
+* Unidad / fórmula:
+* Línea base (valor y periodo):
 
 ## Meta (SMART)
 <!-- De X a Y para la fecha Z. -->
@@ -24,8 +24,8 @@
 <!-- Por qué importa: costo de la mala calidad, cliente, seguridad. Beneficio estimado y cómo se calcula. -->
 
 ## Alcance
-- Dentro:
-- Fuera:
+* Dentro:
+* Fuera:
 
 ## Equipo
 | Nombre | Rol | % dedicación |

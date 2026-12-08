@@ -1,45 +1,119 @@
+Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
+
 # Contributing
 
-Binding for every person and AI session.
+* Setup guide: [docs/setup.md](docs/setup.md)
+* README: [README.md](README.md)
+* Documentation index: [docs/README.md](docs/README.md)
 
 ## Hard rules
 
-* Commits use the owner's git identity
-* Never commit directly to `main`. Merges are squash merges, made only after the owner explicitly confirms
-* Never add a co-author line, a tool signature or a mention of an AI tool as an author to commits, PRs, issues, comments or reviews
-* The hook in `.githooks/commit-msg` enforces it for commits. Turn it on once per clone: `git config core.hooksPath .githooks`
-* No secrets and no real company or personal data in issues, PRs or tests: use invented data with the same shape
-* Project data in `proyectos/` stays in this private repository and is never sent to outside services
+* Never add a co-author line, a signature or any mention of an AI tool to commits, PRs, issues, comments or reviews
+* The local hook in `.githooks/commit-msg` and the Policy workflow in CI enforce this
+* Turn the hook on once per clone: `git config core.hooksPath .githooks`
+* Never put real company data in issues, PRs or tests. Use invented data with the same shape
+* Project data in `proyectos/` stays in this private repository and is never sent to outside services other than the model the agent runs on
 
-## Language
+## Language of the documents
 
-* English: commits, branch names, issue titles, code comments, tests, and this file
-* Spanish: the agent's content, because the Green Belts work in Spanish: `CLAUDE.md`, `.claude/skills/`, `conocimiento/`, `plantillas/`, `proyectos/` and the script's output
-* Spanish and English: PR titles, PR descriptions, issue bodies and READMEs. In PRs, Spanish goes first
+* Every document is written in plain, polite, clear and short English, in `NAME.md`
+* Next to it sits a Spanish counterpart, `NAME.es.md`, with the same structure and headings
+* The Spanish text is natural neutral Spanish with accents and the letter n with tilde, not a machine translation
+* Each file has one link line to its counterpart within its first 5 lines. ADRs put it right below the title
+  * In the English file: `Español: [NAME.es.md](NAME.es.md)`
+  * In the Spanish file: `English: [NAME.md](NAME.md)`
+* ADRs are the exception. The Spanish counterpart has only the status, a short summary and the decision, in 2 to 4 lines
+* The agent's content is Spanish only and has no counterpart: `conocimiento/`, `plantillas/`, `proyectos/` and `.claude/skills/`, see [ADR 0002](docs/adr/0002-agent-content-in-spanish.md)
+* `CLAUDE.md`, `.claude/agents/` and `docs/adr/0000-template.md` have no counterpart either
+* The Spanish counterpart is updated in the same PR as the English file
 
-## Commits and branches
+### Check the pairs
 
-* Conventional Commits in English: `type(scope): subject`, imperative, up to 72 characters, one logical change each
-* Types: feat, fix, docs, chore, refactor, test, perf, ci, build
-* Suggested scopes: `agent`, `skills`, `knowledge`, `templates`, `stats`, `projects`
-* Branches: `type/short-name`, from an up to date `main`, for example `feat/xbar-r-chart`
-* The history is not rewritten
+* Run `python3 scripts/check_docs_pairs.py` from the repository root
+* It fails when a file has no counterpart, or when the first 5 lines have no link to it
+* CI runs it on every pull request
+
+## Writing style
+
+* Polite, human, clear, short and concise
+* Short sentences and short paragraphs
+* Bullet points with `*`, never `-` and never long paragraphs
+* No dashes as punctuation. A hyphen is fine inside compound words, file names, command flags and code
+* No em dashes or en dashes, no emojis, no decorative symbols, no exclamation marks, no hype
+* No history stories in reference docs, say what is true now
+* PR bodies and review comments follow a different order: Spanish first, then English
+
+## Commits
+
+* Language: English
+* Format: Conventional Commits, for example `feat(stats): add the Pareto chart`
+* Types: feat, fix, docs, chore, refactor, test, ci, perf, build
+* Scopes: `agent`, `skills`, `knowledge`, `templates`, `stats`, `projects`, `repo`, `ci`, `docs`
+* One logical change per commit
+* Short subject, up to 72 characters, imperative mood
+* The hook checks the format and the attribution rule
+
+## Branches
+
+* `feat/short-name`, `fix/short-name`, `chore/short-name`, `docs/short-name`
+* Work from an issue
+* `main` is protected by convention only: changes go through pull requests and are squash merged
+* GitHub branch protection is not available for this private repository on a free plan
+* `.github/CODEOWNERS` lists the owner of every path
 
 ## Pull requests
 
-* Title: `type(scope): English title / título en español`
-* Body: the template, `## Resumen` first and then `## Summary`
-* Link an issue with `Closes #N`, or `Part of #N` when it is partial
+* Title format: `type(scope): English title / título en español`
+  * A slash with one space on each side separates the two languages
+  * The Policy workflow checks this format
+* No number needed in the title, GitHub adds `(#N)` at the end when squashing
+* Body is bilingual: `## Resumen` first, then `## Summary`. Use the template in `.github/PULL_REQUEST_TEMPLATE.md`
+* Link the issue with `Closes #n`
+* Labels and milestone are copied from the issue the PR closes
+  * The Policy workflow checks for a `type:`, an `area:` and a `phase:` label and a milestone
+* Use `status: needs review` while waiting for a review and `status: blocked` when it cannot move
+* Squash merge, CI must be green, and only after the owner confirms
 
-## Verify before saying done
+## Verify before asking for review
 
-```bash
-.venv/bin/python -m unittest discover -s tests -v
-```
-
-* A statistical change needs a test whose expected value is computed by hand or checked against a reference tool (for example Minitab)
+* Run `scripts/check-local.sh`: the tests and the document pairs
+* A statistical change needs a test whose expected value is computed by hand or checked against a reference tool such as Minitab
+* A test for new behavior must fail against the previous code
 * Say what could not be checked
 
-## Changes that steer the agent
+### When CI cannot run because of billing
 
-`CLAUDE.md`, `.claude/`, `conocimiento/` and `.githooks/` are instructions for every future session and the criteria the agent uses to judge projects: read a change to them in full before approving it.
+* If every job fails to start with the message about failed payments or the spending limit, it is a billing block and not a code failure
+* The owner may merge only if `scripts/check-local.sh` passes on the exact head commit, after merging the latest `main`, and an independent review approved
+* When billing is fixed, CI runs again, and any failure is fixed in a new PR
+
+## Reviews and comments
+
+* Every review comment is written in Spanish first, then in English
+* An independent review is done by the `reviewer-qa-security` agent, and by a human when one is available
+* Changes to `CLAUDE.md`, `.claude/`, `conocimiento/` and `.githooks/` steer every future session and the way the agent judges projects. Read them in full and have the Black Belt approve them
+* Example:
+
+```
+ES
+* Gracias por el cambio. ¿Podrías agregar una prueba con un valor calculado a mano?
+
+EN
+* Thanks for the change. Could you add a test with a hand-computed value?
+```
+
+## Issues and labels
+
+* Use the templates, one per type
+* Labels: `type:`, `area:`, `priority:`, `phase:`, and `status:` or `risk:` when it applies
+* The script `scripts/setup-github.sh` creates the project labels and the milestones. The GitHub default labels are not used
+* Dependabot pull requests get `type: chore` and `area: infra`
+* Every issue belongs to a milestone that matches a roadmap phase
+* `status: needs owner` is for issues that wait for the owner: a decision, an account or an approval
+* `status: blocked` is for issues and pull requests that cannot move
+* `tanda: NAME` puts an issue in a work batch. One per issue. See [docs/work-batches.md](docs/work-batches.md)
+* `risk: company data` means the change needs the independent security review. Apply it when the change:
+  * changes how project data is read, stored, exported or sent to an outside service
+  * changes `.gitignore` rules for `proyectos/`
+  * adds a connector or integration, such as Notion
+* Do not apply it to wording, templates, docs, dependency updates or tests with invented data

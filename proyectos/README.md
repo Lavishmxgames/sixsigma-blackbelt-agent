@@ -9,7 +9,7 @@ cp -r proyectos/_plantilla-proyecto proyectos/2026-nombre-corto
 o pídeselo al agente: *"Crea el proyecto 2026-scrap-linea-3"*.
 
 Cada proyecto tiene:
-- `estado.md`: fase, decisiones y pendientes (el agente lo lee y actualiza)
-- `entregables/`: charter, SIPOC, FMEA, análisis…
-- `datos/`: CSV/Excel con los datos crudos
-- `revisiones/`: reportes de tollgate y auditoría
+* `estado.md`: fase, decisiones y pendientes (el agente lo lee y actualiza)
+* `entregables/`: charter, SIPOC, FMEA, análisis…
+* `datos/`: CSV/Excel con los datos crudos
+* `revisiones/`: reportes de tollgate y auditoría
