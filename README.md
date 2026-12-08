@@ -27,7 +27,7 @@ An AI agent that works as a Six Sigma Black Belt for Green Belt projects. It run
 |---|---|
 | `CLAUDE.md` | Project rules, imports the agent's role |
 | `.claude/skills/` | Workflows: coaching, do and explain, tollgate, audit, statistics |
-| `.claude/agents/` | Agents that change the repository: dev, reviewer, tech lead |
+| `.claude/agents/` | Agents that change the repository: principal dev, principal QA, reviewer, tech lead |
 | `conocimiento/` | Agent role, DMAIC and DMADV checklists, audit rubric, tool guide |
 | `plantillas/` | Charter, SIPOC, data plan, FMEA, C&E matrix, control plan |
 | `herramientas/` | `sixsigma_stats.py` and its dependencies |

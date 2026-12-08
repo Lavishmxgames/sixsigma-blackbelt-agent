@@ -90,6 +90,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 ## Reviews and comments
 
 * Every review comment is written in Spanish first, then in English
+* `principal-qa` verifies the change and writes a QA report in the PR, see [docs/agents-and-review.md](docs/agents-and-review.md)
 * An independent review is done by the `reviewer-qa-security` agent, and by a human when one is available
 * Changes to `CLAUDE.md`, `.claude/`, `conocimiento/` and `.githooks/` steer every future session and the way the agent judges projects. Read them in full and have the Black Belt approve them
 * Example:

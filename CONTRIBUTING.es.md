@@ -90,6 +90,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 ## Revisiones y comentarios
 
 * Cada comentario de revisión se escribe primero en español y luego en inglés
+* `principal-qa` verifica el cambio y deja un reporte de QA en el PR, ver [docs/agents-and-review.es.md](docs/agents-and-review.es.md)
 * La revisión independiente la hace el agente `reviewer-qa-security`, y una persona cuando hay alguien disponible
 * Los cambios a `CLAUDE.md`, `.claude/`, `conocimiento/` y `.githooks/` guían todas las sesiones futuras y la forma en que el agente juzga los proyectos. Léelos completos y que el Black Belt los apruebe
 * Ejemplo:
