@@ -1,0 +1,28 @@
+#!/bin/sh
+# Rejects tool signatures and messages that are not Conventional Commits. Rules: CONTRIBUTING.md
+# The bare name of a tool is allowed, because CLAUDE.md and .claude/ are paths of this repository.
+
+# Signatures are matched at the start of a line, also behind Markdown or quote marks, and the linked form and the
+# address anywhere. Only the diff of a verbose commit, below the scissors line, is left out.
+signature='^[[:space:]>*_#-]*(co-authored-by[[:space:]]*:|[a-z-]+-by:.*(claude|anthropic)|(generated|made|created) (with|by|using) \[?claude|🤖)|generated with \[claude code\]\(|🤖 generated|noreply@anthropic\.com'
+if awk '/^diff --git / && scissors {exit} /^# -+ >8 -+$/ {scissors=1} {print}' "$1" | grep -qiE "$signature"; then
+  echo "Commit rejected: remove the co-author line or tool signature."
+  echo "Commit rechazado: quita el coautor o la firma de la herramienta."
+  exit 1
+fi
+
+# The first line, without the diff below the scissors and the comment lines that git drops.
+first_line=$(sed '/^# -* >8 -*$/,$d' "$1" | grep -v '^#' | head -n 1)
+
+# Messages that git writes by itself, and fixups that are squashed later.
+if printf '%s\n' "$first_line" | grep -qE '^(Merge (branch|branches|remote-tracking branch|pull request|tag|commit) |Merge [A-Za-z0-9._-]+/|(Revert|Reapply) "|(fixup|squash|amend)! )'; then
+  exit 0
+fi
+
+if ! printf '%s\n' "$first_line" | grep -qE '^(feat|fix|docs|chore|refactor|test|perf|ci|build)(\([A-Za-z0-9_-]+\))?!?: .{3,}'; then
+  echo "Commit rejected: use Conventional Commits, for example: feat(app): add the wish list"
+  echo "Commit rechazado: usa Conventional Commits, por ejemplo: feat(app): add the wish list"
+  exit 1
+fi
+
+exit 0

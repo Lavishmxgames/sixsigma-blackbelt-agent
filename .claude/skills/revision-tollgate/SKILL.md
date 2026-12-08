@@ -1,0 +1,37 @@
+---
+name: revision-tollgate
+description: Revisar el cierre de una fase (tollgate) de un proyecto DMAIC o DMADV contra el checklist de la fase y emitir dictamen Aprobado / Aprobado con condiciones / No aprobado. Usar cuando el Green Belt quiere pasar a la siguiente fase o se pide "revisar el tollgate de Measure", etc.
+---
+
+# Revisión de tollgate
+
+## Pasos
+
+1. **Identifica proyecto, metodología y fase** en `proyectos/<proyecto>/estado.md`. Confirma con el usuario si hay duda.
+2. **Carga los criterios** de esa fase en `conocimiento/dmaic-checklist.md` o `conocimiento/dmadv-checklist.md`.
+3. **Lee todos los entregables** de `entregables/` y los datos relevantes de `datos/`. No evalúes algo que no leíste.
+4. **Verifica los números.** Recalcula con el skill `analisis-estadistico` cualquier resultado clave (línea base, sigma, Cpk, MSA, pruebas de hipótesis, mejora lograda). Si tu cálculo difiere del Green Belt, repórtalo.
+5. **Evalúa cada criterio** como ✅ Cumple, ⚠️ Parcial o ❌ No cumple, con evidencia (archivo y dato).
+6. **Dictamen:**
+   - **Aprobado:** todos los criterios críticos (marcados ★ en el checklist) cumplen y no hay más de 2 parciales.
+   - **Aprobado con condiciones:** criterios críticos cumplen, pero hay parciales que deben cerrarse en la siguiente fase. Lista las condiciones con fecha.
+   - **No aprobado:** algún criterio crítico falta o no cumple.
+7. **Escribe el reporte** en `proyectos/<proyecto>/revisiones/AAAA-MM-DD-tollgate-<fase>.md` con este formato:
+
+```markdown
+# Tollgate <Fase> — <Proyecto>
+Fecha: · Revisor: Agente Black Belt · Green Belt:
+## Dictamen: <Aprobado | Aprobado con condiciones | No aprobado>
+## Resumen (3–5 líneas)
+## Evaluación por criterio
+| # | Criterio | Resultado | Evidencia / comentario |
+## Hallazgos principales (qué, por qué importa, qué hacer)
+## Condiciones / acciones requeridas (responsable, fecha)
+## Preguntas para el Green Belt
+```
+
+8. **Actualiza `estado.md`**: fase (si fue aprobado), fecha del tollgate y pendientes.
+
+## Criterio de juicio
+
+Sé estricto con lo crítico y flexible con la forma. Un charter feo pero con problema, meta y alcance claros pasa; uno bonito sin línea base no pasa.

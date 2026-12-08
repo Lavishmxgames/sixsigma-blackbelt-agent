@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability / Reportar una vulnerabilidad
+    url: https://github.com/Lavishmxgames/sixsigma-blackbelt-agent/security/policy
+    about: Do not open an issue with security details. Read the policy first. / No abras un issue con detalles de seguridad. Lee primero la política.

@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Datos sensibles: descomenta si NO quieres versionar los datos crudos de los proyectos
+# proyectos/*/datos/*
+# !proyectos/*/datos/.gitkeep
+
+# Sistema / editor
+.DS_Store
+.vscode/
+.claude/settings.local.json
