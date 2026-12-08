@@ -160,6 +160,19 @@ class TestPruebas(ConCsv):
         self.assertGreater(res["R2"], 0.99)
 
 
+class TestLeer(ConCsv):
+    def test_single_column_csv(self):
+        df = ss.leer(self.csv(pd.DataFrame({"Y": [1.5, 2.5, 3.5]})))
+        self.assertEqual(list(df.columns), ["Y"])
+
+    def test_semicolon_csv_from_spanish_excel(self):
+        ruta = Path(self.dir.name) / "excel.csv"
+        ruta.write_text("﻿Turno;Y\nA;1,5\nB;2\n", encoding="utf-8")
+        df = ss.leer(str(ruta))
+        self.assertEqual(list(df.columns), ["Turno", "Y"])
+        self.assertEqual(df["Y"].tolist(), [1.5, 2.0])
+
+
 class TestCli(unittest.TestCase):
     def test_json_output(self):
         out = subprocess.run([sys.executable, str(SCRIPT), "sigma", "--defectos", "10", "--unidades", "1000", "--json"],

@@ -24,7 +24,13 @@ def leer(ruta: str) -> pd.DataFrame:
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
         return pd.read_excel(p)
-    return pd.read_csv(p, sep=None, engine="python")
+    # El separador se elige por el encabezado (coma, punto y coma o tabulador). La detección
+    # automática de pandas falla con archivos de una sola columna.
+    with open(p, encoding="utf-8-sig") as f:
+        encabezado = f.readline()
+    sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
+    # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
+    return pd.read_csv(p, sep=sep, decimal="," if sep == ";" else ".", encoding="utf-8-sig")
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
