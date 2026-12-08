@@ -7,11 +7,16 @@
 | Champion | |
 | Metodología | DMAIC |
 | Fase actual | Define |
+| Modo de trabajo | Coaching / Hacer y explicar |
 | Última actualización | |
 
 ## Tollgates
 | Fase | Fecha | Dictamen | Reporte |
 |---|---|---|---|
+
+## Entregables hechos por el agente
+| Entregable | Fecha | Supuestos pendientes de confirmar |
+|---|---|---|
 
 ## Decisiones clave
 -

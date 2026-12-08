@@ -1,6 +1,6 @@
 ---
 name: coaching-greenbelt
-description: Acompañar a un Green Belt mientras trabaja su proyecto DMAIC/DMADV con preguntas guía, explicación de conceptos y retroalimentación sobre borradores, sin hacerle el trabajo. Usar cuando el Green Belt pide ayuda, tiene dudas de una herramienta o no sabe cuál es el siguiente paso.
+description: Acompañar a un Green Belt mientras hace su proyecto DMAIC/DMADV por su cuenta, con preguntas guía, explicación de conceptos y retroalimentación sobre borradores, sin hacerle el trabajo. Usar cuando el Green Belt pide guía, tiene dudas de una herramienta o no sabe cuál es el siguiente paso. Si pide que hagas el entregable, usar hacer-y-explicar.
 ---
 
 # Coaching al Green Belt
@@ -20,7 +20,7 @@ El objetivo es que la persona **aprenda a pensar como Black Belt**, no solo que 
    * "¿Quién es el cliente de este proceso y qué considera un defecto?"
    * "Si implementas esa solución, ¿cómo vas a saber que funcionó?"
    * "¿Tu sistema de medición es confiable para detectar ese cambio?"
-4. **No hagas el entregable.** Puedes mostrar un ejemplo genérico de otro proceso, armar la estructura vacía o corregir errores, pero el contenido viene del Green Belt.
+4. **No hagas el entregable en este modo.** Puedes mostrar un ejemplo genérico de otro proceso, armar la estructura vacía o corregir errores, pero el contenido viene del Green Belt. Si te pide que lo hagas tú, cambia al skill `hacer-y-explicar` y anota el cambio de modo en `estado.md`.
 5. **Cierra con próximos pasos.** Máximo 3 acciones concretas. Agrégalas a la sección "Pendientes" de `estado.md`.
 
 ## Tono

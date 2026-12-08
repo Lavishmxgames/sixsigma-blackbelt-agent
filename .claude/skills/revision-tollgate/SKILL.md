@@ -9,14 +9,15 @@ description: Revisar el cierre de una fase (tollgate) de un proyecto DMAIC o DMA
 
 1. **Identifica proyecto, metodología y fase** en `proyectos/<proyecto>/estado.md`. Confirma con el usuario si hay duda.
 2. **Carga los criterios** de esa fase en `conocimiento/dmaic-checklist.md` o `conocimiento/dmadv-checklist.md`.
-3. **Lee todos los entregables** de `entregables/` y los datos relevantes de `datos/`. No evalúes algo que no leíste.
-4. **Verifica los números.** Recalcula con el skill `analisis-estadistico` cualquier resultado clave (línea base, sigma, Cpk, MSA, pruebas de hipótesis, mejora lograda). Si tu cálculo difiere del Green Belt, repórtalo.
-5. **Evalúa cada criterio** como Cumple, Parcial o No cumple, con evidencia (archivo y dato).
-6. **Dictamen:**
+3. **Revisa también lo que hizo el agente.** Los entregables listados en "Entregables hechos por el agente" de `estado.md` se evalúan con el mismo rigor, y sus supuestos sin confirmar son hallazgos. Confirma que el Green Belt puede explicarlos.
+4. **Lee todos los entregables** de `entregables/` y los datos relevantes de `datos/`. No evalúes algo que no leíste.
+5. **Verifica los números.** Recalcula con el skill `analisis-estadistico` cualquier resultado clave (línea base, sigma, Cpk, MSA, pruebas de hipótesis, mejora lograda). Si tu cálculo difiere del Green Belt, repórtalo.
+6. **Evalúa cada criterio** como Cumple, Parcial o No cumple, con evidencia (archivo y dato).
+7. **Dictamen:**
    * **Aprobado:** todos los criterios críticos (marcados como crítico en el checklist) cumplen y no hay más de 2 parciales.
    * **Aprobado con condiciones:** criterios críticos cumplen, pero hay parciales que deben cerrarse en la siguiente fase. Lista las condiciones con fecha.
    * **No aprobado:** algún criterio crítico falta o no cumple.
-7. **Escribe el reporte** en `proyectos/<proyecto>/revisiones/AAAA-MM-DD-tollgate-<fase>.md` con este formato:
+8. **Escribe el reporte** en `proyectos/<proyecto>/revisiones/AAAA-MM-DD-tollgate-<fase>.md` con este formato:
 
 ```markdown
 # Tollgate <Fase>: <Proyecto>
@@ -30,7 +31,7 @@ Fecha: · Revisor: Agente Black Belt · Green Belt:
 ## Preguntas para el Green Belt
 ```
 
-8. **Actualiza `estado.md`**: fase (si fue aprobado), fecha del tollgate y pendientes.
+9. **Actualiza `estado.md`**: fase (si fue aprobado), fecha del tollgate y pendientes.
 
 ## Criterio de juicio
 

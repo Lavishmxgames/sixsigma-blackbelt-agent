@@ -5,6 +5,7 @@ English: [README.md](README.md)
 Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de Green Belts. Funciona con Claude Code y habla en español.
 
 * Coaching: guía al Green Belt con preguntas y explicaciones, sin hacerle el trabajo
+* Hacer y explicar: hace el entregable o el análisis y explica cada paso, para que el Green Belt aprenda viéndolo
 * Revisión de tollgates: un dictamen por fase DMAIC o DMADV contra un checklist
 * Auditorías: un puntaje con rúbrica y la verificación de cálculos y ahorros
 * Estadística: capacidad, Gage R&R, cartas de control, pruebas de hipótesis y regresión, calculadas con un script probado
@@ -25,7 +26,7 @@ Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de G
 | Ruta | Contenido |
 |---|---|
 | `CLAUDE.md` | Reglas del proyecto, importa el rol del agente |
-| `.claude/skills/` | Flujos: coaching, tollgate, auditoría, estadística |
+| `.claude/skills/` | Flujos: coaching, hacer y explicar, tollgate, auditoría, estadística |
 | `.claude/agents/` | Agentes que cambian el repositorio: dev, revisor, tech lead |
 | `conocimiento/` | Rol del agente, checklists DMAIC y DMADV, rúbrica, guía de herramientas |
 | `plantillas/` | Charter, SIPOC, plan de datos, FMEA, matriz C&E, plan de control |
