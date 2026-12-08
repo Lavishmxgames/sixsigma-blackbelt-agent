@@ -10,7 +10,9 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 * Nunca agregues una línea de coautor, una firma ni mención de una herramienta de IA en commits, PRs, issues, comentarios o revisiones
 * El hook local `.githooks/commit-msg` y el workflow Policy de CI lo hacen cumplir
-* Activa el hook una vez por clon: `git config core.hooksPath .githooks`
+* Activa los hooks una vez por clon: `git config core.hooksPath .githooks`
+* Solo el dueño fusiona pull requests, después de la revisión. Nadie fusiona su propio PR y ningún agente fusiona
+* Nadie hace push a `main`. El hook `.githooks/pre-push` lo rechaza
 * Nunca pongas datos reales de la empresa en issues, PRs ni pruebas. Usa datos inventados con la misma forma
 * Los datos de `proyectos/` se quedan en este repositorio privado y no se envían a servicios externos, salvo al modelo con el que funciona el agente
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Rejects any push to main. Changes reach main only through a pull request that the owner merges. Rules: CONTRIBUTING.md
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "Push rejected: main only changes through a pull request merged by the owner."
+    echo "Push rechazado: main solo cambia con un pull request que fusiona el dueño."
+    exit 1
+  fi
+done
+exit 0
