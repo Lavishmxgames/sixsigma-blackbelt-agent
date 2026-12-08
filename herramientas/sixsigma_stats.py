@@ -305,7 +305,11 @@ def etiqueta(g):
 
 
 def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object, np.ndarray]]:
-    """Subgroups in the order they first appear in the file, which is taken as time order."""
+    """Subgroups as consecutive runs of the same label, in file order, which is taken as time order.
+
+    A label that comes back after a different one is an error, not a merge: joining rows taken at
+    different times would put the variation between them into the within subgroup sigma and widen
+    the limits (for example lot numbers that restart every day)."""
     for c in (col, subgrupo):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
@@ -315,6 +319,22 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
         print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
               file=sys.stderr)
     datos = datos.dropna()
+    # File row of each value: the header is row 1, so data row i (0 based) is row i + 2.
+    datos["fila"] = np.arange(len(df))[df.index.get_indexer(datos.index)] + 2
+    datos["bloque"] = (datos["g"] != datos["g"].shift()).cumsum()
+    bloques = datos.groupby("bloque", sort=False).agg(g=("g", "first"), desde=("fila", "min"), hasta=("fila", "max"))
+    repetidas = bloques[bloques["g"].duplicated(keep=False)]
+    if not repetidas.empty:
+        detalle = []
+        for g, b in list(repetidas.groupby("g", sort=False))[:3]:
+            tramos = " y ".join(f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["desde"], b["hasta"]))
+            detalle.append(f"'{etiqueta(g)}' (filas {tramos})")
+        otras = repetidas["g"].nunique() - len(detalle)
+        sys.exit("Error: cada subgrupo debe ser un bloque de filas seguidas con la misma etiqueta, en orden de "
+                 f"tiempo, y estas etiquetas reaparecen después de otras: {', '.join(detalle)}"
+                 + (f" y {otras} más" if otras > 0 else "") + ". "
+                 "Juntarlas mezclaría datos de momentos distintos en un solo subgrupo. Si la numeración reinicia "
+                 "(por día, turno o lote), haz cada etiqueta única, por ejemplo agregando la fecha: '2026-01-09 L01'.")
     return [(etiqueta(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
 
 

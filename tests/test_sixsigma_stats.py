@@ -280,6 +280,37 @@ class TestCartaXbar(ConCsv):
         self.assertIn("de 10 o más", aviso)
         self.assertNotIn("de 12 o más", aviso)
 
+    def test_restarting_labels_are_an_error_not_a_merge(self):
+        # QA example: lots L01 to L20 on day 1, the numbering restarts on day 2 and the mean
+        # shifts by +3. Merging the two L01 blocks would put the shift into the within sigma
+        # and hide it, so the command must stop and name the label and its rows.
+        rng = np.random.default_rng(1)
+        filas = [(f"L{k:02d}", 10 + 3 * dia + y) for dia in (0, 1) for k in range(1, 21)
+                 for y in rng.normal(0, 1, 5)]
+        for tipo in ("R", "S"):
+            with self.subTest(tipo=tipo), self.assertRaises(SystemExit) as e:
+                self.correr(tipo, filas)
+            msg = str(e.exception)
+            # L01 is in data rows 1 to 5 and 101 to 105, which are file rows 2 to 6 and 102 to 106.
+            self.assertIn("'L01' (filas 2 a 6 y 102 a 106)", msg)
+            self.assertIn("y 17 más", msg)
+            self.assertIn("agregando la fecha", msg)
+
+    def test_unique_labels_find_the_restart_shift(self):
+        # Same data with the date in the label: 40 subgroups of 5, and the +3 shift shows up.
+        rng = np.random.default_rng(1)
+        filas = [(f"D{dia + 1} L{k:02d}", 10 + 3 * dia + y) for dia in (0, 1) for k in range(1, 21)
+                 for y in rng.normal(0, 1, 5)]
+        res = self.correr("R", filas)
+        self.assertEqual(res["subgrupos"], 40)
+        self.assertIn("INESTABLE", res["conclusion"])
+
+    def test_a_label_may_repeat_inside_its_own_block(self):
+        # Rows of one subgroup are consecutive, even with a missing value between them.
+        filas = [(1, 9), (1, None), (1, 11), (2, 10), (2, 12)]
+        res = self.correr("R", filas)
+        self.assertEqual(res["subgrupos"], 2)
+
     def test_date_labels_are_plain_text_in_the_output(self):
         # 9 subgroups above the center, then 9 below: rule 2 ends at the 9th date.
         fechas = pd.date_range("2026-01-01", periods=18, freq="D")
