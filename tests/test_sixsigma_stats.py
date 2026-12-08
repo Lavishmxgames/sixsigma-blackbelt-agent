@@ -457,6 +457,15 @@ class TestCartasAtributosReferencias(ConCsv):
         self.assertAlmostEqual(res["carta_p"]["LC"], 0.05, places=12)
         self.assertEqual(res["regla2_9_seguidos_mismo_lado_termina_en_muestra"], [19])
 
+    def test_points_on_the_center_line_are_not_a_run(self):
+        # 11 samples of n = 100 with 55 defectives: pbar = 0.05 exactly. Sample 1 is below (0.04),
+        # sample 2 above (0.06) and samples 3 to 11 are 9 points on the line (0.05). A point on the
+        # line is on neither side, so 9 of them in a row are not a rule 2 run.
+        res = self.correr("p", [4, 6] + [5] * 9, [100] * 11)
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.05, places=12)
+        self.assertEqual(res["regla2_9_seguidos_mismo_lado_termina_en_muestra"], "ninguno")
+        self.assertIn("estable", res["conclusion"])
+
 
 class TestLeer(ConCsv):
     def test_single_column_csv(self):
