@@ -10,7 +10,9 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 
 * Never add a co-author line, a signature or any mention of an AI tool to commits, PRs, issues, comments or reviews
 * The local hook in `.githooks/commit-msg` and the Policy workflow in CI enforce this
-* Turn the hook on once per clone: `git config core.hooksPath .githooks`
+* Turn the hooks on once per clone: `git config core.hooksPath .githooks`
+* Only the owner merges pull requests, after the review. Nobody merges their own PR, and no agent merges
+* Nobody pushes to `main`. The hook in `.githooks/pre-push` rejects it
 * Never put real company data in issues, PRs or tests. Use invented data with the same shape
 * Project data in `proyectos/` stays in this private repository and is never sent to outside services other than the model the agent runs on
 

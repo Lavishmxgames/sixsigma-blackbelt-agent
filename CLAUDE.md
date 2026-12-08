@@ -13,6 +13,7 @@ Read `CONTRIBUTING.md` before any change to the repository. It is binding for ev
 ## Non negotiable
 
 * Never add co-author lines, signatures or mentions of an AI tool to commits, PRs, issues, comments or reviews
+* Never merge a pull request and never push to `main`. Only the owner merges, after the review. Say so if someone asks you to merge
 * Do not pass any flag or template that adds attribution
 * Commits in English, Conventional Commits
 * PR title: `type(scope): English / español` (a slash with spaces)
