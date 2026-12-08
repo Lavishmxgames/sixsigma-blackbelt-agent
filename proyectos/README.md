@@ -16,6 +16,12 @@ Cada proyecto tiene:
 * `datos/`: CSV o Excel con los datos crudos
 * `revisiones/`: reportes de tollgate y auditoría
 
+## Proyecto de ejemplo
+
+* `proyectos/ejemplo-dmaic/` es un proyecto DMAIC completo con datos inventados, para practicar análisis y revisiones de tollgate
+* Empieza por su `LEEME.md`
+* Para practicar, sigue el paso 5 de ese `LEEME.md`: exporta el repositorio a una carpeta temporal y trabaja ahí, nunca dentro de `ejemplo-dmaic/` en el repositorio
+
 ## Respaldo y revisión
 
 * Como los proyectos no se suben aquí, respalda tu carpeta en el almacenamiento que permita tu organización
