@@ -54,7 +54,7 @@ Todos los comandos se corren desde la raíz del repositorio. Especificación del
 | Piezas fuera de especificación observadas | 1 de 50 |
 | Nivel sigma aproximado (Ppk × 3 + 1.5) | 3.26 |
 
-* Normalidad según el script: Anderson-Darling A² = 0.7361, valor crítico al 5 % = 0.74; Shapiro-Wilk W = 0.9289, p = 0.005; conclusión del script: consistente con una distribución normal
+* Normalidad según el script: Anderson-Darling A² = 0.7361, p = 0.05155; Shapiro-Wilk W = 0.9289, p = 0.005028; veredicto del script: no concluyente (las dos pruebas no coinciden)
 * El proceso no es capaz: el Ppk de 0.5882 está lejos de 1.33
 * El lado alto (PPU 0.5882) es el que limita: la media está 0.1086 g arriba del nominal
 

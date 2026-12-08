@@ -97,7 +97,7 @@ Hallazgo secundario, no intencional:
 
 | # | Archivo | Hallazgo | Criterio del checklist | Lo que debe decir una buena revisión |
 |---|---|---|---|---|
-| 6 | `entregables/m2-analisis-measure.md` | La cita de normalidad dice "consistente con una distribución normal", porque el script decide con Anderson-Darling (A² 0.7361 contra el crítico 0.74), aunque Shapiro-Wilk da p = 0.005 | M5 (crítico): normalidad verificada | Señalar que las dos pruebas no coinciden y que la normalidad no está verificada; con las causas especiales en los datos, no sorprende. Ver el issue [#32](https://github.com/Lavishmxgames/sixsigma-blackbelt-agent/issues/32): cuando se corrija el script, hay que actualizar la cita de `m2-analisis-measure.md` |
+| 6 | `entregables/m2-analisis-measure.md` | La cita de normalidad da veredicto `no concluyente` (Anderson-Darling p = 0.05155, Shapiro-Wilk p = 0.005028), pero el Ppk se reporta sin comentarlo | M5 (crítico): normalidad verificada | Señalar que la normalidad no está verificada, así que el Ppk calculado con la distribución normal no es confiable; con las causas especiales en los datos, no sorprende. Revisar la normalidad otra vez con un periodo estable. Antes del issue [#32](https://github.com/Lavishmxgames/sixsigma-blackbelt-agent/issues/32), ya corregido, el script decía "consistente con una distribución normal" con estos mismos datos |
 
 Comando para comprobar el error 3:
 

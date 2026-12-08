@@ -209,6 +209,30 @@ class TestImproveControl(unittest.TestCase):
                 self.assertEqual(f"{res['largo_plazo']['Ppk']:.4f}", ppk)
                 self.assertIn(ppk, texto(doc))
 
+    def test_normality_quotes_match_the_script(self):
+        # A² by hand (D'Agostino and Stephens 1986, case 3) and Shapiro-Wilk from scipy, then the
+        # script verdict and the quoted line. Baseline: AD does not reject, SW does, so inconclusive.
+        casos = (("linea-base.csv", "m2-analisis-measure.md", "no concluyente"),
+                 ("piloto-despues.csv", "i1-analisis-improve.md", "normal"),
+                 ("control.csv", "c2-analisis-control.md", "normal"))
+        for nombre, doc, veredicto in casos:
+            with self.subTest(archivo=nombre):
+                x = np.sort(peso(nombre))
+                n = len(x)
+                f = stats.norm.cdf((x - x.mean()) / x.std(ddof=1))
+                i = np.arange(1, n + 1)
+                a2 = -n - np.sum((2 * i - 1) * (np.log(f) + np.log(1 - f[::-1]))) / n
+                p_sw = stats.shapiro(x).pvalue
+                res = ss.prueba_normalidad(x)
+                self.assertAlmostEqual(res["anderson_darling_A2"], a2, places=4)
+                self.assertEqual(res["normal_shapiro"], p_sw >= 0.05)
+                self.assertEqual(res["veredicto"], veredicto)
+                linea = next(l for l in texto(doc).splitlines() if "Shapiro-Wilk" in l)
+                self.assertIn(f"A² = {a2:.4f}", linea)
+                self.assertIn(f"p = {res['anderson_darling_p']}", linea)
+                self.assertIn(f"veredicto del script: {veredicto}", linea)
+                self.assertNotIn("crítico", linea)
+
     def test_sigma_level_after_the_change(self):
         res = ss.cmd_sigma(Namespace(defectos=23, unidades=46000, oportunidades=1))
         self.assertEqual(res["DPMO"], 500.0)
