@@ -372,11 +372,14 @@ def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: b
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
     datos = pd.DataFrame({"c": pd.to_numeric(df[conteo], errors="coerce"),
                           "n": pd.to_numeric(df[tamano], errors="coerce")})
+    # The text "inf" or "-inf" becomes infinity, which is not a count or a size: it is dropped like a
+    # blank, with the same warning, as columna() does (PR #38).
+    datos = datos.where(np.isfinite(datos))
     datos.index = datos.index + 1
     faltantes = int(datos.isna().any(axis=1).sum())
     if faltantes:
-        print(f"Aviso: {faltantes} filas con un valor vacío o no numérico en '{conteo}' o '{tamano}' se ignoraron.",
-              file=sys.stderr)
+        print(f"Aviso: {faltantes} filas con un valor vacío, no numérico o infinito en '{conteo}' o '{tamano}' "
+              "se ignoraron.", file=sys.stderr)
     datos = datos.dropna()
     if len(datos) < 2:
         sys.exit("Error: se necesitan al menos 2 muestras para calcular límites de control.")
@@ -405,6 +408,10 @@ def carta_atributos(a, tipo: str) -> dict:
         malas = list(datos.index[c > n])
         if malas:
             sys.exit(f"Error: hay más defectuosos que piezas inspeccionadas en las filas de datos {malas}.")
+    if not (np.isfinite(c.sum()) and np.isfinite(n.sum())):
+        # Finite values so large that their sum overflows: no valid chart can come out of them.
+        sys.exit(f"Error: los valores de '{conteo}' o '{tamano}' son demasiado grandes para sumarlos. "
+                 "Revisa que los datos no tengan valores fuera de escala.")
     lc = float(c.sum() / n.sum())
     if lc == 0:
         sys.exit(f"Error: no hay ningún {'defectuoso' if tipo == 'p' else 'defecto'} en los datos, así que "

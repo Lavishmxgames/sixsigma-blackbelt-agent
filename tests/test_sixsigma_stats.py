@@ -1,4 +1,6 @@
 """Tests for herramientas/sixsigma_stats.py, with expected values computed by hand."""
+import contextlib
+import io
 import json
 import math
 import subprocess
@@ -297,6 +299,34 @@ class TestCartasAtributos(ConCsv):
         out = subprocess.run([sys.executable, str(SCRIPT), "carta-p", str(ruta), "--defectuosos", "Def",
                               "--tamano", "N", "--json"], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out)["carta_p"]["LC"], 0.04)
+
+    def texto(self, tipo, contenido):
+        ruta = Path(self.dir.name) / "texto.csv"
+        ruta.write_text(contenido, encoding="utf-8")
+        aviso = io.StringIO()
+        with contextlib.redirect_stderr(aviso):
+            if tipo == "p":
+                res = ss.cmd_carta_p(Namespace(archivo=str(ruta), defectuosos="Def", tamano="N", grafica=None))
+            else:
+                res = ss.cmd_carta_u(Namespace(archivo=str(ruta), defectos="Def", unidades="N", grafica=None))
+        return res, aviso.getvalue()
+
+    def test_infinite_and_nan_text_are_dropped_like_blanks(self):
+        # Rows with "inf", "-inf" or "nan" are not counts or sizes: they are dropped with the warning.
+        # u: rows 1 and 4 remain, ubar = (2 + 4) / (1 + 1) = 3. p: rows 1 and 3 remain, pbar = 6 / 100 = 0.06.
+        res, aviso = self.texto("u", "Def,N\n2,1\ninf,1\n5,-inf\n4,1\n")
+        self.assertEqual(res["carta_u"]["LC"], 3.0)
+        self.assertEqual(res["muestras"], 2)
+        self.assertIn("2 filas", aviso)
+        self.assertIn("infinito", aviso)
+        res, aviso = self.texto("p", "Def,N\n2,50\ninf,50\n4,50\n3,nan\n1,inf\n")
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.06, places=12)
+        self.assertEqual(res["muestras"], 2)
+        self.assertIn("3 filas", aviso)
+
+    def test_values_too_large_to_add_are_rejected(self):
+        # 1e308 is finite, but 1e308 + 1e308 overflows to infinity: clear error, not a traceback.
+        self.assertIn("demasiado grandes", self.error("u", [1e308, 1e308], [1, 1]))
 
     def test_p_chart_upper_limit_is_capped_at_1(self):
         # pbar = 4 / 8 = 0.5, n = 4: 3 sqrt(0.5 * 0.5 / 4) = 0.75, so the formula gives UCL 1.25 and
