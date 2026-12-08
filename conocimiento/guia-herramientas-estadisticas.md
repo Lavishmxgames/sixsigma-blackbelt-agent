@@ -27,6 +27,13 @@
 | Defectuosos (proporción) | variable | p |
 | Defectos por unidad | variable | u |
 
+## Recordatorios
+
+* Primero estabilidad, luego capacidad.
+* Verifica normalidad antes de pruebas paramétricas y de capacidad normal; si no es normal, considera transformación o pruebas no paramétricas.
+* p < α → se rechaza H0. "No rechazar" no es lo mismo que "probar que son iguales".
+* Revisa el tamaño de muestra con `tamano-muestra`: con pocos datos, no encontrar diferencia no dice mucho.
+
 ## Tamaño de muestra y potencia
 
 Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
@@ -51,10 +58,3 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Valores usuales: α = 0.05 y potencia 0.80. Usa `--unilateral` solo si la dirección se decidió antes de ver los datos.
 * La diferencia a detectar es la mínima que tiene valor para el negocio. La sigma sale de un piloto o de datos históricos, nunca se inventa.
 * Las pruebas t y ANOVA usan la potencia exacta (t y F no centrales). Las proporciones usan la aproximación normal; con n·p < 5 el script avisa.
-
-## Recordatorios
-
-* Primero estabilidad, luego capacidad.
-* Verifica normalidad antes de pruebas paramétricas y de capacidad normal; si no es normal, considera transformación o pruebas no paramétricas.
-* p < α → se rechaza H0. "No rechazar" no es lo mismo que "probar que son iguales".
-* Revisa el tamaño de muestra con `tamano-muestra`: con pocos datos, no encontrar diferencia no dice mucho.
