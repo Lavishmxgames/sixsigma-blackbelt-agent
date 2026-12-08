@@ -84,9 +84,11 @@ class TestCartaIMR(ConCsv):
 
 
 class TestConstantesCarta(unittest.TestCase):
-    # The usual rounded table of control chart constants (Montgomery, Introduction to Statistical
-    # Quality Control, appendix). n = 2 to 10 are also checked against NIST in
-    # test_cartas_xbar_referencias.py. Columns: d2, d3, c4, A2, A3, B3, B4, D3, D4.
+    # Rounded values of the exact constants: 3 decimals, 4 for c4. One entry follows the common
+    # printed tables instead: D4(3) = 2.574, from the rounded d2 and d3 (1 + 3 * 0.888 / 1.693);
+    # the exact value is 2.5746 and NIST prints 2.575. This table guards against regressions and
+    # gross errors; it is not an independent source. The independent checks (NIST table, closed
+    # forms, qcc) are in test_cartas_xbar_referencias.py. Columns: d2, d3, c4, A2, A3, B3, B4, D3, D4.
     TABLA = {
         2: (1.128, 0.853, 0.7979, 1.880, 2.659, 0.000, 3.267, 0.000, 3.267),
         3: (1.693, 0.888, 0.8862, 1.023, 1.954, 0.000, 2.568, 0.000, 2.574),
@@ -154,17 +156,19 @@ class TestCartaXbar(ConCsv):
 
     def test_xbar_r_hand_calculation(self):
         # Means 10, 11, 9, 10 so the grand mean is 10; every range is 2 so Rbar = 2.
-        # n = 3: A2 = 1.023, D4 = 2.574, D3 = 0, d2 = 1.693 (NIST e-Handbook 6.3.2.1).
-        # Xbar: 10 +- 1.023 * 2 = 12.046 and 7.954. R: 2.574 * 2 = 5.148 and 0. Sigma = 2 / 1.693 = 1.1813.
+        # n = 3: A2 = 1.023, D3 = 0 and D4 = 2.575 as printed in the NIST e-Handbook 6.3.2.1 table
+        # (D4 = 2.5746 before rounding). d2 = 3 / sqrt(pi) = 1.6926, exact closed form for n = 3.
+        # Xbar: 10 +- 1.023 * 2 = 12.046 and 7.954. R: 2.575 * 2 = 5.150 (5.149 unrounded) and 0.
+        # Sigma = 2 / 1.6926 = 1.1816.
         grupos = [(1, [9, 10, 11]), (2, [10, 11, 12]), (3, [8, 9, 10]), (4, [9, 10, 11])]
         res = self.correr("R", self.filas(grupos))
         self.assertEqual(res["carta_Xbar"]["LC"], 10.0)
         self.assertAlmostEqual(res["carta_Xbar"]["LCS"], 12.046, delta=2e-3)
         self.assertAlmostEqual(res["carta_Xbar"]["LCI"], 7.954, delta=2e-3)
         self.assertEqual(res["carta_R"]["LC"], 2.0)
-        self.assertAlmostEqual(res["carta_R"]["LCS"], 5.148, delta=2e-3)
+        self.assertAlmostEqual(res["carta_R"]["LCS"], 5.150, delta=2e-3)
         self.assertEqual(res["carta_R"]["LCI"], 0.0)
-        self.assertAlmostEqual(res["sigma_dentro"], 1.1813, delta=1e-3)
+        self.assertAlmostEqual(res["sigma_dentro"], 1.1816, delta=1e-4)
         self.assertIn("estable", res["conclusion"])
         self.assertTrue(any("20 a 25" in av for av in res["avisos"]))
 
