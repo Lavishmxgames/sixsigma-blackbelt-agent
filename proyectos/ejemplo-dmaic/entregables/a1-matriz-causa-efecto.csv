@@ -1,0 +1,8 @@
+Entrada (X),Paso del proceso,Salida 1 (peso),Salida 2 (peso),Salida 3 (peso),Total ponderado
+Pesos de las salidas,,Peso de la tapa (10),Rebaba (7),Llenado incompleto (7),
+Temperatura del molde (termorregulador M3),2. Montar el molde y ajustar parámetros,9,9,9,216
+Ajuste de presión del turno vespertino,2. Montar el molde y ajustar parámetros,9,9,3,174
+Índice de fluidez del lote de resina,1. Secar y cargar la resina,9,3,3,132
+Arranques después de paro sin purga,3. Inyectar y sostener presión,3,3,9,114
+Temperatura de la nave,4. Enfriar y expulsar la pieza,3,0,0,30
+Rotación de técnicos,2. Montar el molde y ajustar parámetros,1,1,1,24
