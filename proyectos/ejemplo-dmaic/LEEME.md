@@ -1,0 +1,100 @@
+# Proyecto de ejemplo DMAIC
+
+Proyecto completo de práctica: scrap por peso de una tapa de plástico en una línea de inyección, de Define a Control.
+
+* Todos los datos, personas, costos y documentos son **inventados**. No vienen de ninguna empresa
+* Cada número estadístico de los entregables salió de `herramientas/sixsigma_stats.py`; el comando está junto a cada resultado
+* El proyecto tiene **errores intencionales** para practicar revisiones de tollgate. La lista está al final de este archivo, y solo aquí
+
+## Para qué sirve
+
+* Ver cómo se ve un proyecto DMAIC completo con la estructura de `proyectos/_plantilla-proyecto/`
+* Practicar el análisis: repetir cada comando y comparar con lo que dice el entregable
+* Practicar revisiones de tollgate y auditorías: encontrar los errores antes de leer la lista
+* Comprobar que el agente revisa bien: correr `revision-tollgate` o `auditoria-proyecto` y ver si encuentra los errores
+
+## El caso
+
+* Producto: tapa roscada TR-38 de polipropileno, molde de 4 cavidades
+* Línea 3 de inyección con tres máquinas: M1, M2 y M3
+* Y: peso de la tapa de la cavidad 1, especificación 12.00 ± 0.40 g (LIE 11.60, LSE 12.40)
+* Y secundaria: scrap por peso
+* Fase actual: Control
+
+## Estructura
+
+| Carpeta o archivo | Contenido |
+|---|---|
+| `estado.md` | Fase, decisiones, entregables y pendientes |
+| `entregables/` | Un archivo por entregable; el prefijo indica la fase: `d` Define, `m` Measure, `a` Analyze, `i` Improve, `c` Control |
+| `entregables/analisis/` | Cartas I-MR en PNG generadas por el script |
+| `datos/` | Los CSV inventados y el script que los genera |
+| `revisiones/` | Vacía a propósito: ahí van tus reportes de tollgate y auditoría |
+
+## Los datos
+
+| Archivo | Contenido | Para qué se usa |
+|---|---|---|
+| `linea-base.csv` | 50 piezas, una cada 3 horas, rotando M1, M2 y M3 | Línea base, carta I-MR, capacidad |
+| `gage-rr.csv` | 10 partes, 3 operadores, 3 repeticiones, cruzado y balanceado, con orden aleatorio | Gage R&R |
+| `estratificado.csv` | 120 piezas, 20 por máquina y turno, con temperatura del molde | ANOVA por máquina, prueba t por turno, regresión |
+| `piloto-antes-despues.csv` | 30 piezas de M3 antes y 30 después del cambio | Prueba t antes contra después |
+| `piloto-despues.csv` | Solo las 30 piezas de Después | Carta I-MR y capacidad después del piloto |
+| `control.csv` | 30 piezas de la línea completa después de la mejora | Carta I-MR y capacidad en Control |
+
+El modelo detrás de los datos, que en un proyecto real nadie conoce de antemano:
+
+* El peso sube con la temperatura del molde
+* M3 trabaja con el molde más caliente por un termorregulador descalibrado: es el factor **con** efecto real
+* El turno (Matutino, Vespertino) **no** tiene efecto sobre el peso
+* La línea base tiene causas especiales sembradas a propósito
+
+### Regenerar los datos
+
+```bash
+python3 proyectos/ejemplo-dmaic/datos/generar_datos.py
+```
+
+* Usa solo la biblioteca estándar de Python, con una semilla fija: siempre escribe los mismos archivos
+* La semilla es el primer valor que muestra con el script los patrones que se quieren enseñar; el criterio está en el encabezado del generador
+* Si cambias la semilla o un parámetro, cambian los CSV y hay que recalcular todos los entregables
+
+## Cómo practicar
+
+1. Lee `estado.md` y los entregables en orden de fase
+2. Prepara el entorno una vez, ver `docs/setup.md`, y repite cada comando de los entregables desde la raíz del repositorio. Los resultados deben coincidir
+3. Para cada fase, revisa los entregables contra `conocimiento/dmaic-checklist.md` y escribe tu dictamen con el formato del skill `revision-tollgate` en `revisiones/`
+4. Compara tus hallazgos con la lista de errores intencionales de abajo
+5. Para probar al agente sin darle las respuestas, trabaja sobre una copia sin este archivo y bórrala al terminar:
+
+```bash
+cp -r proyectos/ejemplo-dmaic proyectos/practica-dmaic && rm proyectos/practica-dmaic/LEEME.md
+```
+
+   Luego pide, por ejemplo: "Revisa el tollgate de Measure del proyecto practica-dmaic"
+
+## Errores intencionales
+
+No sigas leyendo si todavía quieres buscarlos por tu cuenta.
+
+| # | Archivo | Error | Criterio del checklist | Lo que debe decir una buena revisión |
+|---|---|---|---|---|
+| 1 | `entregables/d1-charter-v1.md` | La meta "reducir el scrap en 50 %" no tiene línea base, y el problema no dice cuánto, aunque el registro de scrap ya existía | D1 y D3 (críticos) | No aprobado en Define: cuantificar el problema con el registro de scrap (5 520 de 138 000 piezas) y escribir la meta como "de X a Y para la fecha Z" |
+| 2 | `entregables/m2-analisis-measure.md` | La capacidad (Ppk 0.5882) se calcula sobre las 50 piezas aunque la carta I-MR, puesta al final, marca el proceso como INESTABLE (punto 17 fuera de límites y MR fuera de límite en el punto 39). El charter versión 2 toma ese Ppk como línea base | M4 y M5 (crítico), M7 | Primero estabilidad, luego capacidad: investigar los puntos 17 y 38 (arranques después de paro) y el cambio de nivel desde la muestra 31, que coincide con un cambio de lote de resina en el modelo de los datos. Reportar la capacidad solo de un periodo estable y corregir la línea base del charter |
+| 3 | `entregables/a2-analisis-analyze.md` | El ajuste de presión del turno vespertino se declara causa raíz solo por la experiencia del supervisor, sin prueba, aunque `estratificado.csv` tiene la columna Turno | A3 y A4 (críticos) | Correr la prueba t por turno. Con estos datos da p = 0.905 (medias 12.0707 y 12.0732 g): no hay evidencia de que el turno influya, así que no es causa raíz verificada |
+| 4 | `entregables/i1-analisis-improve.md` | La solución S2 (capacitar al turno vespertino y bloquear la presión) ataca la causa del error 3, que no se verificó, y la matriz de selección la pone arriba de S1 | I1 (crítico) | Toda solución debe ligarse a una causa raíz verificada. S2 puede quedar como buena práctica, pero no se le atribuye la mejora; la mejora demostrada viene de S1 |
+| 5 | `entregables/c1-plan-de-control.md` | La carta I-MR del peso usa como límites de control los de especificación (LC 12.00, LCS 12.40, LCI 11.60) | C1 y C2 (críticos) | Los límites de control salen del proceso, no del cliente. `c2-analisis-control.md` ya los calculó: LC 12.0185, LCS 12.2333, LCI 11.8038. Con los límites de especificación la carta reacciona tarde, cuando ya hay scrap |
+
+Comando para comprobar el error 3:
+
+```bash
+.venv/bin/python herramientas/sixsigma_stats.py prueba-t proyectos/ejemplo-dmaic/datos/estratificado.csv --col Peso_g --grupo Turno
+```
+
+## Lo que está bien hecho, para comparar
+
+* SIPOC con 6 pasos, alcance claro y CTQs ligados al peso
+* MSA cruzado y balanceado, con partes que cubren el rango del proceso y orden aleatorio
+* Analyze de la máquina y la temperatura: hipótesis H0 y H1 escritas, supuestos revisados y significancia práctica
+* Piloto con las mismas condiciones antes y después, prueba t de 2 muestras (no pareada, porque son piezas distintas) y estabilidad revisada antes de la capacidad
+* Control con carta en operación, poka-yoke de temperatura, entrenamiento y ahorro validado por contraloría

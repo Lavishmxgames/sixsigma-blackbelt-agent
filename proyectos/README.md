@@ -13,3 +13,8 @@ Cada proyecto tiene:
 * `entregables/`: charter, SIPOC, FMEA, análisis…
 * `datos/`: CSV/Excel con los datos crudos
 * `revisiones/`: reportes de tollgate y auditoría
+
+## Proyecto de ejemplo
+
+* `proyectos/ejemplo-dmaic/` es un proyecto DMAIC completo con datos inventados, para practicar análisis y revisiones de tollgate
+* Empieza por su `LEEME.md`
