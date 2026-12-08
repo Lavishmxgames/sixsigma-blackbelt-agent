@@ -275,6 +275,17 @@ class TestCartaXbar(ConCsv):
             self.assertIn("y 17 más", msg)
             self.assertIn("agregando la fecha", msg)
 
+    def test_many_reappearances_give_a_short_message(self):
+        # Machines M1 and M2 alternate 200 times, 2 rows each: M1 is in file rows 2 to 3, 6 to 7,
+        # 10 to 11 and so on, 200 ranges. Only the first 3 ranges per label are listed.
+        filas = [(m, y) for _ in range(200) for m in ("M1", "M2") for y in (9, 11)]
+        with self.assertRaises(SystemExit) as e:
+            self.correr("S", filas)
+        msg = str(e.exception)
+        self.assertIn("'M1' (filas 2 a 3, 6 a 7, 10 a 11 y 197 tramos más)", msg)
+        self.assertIn("'M2' (filas 4 a 5, 8 a 9, 12 a 13 y 197 tramos más)", msg)
+        self.assertLess(len(msg), 600)
+
     def test_unique_labels_find_the_restart_shift(self):
         # Same data with the date in the label: 40 subgroups of 5, and the +3 shift shows up.
         rng = np.random.default_rng(1)

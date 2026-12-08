@@ -331,9 +331,12 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
     repetidas = bloques[bloques["g"].duplicated(keep=False)]
     if not repetidas.empty:
         detalle = []
+        # At most 3 labels and 3 row ranges per label, so the message stays short with many repeats.
         for g, b in list(repetidas.groupby("g", sort=False))[:3]:
-            tramos = " y ".join(f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["desde"], b["hasta"]))
-            detalle.append(f"'{etiqueta(g)}' (filas {tramos})")
+            tramos = [f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["desde"], b["hasta"])]
+            texto = (", ".join(tramos[:3]) + f" y {len(tramos) - 3} tramos más" if len(tramos) > 3
+                     else " y ".join(tramos))
+            detalle.append(f"'{etiqueta(g)}' (filas {texto})")
         otras = repetidas["g"].nunique() - len(detalle)
         sys.exit("Error: cada subgrupo debe ser un bloque de filas seguidas con la misma etiqueta, en orden de "
                  f"tiempo, y estas etiquetas reaparecen después de otras: {', '.join(detalle)}"
