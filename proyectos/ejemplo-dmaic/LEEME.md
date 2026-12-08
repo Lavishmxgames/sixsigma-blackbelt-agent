@@ -65,12 +65,13 @@ python3 proyectos/ejemplo-dmaic/datos/generar_datos.py
 2. Prepara el entorno una vez, ver `docs/setup.md`, y repite cada comando de los entregables desde la raíz del repositorio. Los resultados deben coincidir
 3. Para cada fase, revisa los entregables contra `conocimiento/dmaic-checklist.md` y escribe tu dictamen con el formato del skill `revision-tollgate` en `revisiones/`
 4. Compara tus hallazgos con la lista de errores intencionales de abajo
-5. Para probar al agente sin darle las respuestas, exporta el repositorio a una carpeta temporal **fuera** del repositorio, sin historia de git, y quita este archivo, el generador y las pruebas del ejemplo:
+5. Para probar al agente sin darle las respuestas, exporta el repositorio a una carpeta temporal **fuera** del repositorio, sin historia de git, y quita este archivo, el generador, las pruebas del ejemplo y los documentos que mencionan que el ejemplo trae errores:
 
 ```bash
 DESTINO="$(mktemp -d)"
 git archive HEAD | tar -x -C "$DESTINO"
 rm "$DESTINO/proyectos/ejemplo-dmaic/LEEME.md" "$DESTINO/proyectos/ejemplo-dmaic/datos/generar_datos.py" "$DESTINO/tests/test_ejemplo_dmaic.py"
+rm "$DESTINO/docs/work-batches.md" "$DESTINO/docs/work-batches.es.md" "$DESTINO/.claude/agents/principal-qa.md"
 echo "$DESTINO"
 ```
 

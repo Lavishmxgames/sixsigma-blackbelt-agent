@@ -239,7 +239,8 @@ class TestTextoNeutral(unittest.TestCase):
         leeme = (EJEMPLO / "LEEME.md").read_text(encoding="utf-8")
         self.assertIn('git archive HEAD | tar -x -C "$DESTINO"', leeme)
         for ruta in ("proyectos/ejemplo-dmaic/LEEME.md", "proyectos/ejemplo-dmaic/datos/generar_datos.py",
-                     "tests/test_ejemplo_dmaic.py"):
+                     "tests/test_ejemplo_dmaic.py", "docs/work-batches.md", "docs/work-batches.es.md",
+                     ".claude/agents/principal-qa.md"):
             self.assertIn(f'"$DESTINO/{ruta}"', leeme)
 
 
