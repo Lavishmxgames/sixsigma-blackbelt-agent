@@ -27,6 +27,26 @@
 | Defectuosos (proporción) | variable | p |
 | Defectos por unidad | variable | u |
 
+## MSA por atributos (Kappa)
+
+Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un equipo.
+
+* **Datos:** una fila por calificación, con columnas de parte, evaluador, resultado y, si existe, el estándar (la respuesta correcta). Cada evaluador califica cada parte el mismo número de veces, sin ver sus respuestas anteriores. Los ensayos se numeran en el orden del archivo.
+* **Diseño recomendado:** partes buenas y malas, incluidas algunas cercanas al límite, al menos 2 evaluadores y 2 ensayos. Con pocas partes el intervalo de confianza del % de acuerdo es muy amplio.
+* **Comando:** `kappa` en el skill `analisis-estadistico`.
+
+| Resultado | Qué mide | Kappa |
+|---|---|---|
+| Dentro de cada evaluador | Repetibilidad: el evaluador coincide consigo mismo | Fleiss, con los ensayos como calificadores |
+| Cada evaluador contra el estándar | Exactitud de cada evaluador | Cohen, todos sus ensayos contra el estándar |
+| Entre evaluadores | Reproducibilidad: los evaluadores coinciden entre sí | Fleiss con todas las calificaciones, y Cohen por pares ensayo a ensayo |
+| Todos contra el estándar | Exactitud del sistema completo | Cohen, todas las calificaciones contra el estándar |
+
+* **% de acuerdo:** partes en las que todas las calificaciones coinciden (entre sí o con el estándar), con su intervalo de confianza del 95 %.
+* **Criterio:** kappa ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable.
+* **Conclusión global:** kappa de todos contra el estándar; sin estándar, kappa de Fleiss entre evaluadores. Revisa también las alertas: un evaluador con kappa < 0.7 necesita capacitación o una definición operacional más clara aunque el global sea aceptable.
+* **Kappa no calculable:** si todas las calificaciones caen en una sola categoría, el kappa no existe. Agrega partes de todas las categorías.
+
 ## Recordatorios
 
 * Primero estabilidad, luego capacidad.
