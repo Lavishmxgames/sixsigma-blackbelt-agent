@@ -82,7 +82,9 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 * Python soportado: 3.11 o mayor. CI prueba 3.11 y 3.13
 * `herramientas/requirements.txt` tiene mínimos (`>=`), no versiones fijas. pip instala la versión más nueva que permite cada Python
 * Un mínimo solo se sube cuando el código necesita una función o un arreglo más nuevo, y nunca por encima de lo que Python 3.11 puede instalar
-* Dependabot solo propone un cambio cuando una versión nueva queda fuera del rango permitido
+* Dependabot solo propone un cambio cuando una versión nueva queda fuera del rango permitido. Con mínimos y sin tope superior eso no pasa, así que en la práctica no abre PRs de pip
+* Las versiones nuevas las detecta CI: instala las más nuevas y además corre cada lunes
+* Un arreglo de seguridad manda: si solo existe para Python 3.12 o mayor, el mínimo de Python se sube en su propio issue
 
 ## Verificar antes de pedir revisión
 
