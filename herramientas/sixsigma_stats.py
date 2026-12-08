@@ -331,11 +331,25 @@ def nivel_kappa(k: float | None) -> str:
             else "NO aceptable (<0.7)")
 
 
-def acuerdo(coinciden: int, partes: int) -> dict:
-    """Percent agreement with its exact 95 % confidence interval (Clopper-Pearson), as Minitab reports it."""
-    ic = stats.binomtest(coinciden, partes).proportion_ci(confidence_level=0.95, method="exact")
+def acuerdo(coinciden: int, partes: int, alfa: float = ALFA) -> dict:
+    """Percent agreement with its exact 95 % confidence interval (Clopper-Pearson), as Minitab reports it.
+
+    Source: Minitab, "Methods and formulas for assessment agreement in Attribute Agreement Analysis".
+    With x of n parts in agreement and F the beta quantile function:
+      0 < x < n:  lower = F(alfa/2; x, n - x + 1),  upper = F(1 - alfa/2; x + 1, n - x)
+      x = 0:      lower = 0,                         upper = F(1 - alfa; 1, n) = 1 - alfa^(1/n)
+      x = n:      lower = F(alfa; n, 1) = alfa^(1/n), upper = 1
+    At 0 % and 100 % Minitab uses alfa instead of alfa/2, because only one side of the interval exists.
+    """
+    if coinciden == 0:
+        bajo, alto = 0.0, float(stats.beta.ppf(1 - alfa, 1, partes))
+    elif coinciden == partes:
+        bajo, alto = float(stats.beta.ppf(alfa, partes, 1)), 1.0
+    else:
+        bajo = float(stats.beta.ppf(alfa / 2, coinciden, partes - coinciden + 1))
+        alto = float(stats.beta.ppf(1 - alfa / 2, coinciden + 1, partes - coinciden))
     return {"partes_coinciden": coinciden, "partes": partes, "pct_acuerdo": r(100 * coinciden / partes, 2),
-            "IC95_pct": [r(100 * ic.low, 2), r(100 * ic.high, 2)]}
+            "IC95_pct": [r(100 * bajo, 2), r(100 * alto, 2)]}
 
 
 def cmd_kappa(a):

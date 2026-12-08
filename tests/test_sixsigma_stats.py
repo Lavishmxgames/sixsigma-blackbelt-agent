@@ -164,10 +164,20 @@ class TestKappa(ConCsv):
     def test_exact_confidence_interval(self):
         res = self.correr(self.tabla())
         b = next(d for d in res["dentro_de_cada_evaluador"] if d["evaluador"] == "B")
-        # Clopper-Pearson for 6 of 6: lower = 0.025^(1/6); for 5 of 6: upper = 0.975^(1/6)
-        self.assertAlmostEqual(b["IC95_pct"][0], 100 * 0.025 ** (1 / 6), places=2)
+        # 6 of 6: Minitab uses alpha, not alpha/2, at 100 %: lower = 0.05^(1/6) = 60.70 %, upper = 100 %.
+        self.assertAlmostEqual(b["IC95_pct"][0], 100 * 0.05 ** (1 / 6), places=2)
+        self.assertEqual(b["IC95_pct"][1], 100.0)
+        # 5 of 6: two-sided, upper = F(0.975; 6, 1) = 0.975^(1/6)
         a = next(d for d in res["dentro_de_cada_evaluador"] if d["evaluador"] == "A")
         self.assertAlmostEqual(a["IC95_pct"][1], 100 * 0.975 ** (1 / 6), places=2)
+
+    def test_interval_at_zero_and_full_agreement(self):
+        # Minitab, "Methods and formulas for assessment agreement": one-sided alpha at 0 % and 100 %.
+        # 30 of 30: lower = 0.05^(1/30) = 90.50 %. 0 of 30: upper = 1 - 0.05^(1/30) = 9.50 %.
+        # 50 of 50: 94.18 %, as in Minitab's published Attribute Agreement Analysis example.
+        self.assertEqual(ss.acuerdo(30, 30)["IC95_pct"], [90.5, 100.0])
+        self.assertEqual(ss.acuerdo(0, 30)["IC95_pct"], [0.0, 9.5])
+        self.assertEqual(ss.acuerdo(50, 50)["IC95_pct"], [94.18, 100.0])
 
     def test_matches_statsmodels(self):
         from statsmodels.stats.inter_rater import aggregate_raters, cohens_kappa, fleiss_kappa
