@@ -27,9 +27,34 @@
 | Defectuosos (proporción) | variable | p |
 | Defectos por unidad | variable | u |
 
+## Tamaño de muestra y potencia
+
+Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
+
+| Cuándo | Para qué |
+|---|---|
+| Measure, plan de datos (M1) | Decidir cuántos datos juntar para estimar la media de la línea base (`margen`) o para comparar estratos después |
+| Analyze, antes de una prueba de hipótesis | Saber si los datos alcanzan para detectar la diferencia que importa |
+| Analyze, después de "no se rechaza H0" | Calcular la potencia lograda con el n que se usó (`--n`). Si es baja, la conclusión es "no sabemos", no "no hay diferencia" |
+| Improve, diseño del piloto (I4) | Fijar cuántas piezas o días medir antes y después |
+
+| Prueba que se hará | `--prueba` | Datos que pide |
+|---|---|---|
+| t 1 muestra vs. objetivo | `t1` | `--diferencia`, `--sigma` |
+| t pareada (antes y después en la misma pieza) | `pareada` | `--diferencia`, `--sigma` de las diferencias |
+| t 2 muestras | `t2` | `--diferencia`, `--sigma` (n por grupo) |
+| ANOVA de 1 factor | `anova` | `--grupos`, `--diferencia` entre la media más alta y la más baja, `--sigma` |
+| 1 proporción | `prop1` | `--p0` referencia, `--p1` valor a detectar |
+| 2 proporciones | `prop2` | `--p1`, `--p2` |
+| Estimar una media con margen de error | `margen` | `--sigma`, `--margen` |
+
+* Valores usuales: α = 0.05 y potencia 0.80. Usa `--unilateral` solo si la dirección se decidió antes de ver los datos.
+* La diferencia a detectar es la mínima que tiene valor para el negocio. La sigma sale de un piloto o de datos históricos, nunca se inventa.
+* Las pruebas t y ANOVA usan la potencia exacta (t y F no centrales). Las proporciones usan la aproximación normal; con n·p < 5 el script avisa.
+
 ## Recordatorios
 
 * Primero estabilidad, luego capacidad.
 * Verifica normalidad antes de pruebas paramétricas y de capacidad normal; si no es normal, considera transformación o pruebas no paramétricas.
 * p < α → se rechaza H0. "No rechazar" no es lo mismo que "probar que son iguales".
-* Revisa el tamaño de muestra: con pocos datos, no encontrar diferencia no dice mucho.
+* Revisa el tamaño de muestra con `tamano-muestra`: con pocos datos, no encontrar diferencia no dice mucho.
