@@ -8,3 +8,4 @@ English: [README.md](README.md)
 * [adr/](adr/): decisiones costosas de revertir
   * [0001](adr/0001-agent-as-a-claude-code-repository.es.md): el agente es un repositorio de Claude Code
   * [0002](adr/0002-agent-content-in-spanish.es.md): el contenido del agente está en español
+  * [0003](adr/0003-public-repository-private-projects.es.md): repositorio público, proyectos privados

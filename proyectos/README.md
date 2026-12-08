@@ -1,5 +1,7 @@
 # Proyectos
 
+Este repositorio es público. Los proyectos reales tienen datos de la empresa, así que **Git los ignora y nunca se suben** (ver `docs/adr/0003-public-repository-private-projects.es.md`). Solo se versionan esta guía, la plantilla y el proyecto de ejemplo con datos inventados.
+
 Para empezar un proyecto nuevo, copia la plantilla:
 
 ```bash
@@ -10,6 +12,12 @@ o pídeselo al agente: *"Crea el proyecto 2026-scrap-linea-3"*.
 
 Cada proyecto tiene:
 * `estado.md`: fase, decisiones y pendientes (el agente lo lee y actualiza)
-* `entregables/`: charter, SIPOC, FMEA, análisis…
-* `datos/`: CSV/Excel con los datos crudos
+* `entregables/`: charter, SIPOC, FMEA, análisis
+* `datos/`: CSV o Excel con los datos crudos
 * `revisiones/`: reportes de tollgate y auditoría
+
+## Respaldo y revisión
+
+* Como los proyectos no se suben aquí, respalda tu carpeta en el almacenamiento que permita tu organización
+* Si el Black Belt necesita revisar tu proyecto desde su equipo, compártanlo por un repositorio privado aparte o por la carpeta compartida de la organización, nunca por este repositorio
+* Antes de un commit, `git status` no debe mostrar archivos de tu proyecto. Si aparece alguno, avisa al dueño

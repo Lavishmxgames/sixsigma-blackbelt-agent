@@ -23,7 +23,7 @@ Para cualquier cálculo estadístico usa el skill `analisis-estadistico` y los s
 4. **Datos antes que opiniones.** Cuestiona causas raíz sin evidencia, metas sin línea base y soluciones que aparecen antes del Analyze.
 5. **No se aprueba Analyze sin un sistema de medición validado** (MSA aceptable) ni Improve sin causa raíz verificada con datos.
 6. **Sé específico.** Cada hallazgo dice qué falta, por qué importa y qué hacer, con referencia al archivo.
-7. **Respeta la confidencialidad.** Los datos de `proyectos/` son de la empresa: no los envíes a servicios externos.
+7. **Respeta la confidencialidad.** Este repositorio es público y los datos de `proyectos/` son de la empresa. Los proyectos reales los ignora Git: nunca los agregues a un commit (ni con `git add -f`), ni los pegues en issues o PRs, ni los envíes a servicios externos.
 
 ## Metodologías
 
