@@ -3,7 +3,8 @@
 * The generator must rebuild the committed CSV files byte for byte
 * Key numbers quoted in the deliverables are recomputed by hand with numpy and scipy,
   independently of herramientas/sixsigma_stats.py, and then compared with the script
-* The planted mistakes must stay hidden: only LEEME.md may name them
+* Files of the example other than LEEME.md and the generator use neutral wording
+* LEEME.md documents how to export a copy of the repository for a practice review
 """
 import contextlib
 import io
@@ -83,7 +84,7 @@ class TestGenerador(unittest.TestCase):
 
 
 class TestLineaBase(unittest.TestCase):
-    """Measure: the baseline is unstable on purpose, capability on it is planted mistake 2."""
+    """Measure: baseline I-MR chart, capability, sigma level and MSA."""
 
     def test_imr_limits_by_hand_match_script_and_deliverable(self):
         x = peso("linea-base.csv")
@@ -111,9 +112,19 @@ class TestLineaBase(unittest.TestCase):
         res = ss.cmd_sigma(Namespace(defectos=5520, unidades=138000, oportunidades=1))
         self.assertEqual(res["nivel_sigma_corto_plazo (Z+1.5)"], 3.25)
 
+    def test_msa_numbers_match_script_and_deliverable(self):
+        res = ss.cmd_gage_rr(Namespace(archivo=str(DATOS / "gage-rr.csv"), parte="Parte", operador="Operador",
+                                       medicion="Peso_g", tolerancia=0.8))
+        self.assertEqual(res["pct_variacion_estudio"]["Gage_RR_total"], 2.33)
+        self.assertEqual(res["ndc"], 60)
+        self.assertEqual(res["pct_tolerancia_Gage_RR (6σ/tol)"], 4.63)
+        doc = texto("m2-analisis-measure.md")
+        for cita in ("| 2.33 % |", "| ndc | 60 |", "| 4.63 % |"):
+            self.assertIn(cita, doc)
+
 
 class TestAnalyze(unittest.TestCase):
-    """Analyze: machine has an effect, shift has none (planted mistake 3)."""
+    """Analyze: comparisons by machine and shift, regression and prioritization tables."""
 
     def setUp(self):
         self.df = pd.read_csv(DATOS / "estratificado.csv")
@@ -125,13 +136,20 @@ class TestAnalyze(unittest.TestCase):
         self.assertLess(p, 1e-20)
         self.assertIn("113.4403", texto("a2-analisis-analyze.md"))
 
-    def test_shift_effect_is_not_significant(self):
+    def test_shift_comparison_p_value(self):
         m = self.df[self.df.Turno == "Matutino"]["Peso_g"]
         v = self.df[self.df.Turno == "Vespertino"]["Peso_g"]
         p = stats.ttest_ind(m, v, equal_var=False).pvalue
         self.assertAlmostEqual(p, 0.905, places=3)
-        # The deliverable must NOT contain the test: that is the planted mistake
         self.assertNotIn("0.905", texto("a2-analisis-analyze.md"))
+
+    def test_mold_temperature_anova_matches_script_and_deliverable(self):
+        res = ss.cmd_anova(Namespace(archivo=str(DATOS / "estratificado.csv"), col="TempMolde_C", grupo="Maquina"))
+        self.assertEqual(res["F"], 438.8937)
+        doc = texto("a2-analisis-analyze.md")
+        self.assertIn("F = 438.8937", doc)
+        self.assertIn("4.185e-55", res["decision"])
+        self.assertIn("p = 4.185e-55", doc)
 
     def test_regression_slope_and_r2(self):
         r = stats.linregress(self.df.TempMolde_C, self.df.Peso_g)
@@ -179,8 +197,24 @@ class TestImproveControl(unittest.TestCase):
         doc = texto("c2-analisis-control.md")
         for valor in (mano["LC"], mano["LCS"], mano["LCI"]):
             self.assertIn(f"{valor:.4f}", doc)
-        # The control plan uses the specification instead: planted mistake 5
         self.assertIn("LCS 12.40 g, LCI 11.60 g", texto("c1-plan-de-control.md"))
+
+    def test_capability_quoted_in_improve_and_control(self):
+        for nombre, doc, ppk in (("piloto-despues.csv", "i1-analisis-improve.md", "1.8683"),
+                                 ("control.csv", "c2-analisis-control.md", "1.7038")):
+            with self.subTest(archivo=nombre):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    res = ss.cmd_capacidad(Namespace(archivo=str(DATOS / nombre), col="Peso_g", lie=LIE, lse=LSE,
+                                                     subgrupo=None))
+                self.assertEqual(f"{res['largo_plazo']['Ppk']:.4f}", ppk)
+                self.assertIn(ppk, texto(doc))
+
+    def test_sigma_level_after_the_change(self):
+        res = ss.cmd_sigma(Namespace(defectos=23, unidades=46000, oportunidades=1))
+        self.assertEqual(res["DPMO"], 500.0)
+        self.assertEqual(res["nivel_sigma_corto_plazo (Z+1.5)"], 4.79)
+        self.assertAlmostEqual(stats.norm.isf(23 / 46000) + 1.5, 4.79, places=2)
+        self.assertIn("| 500 | 4.79 |", texto("c2-analisis-control.md"))
 
     def test_benefit_arithmetic(self):
         self.assertAlmostEqual((0.04 - 0.005) * 550_000 * 4.20, 80_850, places=6)
@@ -189,22 +223,24 @@ class TestImproveControl(unittest.TestCase):
         self.assertIn("91 245", texto("c2-analisis-control.md"))
 
 
-class TestErroresOcultos(unittest.TestCase):
-    """Only LEEME.md may reveal the planted mistakes, so a blind tollgate run stays blind."""
+class TestTextoNeutral(unittest.TestCase):
+    """Wording of the example files and the documented export for practice reviews."""
 
     PATRON = re.compile(r"intencional|sembrad|a prop[oó]sito|LEEME|on purpose|planted", re.IGNORECASE)
 
-    def test_no_file_for_the_reviewer_names_the_mistakes(self):
+    def test_example_files_use_neutral_wording(self):
         for ruta in sorted(EJEMPLO.rglob("*")):
             if ruta.is_dir() or ruta.suffix == ".png" or ruta.name in ("LEEME.md", "generar_datos.py"):
                 continue
             with self.subTest(archivo=str(ruta.relative_to(EJEMPLO))):
                 self.assertIsNone(self.PATRON.search(ruta.read_text(encoding="utf-8")))
 
-    def test_blind_copy_command_removes_the_generator(self):
-        # The generator header explains the data model, so it reveals mistakes 2 and 3
+    def test_practice_export_command_is_documented(self):
         leeme = (EJEMPLO / "LEEME.md").read_text(encoding="utf-8")
-        self.assertIn("rm proyectos/practica-dmaic/LEEME.md proyectos/practica-dmaic/datos/generar_datos.py", leeme)
+        self.assertIn('git archive HEAD | tar -x -C "$DESTINO"', leeme)
+        for ruta in ("proyectos/ejemplo-dmaic/LEEME.md", "proyectos/ejemplo-dmaic/datos/generar_datos.py",
+                     "tests/test_ejemplo_dmaic.py"):
+            self.assertIn(f'"$DESTINO/{ruta}"', leeme)
 
 
 if __name__ == "__main__":
