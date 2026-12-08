@@ -20,7 +20,11 @@ The data is invented. It does not come from any company. The underlying model is
   (piloto-despues.csv repeats the "after" rows, because capability reads a whole file)
 * Control: line data after the change, all machines, stable
 
-Changing SEED or any parameter changes every file, and the deliverables must then be recalculated.
+Each data set has its own generator, seeded from SEED and the data set name.
+SEED is the first value from 20260119 upward for which herramientas/sixsigma_stats.py shows the
+intended teaching patterns: baseline I-MR with signals, pilot "after" and control I-MR without
+signals, Gage R&R acceptable, ANOVA by machine significant and t test by shift not significant.
+Changing SEED or any parameter changes the files, and every deliverable must then be recalculated.
 """
 from __future__ import annotations
 
@@ -29,7 +33,7 @@ import random
 from datetime import datetime, timedelta
 from pathlib import Path
 
-SEED = 20260119
+SEED = 20260120
 FOLDER = Path(__file__).resolve().parent
 
 NOMINAL = 12.00          # g, nominal weight at 60 C
@@ -153,12 +157,10 @@ def control(rng: random.Random) -> None:
 
 
 def main() -> None:
-    rng = random.Random(SEED)
-    baseline(rng)
-    gage_rr(rng)
-    stratified(rng)
-    pilot(rng)
-    control(rng)
+    # One generator per data set, seeded from SEED and the data set name, so a change in one
+    # data set does not change the others. String seeds are deterministic across runs.
+    for build in (baseline, gage_rr, stratified, pilot, control):
+        build(random.Random(f"{SEED}-{build.__name__}"))
 
 
 if __name__ == "__main__":
