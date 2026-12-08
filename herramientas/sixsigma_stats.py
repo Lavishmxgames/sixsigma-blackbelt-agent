@@ -37,9 +37,12 @@ def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
     if nombre not in df.columns:
         sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
     s = pd.to_numeric(df[nombre], errors="coerce")
+    # The text "inf" becomes infinity, which is not a measurement and breaks every statistic:
+    # it is dropped like a blank, with the same warning.
+    s = s.where(np.isfinite(s))
     faltantes = int(s.isna().sum())
     if faltantes:
-        print(f"Aviso: {faltantes} valores vacíos o no numéricos en '{nombre}' se ignoraron.", file=sys.stderr)
+        print(f"Aviso: {faltantes} valores vacíos, no numéricos o infinitos en '{nombre}' se ignoraron.", file=sys.stderr)
     return s.dropna()
 
 
@@ -47,6 +50,16 @@ def r(x, n=4):
     if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))):
         return None
     return round(float(x), n)
+
+
+def r_p(p: float, alfa: float = ALFA, cifras: int = 4) -> float | None:
+    """p value with 4 significant figures, or more when needed so the shown value stays on the
+    same side of alfa as the exact one (0.04996 is shown as 0.04996, never as 0.05)."""
+    if p is None or not math.isfinite(p):
+        return None
+    while cifras < 17 and (float(f"{p:.{cifras}g}") >= alfa) != (p >= alfa):
+        cifras += 1
+    return float(f"{p:.{cifras}g}")
 
 
 def salida(res: dict, como_json: bool) -> None:
@@ -122,8 +135,12 @@ def prueba_normalidad(x: np.ndarray) -> dict:
     Montgomery, Introduction to Statistical Quality Control, ch. 8).
     """
     x = np.asarray(x, dtype=float)
-    x = x[~np.isnan(x)]
+    finitos = np.isfinite(x)
     res: dict = {}
+    if not finitos.all():
+        # Blanks, text and infinite values are dropped, as columna() does for the command line.
+        res["valores_ignorados"] = int((~finitos).sum())
+        x = x[finitos]
     if len(x) < 3:
         res.update({"veredicto": None, "conclusion": "No hay datos suficientes para evaluar normalidad (se necesitan al menos 3 valores)"})
         return res
@@ -131,10 +148,19 @@ def prueba_normalidad(x: np.ndarray) -> dict:
         res.update({"veredicto": None, "conclusion": "Todos los valores son iguales: no hay variación y no se puede evaluar normalidad"})
         return res
     a2, p_ad = anderson_darling_normal(x)
-    res.update({"anderson_darling_A2": r(a2), "anderson_darling_p": r(p_ad), "normal_AD": bool(p_ad >= ALFA)})
-    if len(x) <= 5000:  # Shapiro-Wilk p value (Royston) is only valid up to n = 5000
-        w, p = stats.shapiro(x)
-        res.update({"shapiro_W": r(w), "shapiro_p": r(p), "normal_shapiro": bool(p >= ALFA)})
+    solo_ad = len(x) > 5000
+    # Shapiro-Wilk p value (Royston 1995, AS R94) is only valid up to n = 5000.
+    w, p_sw = stats.shapiro(x) if not solo_ad else (None, None)
+    if not all(math.isfinite(v) for v in (a2, p_ad) + (() if solo_ad else (w, p_sw))):
+        # Only reachable with values so large that the arithmetic overflows. A test that did not
+        # run gives no verdict: never report "no normal" without a p value.
+        res.update({"veredicto": None, "conclusion": "No se pudo calcular la prueba de normalidad: "
+                    "revisa que los datos no tengan valores fuera de escala"})
+        return res
+    # p values are shown with r_p so the rounded value never contradicts the decision at ALFA.
+    res.update({"anderson_darling_A2": r(a2), "anderson_darling_p": r_p(p_ad), "normal_AD": bool(p_ad >= ALFA)})
+    if not solo_ad:
+        res.update({"shapiro_W": r(w), "shapiro_p": r_p(p_sw), "normal_shapiro": bool(p_sw >= ALFA)})
     veredictos = {res["normal_AD"], res.get("normal_shapiro", res["normal_AD"])}
     if veredictos == {True}:
         res["veredicto"] = "normal"
@@ -147,7 +173,11 @@ def prueba_normalidad(x: np.ndarray) -> dict:
         res["conclusion"] = ("Resultado NO CONCLUYENTE: Anderson-Darling y Shapiro-Wilk no coinciden. "
                              "No asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, "
                              "y confirma con un método no paramétrico o una transformación")
-    res["regla"] = f"α = {ALFA}; si las dos pruebas no coinciden, el resultado es no concluyente"
+    if solo_ad:
+        res["regla"] = (f"α = {ALFA}; con n > 5000 Shapiro-Wilk no aplica (su valor p solo es válido hasta n = 5000), "
+                        "así que el veredicto sale solo de Anderson-Darling")
+    else:
+        res["regla"] = f"α = {ALFA}; si las dos pruebas no coinciden, el resultado es no concluyente"
     return res
 
 

@@ -189,6 +189,58 @@ class TestNormalidad(unittest.TestCase):
         self.assertGreater(ss.anderson_darling_p(0.6, n), 0.05)
         self.assertLess(ss.anderson_darling_p(0.76, n), 0.05)
 
+    def test_infinite_values_are_dropped_not_judged(self):
+        # Before: inf made A² and both p values None and the verdict "no normal".
+        res = self.normalidad(NORMAL + [float("inf"), float("-inf")])
+        self.assertEqual(res["valores_ignorados"], 2)
+        self.assertAlmostEqual(res["anderson_darling_A2"], anderson_darling_a2_by_hand(NORMAL), places=4)
+        self.assertEqual(res["veredicto"], "normal")
+
+    def test_text_inf_in_the_file_is_dropped_with_the_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "x.csv"
+            ruta.write_text("Y\n" + "\n".join(map(str, NORMAL)) + "\ninf\n", encoding="utf-8")
+            proc = subprocess.run([sys.executable, str(SCRIPT), "normalidad", str(ruta), "--col", "Y", "--json"],
+                                  capture_output=True, text=True, check=True)
+        res = json.loads(proc.stdout)
+        self.assertEqual(res["n"], 30)
+        self.assertEqual(res["veredicto"], "normal")
+        self.assertIn("1 valores vacíos, no numéricos o infinitos", proc.stderr)
+
+    def test_no_verdict_when_the_test_cannot_run(self):
+        # 1e308 overflows the arithmetic, so no p value exists and there must be no verdict.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            res = ss.prueba_normalidad(np.array([1e308, -1e308, 0.0, 5.0]))
+        self.assertIsNone(res["veredicto"])
+        self.assertIn("No se pudo calcular", res["conclusion"])
+
+    def test_above_5000_the_verdict_comes_from_anderson_darling_alone(self):
+        # Blom normal scores, n = 6000, from the standard library: clearly normal.
+        from statistics import NormalDist
+        n = 6000
+        x = [10 + NormalDist().inv_cdf((i - 0.375) / (n + 0.25)) for i in range(1, n + 1)]
+        res = self.normalidad(x)
+        self.assertNotIn("shapiro_p", res)
+        self.assertEqual(res["veredicto"], "normal")
+        self.assertIn("solo de Anderson-Darling", res["regla"])
+        self.assertIn("las dos pruebas", self.normalidad(NORMAL)["regla"])
+
+    def test_shown_p_value_never_contradicts_the_verdict(self):
+        # 4 significant figures, more only when rounding would cross α = 0.05.
+        self.assertEqual(ss.r_p(0.12345678), 0.1235)
+        self.assertEqual(ss.r_p(0.049996), 0.049996)      # 4 figures would show 0.05
+        self.assertEqual(ss.r_p(0.04999996), 0.04999996)
+        self.assertEqual(ss.r_p(0.0500004), 0.05)         # 0.05 ≥ α, same side as the exact value
+        self.assertEqual(ss.r_p(1e-190), 1e-190)          # 4 decimals would show 0.0
+        self.assertIsNone(ss.r_p(float("nan")))
+        from unittest import mock
+        with mock.patch.object(ss, "anderson_darling_normal", return_value=(0.75, 0.049996)):
+            res = ss.prueba_normalidad(np.array(NORMAL))
+        self.assertFalse(res["normal_AD"])
+        self.assertEqual(res["anderson_darling_p"], 0.049996)
+        self.assertLess(res["anderson_darling_p"], ss.ALFA)
+
     def test_callers_read_the_verdict(self):
         with tempfile.TemporaryDirectory() as d:
             ruta = Path(d) / "x.csv"
