@@ -27,7 +27,7 @@ Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de G
 |---|---|
 | `CLAUDE.md` | Reglas del proyecto, importa el rol del agente |
 | `.claude/skills/` | Flujos: coaching, hacer y explicar, tollgate, auditoría, estadística |
-| `.claude/agents/` | Agentes que cambian el repositorio: dev, revisor, tech lead |
+| `.claude/agents/` | Agentes que cambian el repositorio: desarrollo principal, QA principal, revisor, tech lead |
 | `conocimiento/` | Rol del agente, checklists DMAIC y DMADV, rúbrica, guía de herramientas |
 | `plantillas/` | Charter, SIPOC, plan de datos, FMEA, matriz C&E, plan de control |
 | `herramientas/` | `sixsigma_stats.py` y sus dependencias |
