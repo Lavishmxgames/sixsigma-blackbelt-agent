@@ -24,8 +24,9 @@ scripts/check-local.sh
 ## Primeros pasos con el agente
 
 * "Crea el proyecto 2026-practica" crea la carpeta de un proyecto a partir de la plantilla
+* Guarda todos los archivos de datos dentro de la carpeta de tu proyecto en `proyectos/`. Git los ignora ahí, y solo ahí
 * "¿Qué me falta en Define?" compara el proyecto con el checklist
-* "Calcula el Cpk de datos/espesor.csv con LIE 9.5 y LSE 10.5" corre el script de estadística
+* "Calcula el Cpk de proyectos/2026-practica/datos/espesor.csv con LIE 9.5 y LSE 10.5" corre el script de estadística
 
 ## Trabajar un issue
 

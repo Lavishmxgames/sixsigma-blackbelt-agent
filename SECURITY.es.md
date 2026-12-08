@@ -11,9 +11,16 @@ English: [SECURITY.md](SECURITY.md)
 
 ## Datos de los proyectos
 
-* Este repositorio es privado. Los datos de `proyectos/` (mediciones, defectos, costos, nombres) pertenecen a la organización
-* Solo tiene acceso quien participa en los proyectos: el Black Belt, los Green Belts y los champions
+* Los proyectos reales de `proyectos/` tienen datos de la empresa (mediciones, defectos, costos, nombres). Git los ignora y nunca se suben, sea privado o público el repositorio, ver [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
+* Solo se versionan la plantilla, el ejemplo con datos inventados y la guía de la carpeta
 * El agente trabaja con Claude: los archivos que lee se envían al modelo para analizarlos. Úsalo solo con datos que la política de la organización permita procesar con Claude
+* Nunca agregues un proyecto real a un commit, ni con `git add -f`, y nunca pongas datos reales en `_plantilla-proyecto/` ni en `ejemplo-dmaic/`, que sí se versionan
 * Nunca pegues datos reales en issues ni pull requests, usa datos inventados con la misma forma
-* En proyectos muy sensibles, anonimiza los datos (por ejemplo `Operador A` en lugar de nombres) o descomenta en `.gitignore` la regla que deja fuera `proyectos/*/datos/`
+* Si se subieron datos reales por error, avisa al dueño de inmediato. Borrar el archivo en un commit nuevo no basta, porque el historial lo conserva
+
+## Protecciones activas
+
+* `main` está protegida por convención: solo el dueño fusiona, y el hook `pre-push` rechaza los push a `main`
 * CI revisa cada cambio con Gitleaks y audita las dependencias de Python
+* Los GitHub Actions usan un token de solo lectura y están fijados a un commit SHA completo
+* El ADR 0003 lista los ajustes de GitHub que se aplican si el repositorio se vuelve público

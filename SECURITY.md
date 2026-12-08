@@ -11,9 +11,16 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 
 ## Project data
 
-* This repository is private. The data in `proyectos/` (measurements, defects, costs, names) belongs to the organization
-* Only people who take part in the projects get access: the Black Belt, the Green Belts and the champions
+* Real projects in `proyectos/` hold company data (measurements, defects, costs, names). Git ignores them and they are never committed, whatever the visibility of the repository, see [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
+* Only the template, the example with invented data and the folder readme are tracked
 * The agent works with Claude: the files it reads are sent to the model to be analyzed. Use it only with data that the organization's policy allows to be processed with Claude
+* Never add a real project to a commit, not even with `git add -f`, and never put real data in `_plantilla-proyecto/` or `ejemplo-dmaic/`, which are tracked
 * Never paste real data in issues or pull requests, use invented data with the same shape
-* For very sensitive projects, anonymize the data (for example `Operador A` instead of names) or uncomment the rule in `.gitignore` that leaves `proyectos/*/datos/` out
+* If real data was committed by mistake, tell the owner at once. Deleting the file in a new commit is not enough, because the history keeps it
+
+## Protections in place
+
+* `main` is protected by convention: only the owner merges, and the `pre-push` hook rejects pushes to `main`
 * CI scans every change with Gitleaks and audits the Python dependencies
+* GitHub Actions use a read only token and are pinned to a full commit SHA
+* ADR 0003 lists the GitHub settings to apply if the repository becomes public
