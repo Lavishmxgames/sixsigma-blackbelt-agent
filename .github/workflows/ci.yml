@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly run, so a new release of a dependency that breaks the tests is caught without waiting for a PR
+  schedule:
+    - cron: "0 7 * * 1"
   workflow_dispatch:
 
 permissions:

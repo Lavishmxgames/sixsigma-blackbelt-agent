@@ -23,6 +23,9 @@ updates:
     directory: "/herramientas"
     schedule:
       interval: "weekly"
+    # The requirements are floors (>=), and pip already installs the newest version each Python allows.
+    # Raising a floor to the latest release drops older Pythons (scipy 1.18 needs 3.12, issue #36)
+    versioning-strategy: "increase-if-necessary"
     open-pull-requests-limit: 5
     labels:
       - "type: chore"

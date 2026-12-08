@@ -77,6 +77,15 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 * Use `status: needs review` while waiting for a review and `status: blocked` when it cannot move
 * Squash merge, CI must be green, and only after the owner confirms
 
+## Python and dependencies
+
+* Supported Python: 3.11 or later. CI tests 3.11 and 3.13
+* `herramientas/requirements.txt` holds floors (`>=`), not pins. pip installs the newest version that each Python allows
+* A floor is raised only when the code needs a newer feature or a fix, and never above what Python 3.11 can install
+* Dependabot only proposes a change when a new release falls outside the allowed range. With floors and no upper cap that does not happen, so in practice it opens no pip PRs
+* New releases are caught by CI instead: it installs the newest versions and also runs every Monday
+* A security fix wins: if it only ships for Python 3.12 or later, the Python floor is raised under its own issue
+
 ## Verify before asking for review
 
 * Run `scripts/check-local.sh`: the tests and the document pairs
