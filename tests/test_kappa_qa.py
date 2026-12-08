@@ -1,0 +1,190 @@
+"""QA tests for the kappa command: a three-category hand example, messy input and references.
+
+Every expected value is computed by hand in the comments, taken from a published Minitab output,
+or computed with statsmodels, which does not share code with herramientas/sixsigma_stats.py.
+All data is invented.
+"""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from argparse import Namespace
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from statsmodels.stats.inter_rater import aggregate_raters, fleiss_kappa
+
+RAIZ = Path(__file__).resolve().parent.parent
+SCRIPT = RAIZ / "herramientas" / "sixsigma_stats.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import sixsigma_stats as ss  # noqa: E402
+
+
+def filas(calificaciones: dict, estandar=None) -> pd.DataFrame:
+    """calificaciones = {appraiser: [trial 1 ratings by part, trial 2 ratings by part, ...]}."""
+    return pd.DataFrame([
+        {"Parte": p + 1, "Evaluador": ev, "Resultado": v,
+         **({"Estandar": estandar[p]} if estandar is not None else {})}
+        for ev, ensayos in calificaciones.items() for ensayo in ensayos for p, v in enumerate(ensayo)])
+
+
+class KappaCase(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def correr(self, df: pd.DataFrame, estandar="Estandar"):
+        ruta = Path(self.dir.name) / "datos.csv"
+        df.to_csv(ruta, index=False)
+        return ss.cmd_kappa(Namespace(archivo=str(ruta), parte="Parte", evaluador="Evaluador",
+                                      resultado="Resultado", estandar=estandar))
+
+    def correr_cli(self, texto: str, *extra: str) -> subprocess.CompletedProcess:
+        ruta = Path(self.dir.name) / "datos.csv"
+        ruta.write_text(texto, encoding="utf-8")
+        return subprocess.run([sys.executable, str(SCRIPT), "kappa", str(ruta), "--parte", "Parte",
+                               "--evaluador", "Evaluador", "--resultado", "Resultado", *extra],
+                              capture_output=True, text=True)
+
+
+class TestThreeCategoryHandExample(KappaCase):
+    # 4 parts, categories A, B and C, appraisers X and Y with 2 trials, standard A, B, C, C.
+    #   X: trial 1 = A B C A, trial 2 = A B C B
+    #   Y: trial 1 = A B B C, trial 2 = A C B C
+    CAL = {"X": [list("ABCA"), list("ABCB")], "Y": [list("ABBC"), list("ACBC")]}
+    STD = list("ABCC")
+
+    def setUp(self):
+        super().setUp()
+        self.res = self.correr(filas(self.CAL, self.STD))
+
+    def test_within_each_appraiser_fleiss(self):
+        # X by part: AA, BB, CC, AB. P_o = 3/4. Shares A 3/8, B 3/8, C 2/8, P_e = 22/64.
+        # kappa = (48 - 22) / (64 - 22) = 13/21. Y: AA, BC, BB, CC gives the same P_o and P_e.
+        dentro = {d["evaluador"]: d for d in self.res["dentro_de_cada_evaluador"]}
+        self.assertAlmostEqual(dentro["X"]["kappa_fleiss"], 13 / 21, places=4)
+        self.assertAlmostEqual(dentro["Y"]["kappa_fleiss"], 13 / 21, places=4)
+        self.assertEqual(dentro["X"]["partes_coinciden"], 3)
+
+    def test_between_appraisers_fleiss(self):
+        # Ratings by part: AAAA, BBBC, CCBB, ABCC. P_i = 1, 1/2, 1/3, 1/6, so P_o = 1/2.
+        # Shares A 5/16, B 6/16, C 5/16, P_e = 86/256. kappa = (128 - 86) / (256 - 86) = 21/85.
+        entre = self.res["entre_evaluadores"]
+        self.assertAlmostEqual(entre["kappa_fleiss"], 21 / 85, places=4)
+        self.assertEqual(entre["partes_coinciden"], 1)
+
+    def test_each_appraiser_vs_standard_pooled_cohen(self):
+        # X, both trials against the standard: 6 of 8 on the diagonal. Marginals X (3, 3, 2),
+        # standard (2, 2, 4), P_e = 20/64, kappa = (48 - 20) / (64 - 20) = 7/11.
+        # Minitab's default (Fleiss per trial with the standard as a second trial, then the mean)
+        # gives 13/21 here; see the QA report of PR #41.
+        # Y: 5 of 8, marginals (2, 3, 3) and (2, 2, 4), P_e = 22/64, kappa = 18/42 = 3/7.
+        vs = {d["evaluador"]: d for d in self.res["cada_evaluador_vs_estandar"]}
+        self.assertAlmostEqual(vs["X"]["kappa_cohen"], 7 / 11, places=4)
+        self.assertAlmostEqual(vs["Y"]["kappa_cohen"], 3 / 7, places=4)
+        self.assertEqual(vs["X"]["partes_coinciden"], 3)
+        self.assertEqual(vs["Y"]["partes_coinciden"], 2)
+
+    def test_all_vs_standard_and_conclusion(self):
+        # 11 of 16 on the diagonal. Marginals (5, 6, 5) and (4, 4, 8), P_e = 84/256.
+        # kappa = (176 - 84) / (256 - 84) = 23/43 = 0.5349, not acceptable.
+        todos = self.res["todos_vs_estandar"]
+        self.assertAlmostEqual(todos["kappa_cohen"], 23 / 43, places=4)
+        self.assertTrue(self.res["conclusion"].startswith("Sistema de medición NO ACEPTABLE"))
+
+    def test_pairwise_cohen_trial_by_trial(self):
+        # Pairs (X, Y) by part and trial: AA AA BB BC CB CB AC BC, 3 of 8 agree.
+        # Marginals X (3, 3, 2), Y (2, 3, 3), P_e = 21/64, kappa = (24 - 21) / (64 - 21) = 3/43.
+        self.assertAlmostEqual(self.res["pares_de_evaluadores_cohen"][0]["kappa_cohen"], 3 / 43, places=4)
+
+
+class TestKappaReferences(KappaCase):
+    def test_interval_matches_minitab_published_output(self):
+        # Minitab help, "Example of Attribute Agreement Analysis" (TextilePrintQuality):
+        # 37 of 50 gives (59.66, 85.37) and 41 of 50 gives (68.56, 91.42).
+        self.assertEqual(ss.acuerdo(37, 50)["IC95_pct"], [59.66, 85.37])
+        self.assertEqual(ss.acuerdo(41, 50)["IC95_pct"], [68.56, 91.42])
+
+    def test_ten_categories_match_statsmodels(self):
+        rng = np.random.default_rng(41)
+        cats = [f"Defecto {i}" for i in range(10)]
+        verdad = rng.choice(cats, size=40)
+        cal = {ev: [[v if rng.random() < 0.75 else rng.choice(cats) for v in verdad] for _ in range(3)]
+               for ev in ("Ana", "Luis")}
+        res = self.correr(filas(cal), estandar=None)
+        todas = np.array([e for ensayos in cal.values() for e in ensayos]).T
+        self.assertAlmostEqual(res["entre_evaluadores"]["kappa_fleiss"],
+                               fleiss_kappa(aggregate_raters(todas)[0]), places=4)
+        ana = np.array(cal["Ana"]).T
+        dentro = next(d for d in res["dentro_de_cada_evaluador"] if d["evaluador"] == "Ana")
+        self.assertAlmostEqual(dentro["kappa_fleiss"], fleiss_kappa(aggregate_raters(ana)[0]), places=4)
+
+    def test_one_trial_many_appraisers(self):
+        rng = np.random.default_rng(3)
+        verdad = rng.choice(["Pasa", "No pasa"], size=20)
+        cal = {ev: [[v if rng.random() < 0.85 else rng.choice(["Pasa", "No pasa"]) for v in verdad]]
+               for ev in ("A", "B", "C", "D")}
+        res = self.correr(filas(cal), estandar=None)
+        self.assertIn("no aplica", res["dentro_de_cada_evaluador"])
+        todas = np.array([e[0] for e in cal.values()]).T
+        k = fleiss_kappa(aggregate_raters(todas)[0])
+        self.assertAlmostEqual(res["entre_evaluadores"]["kappa_fleiss"], k, places=4)
+        self.assertIn(f"= {round(k, 4)}", res["conclusion"])
+        self.assertEqual(len(res["pares_de_evaluadores_cohen"]), 6)
+
+    def test_one_appraiser_with_standard_uses_that_appraiser(self):
+        cal = {"Ana": [list("PPPFFF"), list("PPFFFF")]}
+        res = self.correr(filas(cal, list("PPPFFF")))
+        self.assertIn("no aplica", res["entre_evaluadores"])
+        # 11 of 12 agree; marginals P 5/12 and 6/12, F 7/12 and 6/12, P_e = 1/2, kappa = 5/6.
+        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_cohen"], 5 / 6, places=4)
+        self.assertEqual(res["cada_evaluador_vs_estandar"][0]["kappa_cohen"],
+                         res["todos_vs_estandar"]["kappa_cohen"])
+
+
+class TestKappaMessyInput(KappaCase):
+    def test_semicolon_csv_with_decimal_comma_labels_and_accents(self):
+        # Excel in a European locale: ";" separator and "1,0" for 1. Accented names, one blank standard.
+        texto = ("Parte;Evaluador;Resultado;Estandar\n"
+                 "1;Ana;1;1\n1;Ana;1,0;1\n2;Ana;0;0\n2;Ana;0;0\n3;Ana;1;0\n3;Ana;0;0\n"
+                 "1;Íñigo Pérez;1;1\n1;Íñigo Pérez;1;1\n2;Íñigo Pérez;0;0\n2;Íñigo Pérez;0;\n"
+                 "3;Íñigo Pérez;0;0\n3;Íñigo Pérez;0;0\n")
+        p = self.correr_cli(texto, "--estandar", "Estandar", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        res = json.loads(p.stdout)
+        self.assertEqual(res["diseno"]["categorias"], ["0", "1"])
+        dentro = {d["evaluador"]: d for d in res["dentro_de_cada_evaluador"]}
+        # Ana by part: 11, 00, 10. P_o = 2/3, shares 1/2 and 1/2, kappa = (2/3 - 1/2) / (1/2) = 1/3.
+        self.assertAlmostEqual(dentro["Ana"]["kappa_fleiss"], 1 / 3, places=4)
+        self.assertEqual(dentro["Íñigo Pérez"]["kappa_fleiss"], 1.0)
+
+    def test_text_labels_with_spaces_are_trimmed(self):
+        cal = {"A": [["Pasa", " No pasa", "Pasa "], ["Pasa", "No pasa", "Pasa"]]}
+        res = self.correr(filas(cal, ["Pasa", "No pasa", "Pasa"]))
+        self.assertEqual(res["diseno"]["categorias"], ["No pasa", "Pasa"])
+        self.assertEqual(res["todos_vs_estandar"]["kappa_cohen"], 1.0)
+
+    def test_appraiser_missing_a_whole_part_is_a_clear_error(self):
+        df = filas({"A": [list("PF"), list("PF")], "B": [list("PF"), list("PF")]})
+        df = df[~((df["Evaluador"] == "B") & (df["Parte"] == 2))]
+        with self.assertRaises(SystemExit) as e:
+            self.correr(df, estandar=None)
+        self.assertIn("balanceado", str(e.exception))
+
+    def test_extra_rating_is_a_clear_error(self):
+        df = filas({"A": [list("PF"), list("PF")], "B": [list("PF"), list("PF")]})
+        df = pd.concat([df, df.iloc[[0]]], ignore_index=True)
+        with self.assertRaises(SystemExit) as e:
+            self.correr(df, estandar=None)
+        self.assertIn("balanceado", str(e.exception))
+
+    def test_missing_column_is_a_clear_error(self):
+        p = self.correr_cli("Parte,Evaluador,Resultado\n1,A,P\n1,A,P\n", "--estandar", "Referencia")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Referencia", p.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
