@@ -118,6 +118,23 @@ def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[floa
     return mr.mean() / 1.128, "rango móvil promedio / d2 (1.128)"
 
 
+def indices_capacidad(media: float, s: float, lie: float | None, lse: float | None) -> tuple:
+    """Cp, Cpk, CPU, CPL for a normal process (AIAG SPC manual, 2nd ed., ch. 4):
+    CPU = (LSE - mean) / 3s, CPL = (mean - LIE) / 3s, Cp = (LSE - LIE) / 6s, Cpk = min(CPU, CPL).
+    With the overall sigma the same formulas give Pp, Ppk, PPU, PPL. One-sided specs give None."""
+    cpu = (lse - media) / (3 * s) if lse is not None else None
+    cpl = (media - lie) / (3 * s) if lie is not None else None
+    cp = (lse - lie) / (6 * s) if lse is not None and lie is not None else None
+    ck = min(v for v in (cpu, cpl) if v is not None)
+    return cp, ck, cpu, cpl
+
+
+def nivel_capacidad(c: float | None) -> str | None:
+    if c is None:
+        return None
+    return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00 a 1.33)" if c >= 1.0 else "NO capaz (<1.00)"
+
+
 def cmd_capacidad(a):
     df = leer(a.archivo)
     x = columna(df, a.col)
@@ -125,16 +142,8 @@ def cmd_capacidad(a):
         sys.exit("Error: indica al menos --lie o --lse")
     media, s_total = x.mean(), x.std(ddof=1)
     s_dentro, metodo = sigma_dentro(df, a.col, a.subgrupo)
-
-    def indices(s):
-        cpu = (a.lse - media) / (3 * s) if a.lse is not None else None
-        cpl = (media - a.lie) / (3 * s) if a.lie is not None else None
-        cp = (a.lse - a.lie) / (6 * s) if a.lse is not None and a.lie is not None else None
-        ck = min(v for v in (cpu, cpl) if v is not None)
-        return cp, ck, cpu, cpl
-
-    cp, cpk, cpu, cpl = indices(s_dentro)
-    pp, ppk, ppu, ppl = indices(s_total)
+    cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, a.lie, a.lse)
+    pp, ppk, ppu, ppl = indices_capacidad(media, s_total, a.lie, a.lse)
     # PPM esperados (largo plazo, desviación total)
     ppm = 0.0
     if a.lse is not None:
@@ -144,16 +153,11 @@ def cmd_capacidad(a):
     observados = int((x > a.lse).sum() if a.lse is not None else 0) + \
         int((x < a.lie).sum() if a.lie is not None else 0)
 
-    def nivel(c):
-        if c is None:
-            return None
-        return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00 a 1.33)" if c >= 1.0 else "NO capaz (<1.00)"
-
     return {
         "n": int(len(x)), "media": r(media), "LIE": a.lie, "LSE": a.lse,
         "sigma_dentro": r(s_dentro), "metodo_sigma_dentro": metodo, "sigma_total": r(s_total),
-        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel(cpk)},
-        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel(ppk)},
+        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel_capacidad(cpk)},
+        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel_capacidad(ppk)},
         "ppm_esperado_largo_plazo": r(ppm, 1), "fuera_de_especificacion_observados": observados,
         "nivel_sigma_aprox (Ppk*3 + 1.5)": r(3 * ppk + 1.5, 2),
         "normalidad": prueba_normalidad(x.values),
