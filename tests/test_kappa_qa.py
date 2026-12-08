@@ -206,6 +206,7 @@ class TestKappaMessyInput(KappaCase):
         with self.assertRaises(SystemExit) as e:
             self.correr(df, estandar=None)
         self.assertIn("balanceado", str(e.exception))
+        self.assertIn("en: parte 2, evaluador B: 0.", str(e.exception))
 
     def test_extra_rating_is_a_clear_error(self):
         df = filas({"A": [list("PF"), list("PF")], "B": [list("PF"), list("PF")]})
@@ -213,6 +214,14 @@ class TestKappaMessyInput(KappaCase):
         with self.assertRaises(SystemExit) as e:
             self.correr(df, estandar=None)
         self.assertIn("balanceado", str(e.exception))
+        self.assertIn("en: parte 1, evaluador A: 3.", str(e.exception))
+
+    def test_many_unbalanced_cells_are_listed_up_to_ten(self):
+        # 12 parts, appraiser B rated each part once instead of twice: 12 cells at fault, 10 listed.
+        df = filas({"A": [["P"] * 12, ["F"] * 12], "B": [["P"] * 12]})
+        with self.assertRaises(SystemExit) as e:
+            self.correr(df, estandar=None)
+        self.assertIn("parte 10, evaluador B: 1; y 2 más.", str(e.exception))
 
     def test_missing_column_is_a_clear_error(self):
         p = self.correr_cli("Parte,Evaluador,Resultado\n1,A,P\n1,A,P\n", "--estandar", "Referencia")

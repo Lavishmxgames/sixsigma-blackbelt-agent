@@ -420,10 +420,16 @@ def cmd_kappa(a):
 
     partes = list(dict.fromkeys(df[a.parte]))
     evaluadores = list(dict.fromkeys(df[a.evaluador]))
-    reps = df.groupby([a.parte, a.evaluador]).size()
-    if len(reps) != len(partes) * len(evaluadores) or reps.nunique() != 1:
+    reps = df.groupby([a.parte, a.evaluador]).size().reindex(
+        pd.MultiIndex.from_product([partes, evaluadores]), fill_value=0)
+    if reps.nunique() != 1:
+        # The expected count is the most common one; ties go to the larger count.
+        esperado = int(reps.value_counts().sort_index(ascending=False).idxmax())
+        malas = [f"parte {p}, evaluador {e}: {n}" for (p, e), n in reps.items() if n != esperado]
+        lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
         sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
-                 "de veces. Revisa calificaciones faltantes o repetidas.")
+                 f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
+                 "Revisa calificaciones faltantes o repetidas.")
     ensayos = int(reps.iloc[0])
     categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
 

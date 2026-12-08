@@ -162,7 +162,8 @@ class TestKappa(ConCsv):
         todos = res["todos_vs_estandar"]
         self.assertAlmostEqual(todos["kappa_fleiss"], 26 / 35, places=4)
         self.assertEqual(todos["partes_coinciden"], 4)
-        self.assertIn("ACEPTABLE", res["conclusion"])
+        self.assertEqual(res["conclusion"], "Sistema de medición ACEPTABLE según kappa todos los evaluadores "
+                                            "contra el estándar = 0.7429; revisa las alertas")
         # A within 23/35, B vs standard 23/35 and between 87/143 are below 0.7; no pairwise alert.
         self.assertEqual(res["alertas"], ["Repetibilidad de A: kappa 0.6571 < 0.7",
                                           "B contra el estándar: kappa 0.6571 < 0.7",
@@ -229,6 +230,8 @@ class TestKappa(ConCsv):
         with self.assertRaises(SystemExit) as e:
             self.correr(df)
         self.assertIn("balanceado", str(e.exception))
+        self.assertIn("Se esperaban 2 calificaciones y hay otro número en: parte 1, evaluador A: 1.",
+                      str(e.exception))
 
     def test_inconsistent_standard_is_a_clear_error(self):
         df = self.tabla()
