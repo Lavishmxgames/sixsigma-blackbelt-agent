@@ -1,4 +1,5 @@
 """Tests for herramientas/sixsigma_stats.py, with expected values computed by hand."""
+import io
 import json
 import math
 import subprocess
@@ -7,6 +8,7 @@ import tempfile
 import time
 import unittest
 from argparse import Namespace
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import numpy as np
@@ -277,6 +279,30 @@ class TestCartaXbar(ConCsv):
         aviso = next(av for av in res["avisos"] if "carta-xbar-s" in av)
         self.assertIn("de 10 o más", aviso)
         self.assertNotIn("de 12 o más", aviso)
+
+    def test_date_labels_are_plain_text_in_the_output(self):
+        # 9 subgroups above the center, then 9 below: rule 2 ends at the 9th date.
+        fechas = pd.date_range("2026-01-01", periods=18, freq="D")
+        filas = [(f, y + (1 if i < 9 else -1)) for i, f in enumerate(fechas) for y in (9, 11)]
+        df = pd.DataFrame(filas, columns=["Fecha", "Y"])
+        ruta = Path(self.dir.name) / "fechas.xlsx"
+        df.to_excel(ruta, index=False)
+        res = ss.cmd_carta_xbar_r(Namespace(archivo=str(ruta), col="Y", subgrupo="Fecha", grafica=None))
+        self.assertEqual(res["regla2_9_seguidos_mismo_lado_termina_en_subgrupo"], ["2026-01-09", "2026-01-18"])
+        texto = io.StringIO()
+        with redirect_stdout(texto):
+            ss.salida(res, como_json=False)
+        self.assertIn("['2026-01-09', '2026-01-18']", texto.getvalue())
+        self.assertNotIn("Timestamp", texto.getvalue())
+
+    def test_whole_number_labels_stay_numbers_after_missing_labels(self):
+        # A blank label turns the column into floats; the output still says 2, not 2.0.
+        filas = [(1, 9), (1, 11), (None, 50), (2, 10), (2, 12)]
+        filas += [(k, y) for k in range(3, 22) for y in (9, 11)]
+        filas += [(22, 20), (22, 22)]
+        res = self.correr("R", filas)
+        self.assertEqual(res["regla1_Xbar_fuera_de_limites"][0]["subgrupo"], 22)
+        self.assertIsInstance(res["regla1_Xbar_fuera_de_limites"][0]["subgrupo"], int)
 
     def test_chart_is_saved(self):
         ruta = Path(self.dir.name) / "xbar.png"

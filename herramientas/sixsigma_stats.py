@@ -293,6 +293,17 @@ def sigma_sbar(desv: np.ndarray, tamanos: np.ndarray) -> float:
     return float(np.sum(h * desv / c4) / np.sum(h))
 
 
+def etiqueta(g):
+    """Subgroup label as a plain value for the output: dates as text, whole numbers as int."""
+    if isinstance(g, pd.Timestamp):
+        return g.date().isoformat() if g == g.normalize() else g.isoformat(sep=" ")
+    if hasattr(g, "item"):
+        g = g.item()
+    if isinstance(g, float) and g.is_integer():
+        return int(g)
+    return g if isinstance(g, (int, float, str)) else str(g)
+
+
 def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object, np.ndarray]]:
     """Subgroups in the order they first appear in the file, which is taken as time order."""
     for c in (col, subgrupo):
@@ -304,8 +315,7 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
         print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
               file=sys.stderr)
     datos = datos.dropna()
-    return [(g.item() if hasattr(g, "item") else g, v.to_numpy(dtype=float))
-            for g, v in datos.groupby("g", sort=False)["y"]]
+    return [(etiqueta(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
 
 
 def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
