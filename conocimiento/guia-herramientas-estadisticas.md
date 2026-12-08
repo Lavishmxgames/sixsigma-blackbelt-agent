@@ -19,6 +19,10 @@
 
 ## Cartas de control
 
+* Xbar-R y Xbar-S necesitan subgrupos racionales: piezas hechas casi al mismo tiempo y en las mismas condiciones, para que la variación dentro del subgrupo sea solo la común.
+* Se recomiendan 20 a 25 subgrupos o más antes de fijar límites.
+* Comandos: `carta-imr`, `carta-xbar-r` y `carta-xbar-s` en el skill `analisis-estadistico`.
+
 | Dato | Subgrupo | Carta |
 |---|---|---|
 | Continuo | 1 | I-MR |
