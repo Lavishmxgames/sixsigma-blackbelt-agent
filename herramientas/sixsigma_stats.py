@@ -322,8 +322,10 @@ def kappa_cohen(x, y) -> float | None:
 
 
 def nivel_kappa(k: float | None) -> str:
-    # Criteria of conocimiento/dmaic-checklist.md (M2) and issue #12, as in AIAG MSA 4th ed.:
-    # 0.9 or more excellent, 0.7 to 0.9 acceptable, below 0.7 not acceptable.
+    # Criteria of conocimiento/dmaic-checklist.md (M2), the source of truth for this agent, and of
+    # issue #12: 0.9 or more excellent, 0.7 to 0.9 acceptable, below 0.7 not acceptable. These are
+    # common practice thresholds, not AIAG's: AIAG MSA 4th ed. (as quoted in Minitab's help for
+    # Attribute Agreement Analysis) suggests kappa of at least 0.75 for good agreement.
     # The 1e-9 tolerance keeps an exact 0.7 from failing because of floating point error.
     if k is None:
         return "no calculable (una sola categoría en las calificaciones)"
