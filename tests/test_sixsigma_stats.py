@@ -290,6 +290,17 @@ class TestCartaXbar(ConCsv):
         res = self.correr("R", filas)
         self.assertEqual(res["subgrupos"], 2)
 
+    def test_a_label_split_by_rows_without_values_is_an_error(self):
+        # A, A, then B with no values, then A, A: the two A blocks were taken at different times,
+        # so they must not become one subgroup just because the B rows are dropped as missing.
+        filas = [("A", 9), ("A", 11), ("B", None), ("B", None), ("A", 10), ("A", 12)]
+        filas += [(f"C{k}", y) for k in range(5) for y in (9, 11)]
+        for tipo in ("R", "S"):
+            with self.subTest(tipo=tipo), self.assertRaises(SystemExit) as e:
+                self.correr(tipo, filas)
+            # A is in data rows 1 to 2 and 5 to 6, which are file rows 2 to 3 and 6 to 7.
+            self.assertIn("'A' (filas 2 a 3 y 6 a 7)", str(e.exception))
+
     def test_date_labels_are_plain_text_in_the_output(self):
         # 9 subgroups above the center, then 9 below: rule 2 ends at the 9th date.
         fechas = pd.date_range("2026-01-01", periods=18, freq="D")

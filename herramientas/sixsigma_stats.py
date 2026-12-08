@@ -320,10 +320,13 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
     if faltantes:
         print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
               file=sys.stderr)
-    datos = datos.dropna()
     # File row of each value: the header is row 1, so data row i (0 based) is row i + 2.
-    datos["fila"] = np.arange(len(df))[df.index.get_indexer(datos.index)] + 2
-    datos["bloque"] = (datos["g"] != datos["g"].shift()).cumsum()
+    datos["fila"] = np.arange(len(datos)) + 2
+    # Runs are found on the rows that have a label, before dropping missing values, so a label
+    # whose values are all missing still splits the label around it (A, A, B empty, A, A is an
+    # error, not one A subgroup). A missing value inside one run keeps the run whole.
+    datos = datos[datos["g"].notna()]
+    datos = datos.assign(bloque=(datos["g"] != datos["g"].shift()).cumsum()).dropna(subset=["y"])
     bloques = datos.groupby("bloque", sort=False).agg(g=("g", "first"), desde=("fila", "min"), hasta=("fila", "max"))
     repetidas = bloques[bloques["g"].duplicated(keep=False)]
     if not repetidas.empty:
