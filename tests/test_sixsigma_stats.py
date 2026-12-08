@@ -143,10 +143,14 @@ class TestKappa(ConCsv):
         self.assertAlmostEqual(dentro["A"]["pct_acuerdo"], 100 * 5 / 6, places=2)
         self.assertEqual(dentro["B"]["kappa_fleiss"], 1.0)
         vs = {d["evaluador"]: d for d in res["cada_evaluador_vs_estandar"]}
-        # Cohen A vs standard: P_o = 11/12, P_e = 1/2, kappa = 5/6
-        self.assertAlmostEqual(vs["A"]["kappa_cohen"], 5 / 6, places=4)
-        # Cohen B vs standard: P_o = 10/12, P_e = 1/2, kappa = 2/3
-        self.assertAlmostEqual(vs["B"]["kappa_cohen"], 2 / 3, places=4)
+        # Minitab's Fleiss with a known standard: each trial plus the standard as 2 ratings per part,
+        # then the mean over trials. A trial 1 matches the standard: kappa 1. A trial 2 misses part 6:
+        # P_o = 5/6, shares OK 7/12 and NOK 5/12, P_e = 74/144, kappa = (120 - 74) / (144 - 74) = 23/35.
+        # A = (1 + 23/35) / 2 = 29/35.
+        self.assertAlmostEqual(vs["A"]["kappa_fleiss"], 29 / 35, places=4)
+        # B calls part 3 NOK in both trials: each trial P_o = 5/6, shares OK 5/12 and NOK 7/12,
+        # P_e = 74/144, kappa = 23/35, and the mean is 23/35.
+        self.assertAlmostEqual(vs["B"]["kappa_fleiss"], 23 / 35, places=4)
         self.assertTrue(vs["B"]["evaluacion"].startswith("NO"))
         # Fleiss between: P_o = 29/36, p_OK = 11/24, P_e = 290/576, kappa = 87/143
         entre = res["entre_evaluadores"]
@@ -154,9 +158,9 @@ class TestKappa(ConCsv):
         self.assertAlmostEqual(entre["pct_acuerdo"], 100 * 4 / 6, places=2)
         # Cohen A vs B trial by trial: P_o = 9/12, P_e = 68/144, kappa = 10/19
         self.assertAlmostEqual(res["pares_de_evaluadores_cohen"][0]["kappa_cohen"], 10 / 19, places=4)
-        # Cohen all vs standard: P_o = 21/24, P_e = 1/2, kappa = 3/4
+        # All vs standard: mean of the 4 trial kappas (1, 23/35, 23/35, 23/35) = 104/140 = 26/35
         todos = res["todos_vs_estandar"]
-        self.assertAlmostEqual(todos["kappa_cohen"], 0.75, places=4)
+        self.assertAlmostEqual(todos["kappa_fleiss"], 26 / 35, places=4)
         self.assertEqual(todos["partes_coinciden"], 4)
         self.assertIn("ACEPTABLE", res["conclusion"])
         self.assertEqual(len(res["alertas"]), 4)
@@ -180,7 +184,7 @@ class TestKappa(ConCsv):
         self.assertEqual(ss.acuerdo(50, 50)["IC95_pct"], [94.18, 100.0])
 
     def test_matches_statsmodels(self):
-        from statsmodels.stats.inter_rater import aggregate_raters, cohens_kappa, fleiss_kappa
+        from statsmodels.stats.inter_rater import aggregate_raters, fleiss_kappa
         rng = np.random.default_rng(12)
         verdad = rng.choice(["A", "B", "C"], size=30)
         calificaciones = {ev: [[v if rng.random() < 0.8 else rng.choice(["A", "B", "C"]) for v in verdad]
@@ -189,16 +193,16 @@ class TestKappa(ConCsv):
         todas = np.array([ensayo for ensayos in calificaciones.values() for ensayo in ensayos]).T
         esperado = fleiss_kappa(aggregate_raters(todas)[0], method="fleiss")
         self.assertAlmostEqual(res["entre_evaluadores"]["kappa_fleiss"], esperado, places=4)
-        x = np.ravel(calificaciones["X"])
-        ref = np.tile(verdad, 3)
-        tabla = pd.crosstab(x, ref).reindex(index=["A", "B", "C"], columns=["A", "B", "C"], fill_value=0)
+        # Minitab's appraiser vs standard: statsmodels' Fleiss on (trial, standard) pairs, mean over trials
+        por_ensayo = [fleiss_kappa(aggregate_raters(np.column_stack([t, verdad]))[0], method="fleiss")
+                      for t in calificaciones["X"]]
         vs = next(d for d in res["cada_evaluador_vs_estandar"] if d["evaluador"] == "X")
-        self.assertAlmostEqual(vs["kappa_cohen"], cohens_kappa(tabla.values).kappa, places=4)
+        self.assertAlmostEqual(vs["kappa_fleiss"], float(np.mean(por_ensayo)), places=4)
 
     def test_perfect_agreement(self):
         perfecto = {"A": [self.ESTANDAR] * 3, "B": [self.ESTANDAR] * 3}
         res = self.correr(self.tabla(perfecto))
-        self.assertEqual(res["todos_vs_estandar"]["kappa_cohen"], 1.0)
+        self.assertEqual(res["todos_vs_estandar"]["kappa_fleiss"], 1.0)
         self.assertEqual(res["entre_evaluadores"]["kappa_fleiss"], 1.0)
         self.assertIn("EXCELENTE", res["conclusion"])
         self.assertEqual(res["alertas"], "ninguna")
@@ -207,13 +211,13 @@ class TestKappa(ConCsv):
         todo_ok = ["OK"] * 6
         res = self.correr(self.tabla({"A": [todo_ok] * 2, "B": [todo_ok] * 2}, todo_ok))
         self.assertIsNone(res["entre_evaluadores"]["kappa_fleiss"])
-        self.assertIsNone(res["todos_vs_estandar"]["kappa_cohen"])
+        self.assertIsNone(res["todos_vs_estandar"]["kappa_fleiss"])
         self.assertIn("una sola categoría", res["conclusion"])
 
     def test_empty_rows_are_ignored(self):
         df = pd.concat([self.tabla(), pd.DataFrame([{"Parte": 7, "Evaluador": "A"}])], ignore_index=True)
         res = self.correr(df)
-        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_cohen"], 0.75, places=4)
+        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_fleiss"], 26 / 35, places=4)
         self.assertEqual(res["diseno"]["partes"], 6)
 
     def test_missing_rating_is_a_clear_error(self):
@@ -234,7 +238,7 @@ class TestKappa(ConCsv):
         df = self.tabla().replace({"OK": 1, "NOK": 0})
         df.loc[df["Evaluador"] == "B", "Estandar"] = None  # pandas reads the column as float: 1.0, 0.0
         res = self.correr(df)
-        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_cohen"], 0.75, places=4)
+        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_fleiss"], 26 / 35, places=4)
         self.assertEqual(res["diseno"]["categorias"], ["0", "1"])
 
     def test_one_appraiser_one_trial_without_standard(self):

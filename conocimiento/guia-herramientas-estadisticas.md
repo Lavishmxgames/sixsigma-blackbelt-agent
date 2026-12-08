@@ -38,10 +38,11 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 | Resultado | Qué mide | Kappa |
 |---|---|---|
 | Dentro de cada evaluador | Repetibilidad: el evaluador coincide consigo mismo | Fleiss, con los ensayos como calificadores |
-| Cada evaluador contra el estándar | Exactitud de cada evaluador | Cohen, todos sus ensayos contra el estándar |
+| Cada evaluador contra el estándar | Exactitud de cada evaluador | Fleiss de cada ensayo con el estándar como segunda calificación, promedio de los ensayos (método de Minitab) |
 | Entre evaluadores | Reproducibilidad: los evaluadores coinciden entre sí | Fleiss con todas las calificaciones, y Cohen por pares ensayo a ensayo |
-| Todos contra el estándar | Exactitud del sistema completo | Cohen, todas las calificaciones contra el estándar |
+| Todos contra el estándar | Exactitud del sistema completo | Promedio de los kappas de cada ensayo de cada evaluador contra el estándar |
 
+* **Contra el estándar:** el kappa sigue el método por defecto de Minitab, así que coincide con lo que el Green Belt ve en Minitab. La tabla cruzada de AIAG (Cohen) da valores un poco distintos y algo más permisivos cuando un evaluador tiene sesgo.
 * **% de acuerdo:** partes en las que todas las calificaciones coinciden (entre sí o con el estándar), con su intervalo de confianza del 95 %.
 * **Criterio:** kappa ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable.
 * **Conclusión global:** kappa de todos contra el estándar; sin estándar, kappa de Fleiss entre evaluadores. Revisa también las alertas: un evaluador con kappa < 0.7 necesita capacitación o una definición operacional más clara aunque el global sea aceptable.

@@ -75,23 +75,24 @@ class TestThreeCategoryHandExample(KappaCase):
         self.assertAlmostEqual(entre["kappa_fleiss"], 21 / 85, places=4)
         self.assertEqual(entre["partes_coinciden"], 1)
 
-    def test_each_appraiser_vs_standard_pooled_cohen(self):
-        # X, both trials against the standard: 6 of 8 on the diagonal. Marginals X (3, 3, 2),
-        # standard (2, 2, 4), P_e = 20/64, kappa = (48 - 20) / (64 - 20) = 7/11.
-        # Minitab's default (Fleiss per trial with the standard as a second trial, then the mean)
-        # gives 13/21 here; see the QA report of PR #41.
-        # Y: 5 of 8, marginals (2, 3, 3) and (2, 2, 4), P_e = 22/64, kappa = 18/42 = 3/7.
+    def test_each_appraiser_vs_standard_minitab_fleiss(self):
+        # Minitab's default: Fleiss per trial with the standard as a second rating, then the mean.
+        # X trial 1 vs ABCC: AA BB CC AC, P_o = 3/4, shares A 3/8, B 2/8, C 3/8, P_e = 22/64,
+        # kappa = (48 - 22) / (64 - 22) = 13/21. X trial 2: AA BB CC BC, same P_o and P_e, 13/21.
+        # X = 13/21. Pooled Cohen (AIAG cross tabulation) would give 7/11 = 0.636 here.
+        # Y trial 1: AA BB BC CC, shares (2, 3, 3), kappa 13/21. Y trial 2: AA CB BC CC, P_o = 1/2,
+        # shares (2, 2, 4), P_e = 24/64, kappa = (32 - 24) / (64 - 24) = 1/5. Y = (13/21 + 1/5) / 2 = 43/105.
         vs = {d["evaluador"]: d for d in self.res["cada_evaluador_vs_estandar"]}
-        self.assertAlmostEqual(vs["X"]["kappa_cohen"], 7 / 11, places=4)
-        self.assertAlmostEqual(vs["Y"]["kappa_cohen"], 3 / 7, places=4)
+        self.assertAlmostEqual(vs["X"]["kappa_fleiss"], 13 / 21, places=4)
+        self.assertAlmostEqual(vs["Y"]["kappa_fleiss"], 43 / 105, places=4)
         self.assertEqual(vs["X"]["partes_coinciden"], 3)
         self.assertEqual(vs["Y"]["partes_coinciden"], 2)
 
     def test_all_vs_standard_and_conclusion(self):
-        # 11 of 16 on the diagonal. Marginals (5, 6, 5) and (4, 4, 8), P_e = 84/256.
-        # kappa = (176 - 84) / (256 - 84) = 23/43 = 0.5349, not acceptable.
+        # Mean of the 4 trial kappas: (3 * 13/21 + 1/5) / 4 = 216/420 = 18/35 = 0.5143, not acceptable.
+        # Pooled Cohen would give 23/43 = 0.5349.
         todos = self.res["todos_vs_estandar"]
-        self.assertAlmostEqual(todos["kappa_cohen"], 23 / 43, places=4)
+        self.assertAlmostEqual(todos["kappa_fleiss"], 18 / 35, places=4)
         self.assertTrue(self.res["conclusion"].startswith("Sistema de medición NO ACEPTABLE"))
 
     def test_pairwise_cohen_trial_by_trial(self):
@@ -138,10 +139,11 @@ class TestKappaReferences(KappaCase):
         cal = {"Ana": [list("PPPFFF"), list("PPFFFF")]}
         res = self.correr(filas(cal, list("PPPFFF")))
         self.assertIn("no aplica", res["entre_evaluadores"])
-        # 11 of 12 agree; marginals P 5/12 and 6/12, F 7/12 and 6/12, P_e = 1/2, kappa = 5/6.
-        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_cohen"], 5 / 6, places=4)
-        self.assertEqual(res["cada_evaluador_vs_estandar"][0]["kappa_cohen"],
-                         res["todos_vs_estandar"]["kappa_cohen"])
+        # Trial 1 equals the standard: kappa 1. Trial 2 misses one part: P_o = 5/6, shares P 5/12 and
+        # F 7/12, P_e = 74/144, kappa = 46/70 = 23/35. Mean (1 + 23/35) / 2 = 29/35.
+        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_fleiss"], 29 / 35, places=4)
+        self.assertEqual(res["cada_evaluador_vs_estandar"][0]["kappa_fleiss"],
+                         res["todos_vs_estandar"]["kappa_fleiss"])
 
 
 class TestKappaMessyInput(KappaCase):
@@ -164,7 +166,7 @@ class TestKappaMessyInput(KappaCase):
         cal = {"A": [["Pasa", " No pasa", "Pasa "], ["Pasa", "No pasa", "Pasa"]]}
         res = self.correr(filas(cal, ["Pasa", "No pasa", "Pasa"]))
         self.assertEqual(res["diseno"]["categorias"], ["No pasa", "Pasa"])
-        self.assertEqual(res["todos_vs_estandar"]["kappa_cohen"], 1.0)
+        self.assertEqual(res["todos_vs_estandar"]["kappa_fleiss"], 1.0)
 
     def test_appraiser_missing_a_whole_part_is_a_clear_error(self):
         df = filas({"A": [list("PF"), list("PF")], "B": [list("PF"), list("PF")]})
