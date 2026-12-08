@@ -299,6 +299,114 @@ class TestCartasAtributos(ConCsv):
         self.assertEqual(json.loads(out)["carta_p"]["LC"], 0.04)
 
 
+class TestCartasAtributosReferencias(ConCsv):
+    """Published data sets and an independent implementation for carta-p and carta-u."""
+
+    def correr(self, tipo, conteos, tamanos):
+        ruta = self.csv(pd.DataFrame({"C": conteos, "N": tamanos}))
+        if tipo == "p":
+            return ss.cmd_carta_p(Namespace(archivo=ruta, defectuosos="C", tamano="N", grafica=None))
+        return ss.cmd_carta_u(Namespace(archivo=ruta, defectos="C", unidades="N", grafica=None))
+
+    def test_nist_p_chart_example_from_fractions(self):
+        # NIST/SEMATECH e-Handbook, section 6.3.3.2, p chart example: 30 wafers, 50 chips each, data given as
+        # fractions defective. https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc332.htm
+        # The same data are Montgomery Example 7.1 (qcc data set "orangejuice", samples 1 to 30).
+        # pbar = 347 / 1500 = 0.231333, 3 sqrt(pbar (1 - pbar) / 50) = 0.178906, UCL 0.410239, LCL 0.052428.
+        fracciones = [0.24, 0.30, 0.16, 0.20, 0.08, 0.14, 0.32, 0.18, 0.28, 0.20,
+                      0.10, 0.12, 0.34, 0.24, 0.44, 0.16, 0.20, 0.10, 0.26, 0.22,
+                      0.40, 0.36, 0.48, 0.30, 0.18, 0.24, 0.14, 0.26, 0.18, 0.12]
+        d = [round(f * 50) for f in fracciones]
+        res = self.correr("p", d, [50] * 30)
+        self.assertEqual(res["total_defectuosos"], 347)
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.231333, delta=1e-6)
+        self.assertAlmostEqual(res["carta_p"]["LCS"], 0.410239, delta=2e-6)
+        self.assertAlmostEqual(res["carta_p"]["LCI"], 0.052428, delta=2e-6)
+        self.assertEqual([f["muestra"] for f in res["regla1_puntos_fuera_de_limites"]], [15, 23])
+
+    def test_montgomery_example_7_1_revised_limits(self):
+        # Montgomery Example 7.1 continued: samples 15 and 23 have assignable causes and are removed.
+        # pbar = 301 / 1400 = 0.215, 3 sqrt(0.215 * 0.785 / 50) = 0.174297, UCL 0.389297, LCL 0.040703.
+        # Sample 21 (20 / 50 = 0.40) is now above the UCL; it is data row 20 after the removal.
+        d = [12, 15, 8, 10, 4, 7, 16, 9, 14, 10, 5, 6, 17, 12,
+             8, 10, 5, 13, 11, 20, 18, 15, 9, 12, 7, 13, 9, 6]
+        res = self.correr("p", d, [50] * 28)
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.215, places=9)
+        self.assertAlmostEqual(res["carta_p"]["LCS"], 0.389297, delta=2e-6)
+        self.assertAlmostEqual(res["carta_p"]["LCI"], 0.040703, delta=2e-6)
+        self.assertEqual([f["muestra"] for f in res["regla1_puntos_fuera_de_limites"]], [20])
+
+    def test_dyed_cloth_u_chart_variable_fractional_units(self):
+        # Montgomery, dyed cloth example (u chart with a variable number of 50 m2 inspection units per roll).
+        # Data from the qcc R package, data set "dyedcloth" (CRAN, qcc 2.7, data/dyedcloth.txt.gz).
+        # ubar = 153 / 107.5 = 1.423256.
+        # n = 10: 3 sqrt(1.423256 / 10) = 1.131782, UCL 2.555038, LCL 0.291474.
+        # n = 8: 3 sqrt(1.423256 / 8) = 1.265371, UCL 2.688626, LCL 0.157885.
+        # n = 9.5: 3 sqrt(1.423256 / 9.5) = 1.161184, UCL 2.584440, LCL 0.262072.
+        # Largest point: 23 / 12.5 = 1.84 against UCL 2.435552. No signal.
+        c = [14, 12, 20, 11, 7, 10, 21, 16, 19, 23]
+        n = [10, 8, 13, 10, 9.5, 10, 12, 10.5, 12, 12.5]
+        res = self.correr("u", c, n)
+        self.assertEqual(res["total_defectos"], 153)
+        self.assertEqual(res["total_unidades"], 107.5)
+        self.assertEqual(res["unidades_por_muestra"], "variable (8 a 13)")
+        self.assertAlmostEqual(res["carta_u"]["LC"], 1.423256, delta=1e-6)
+        lim = {d["n"]: d for d in res["carta_u"]["limites_por_tamano"]}
+        self.assertEqual(len(lim), 7)
+        self.assertAlmostEqual(lim[10]["LCS"], 2.555038, delta=2e-6)
+        self.assertAlmostEqual(lim[10]["LCI"], 0.291474, delta=2e-6)
+        self.assertAlmostEqual(lim[8]["LCS"], 2.688626, delta=2e-6)
+        self.assertAlmostEqual(lim[8]["LCI"], 0.157885, delta=2e-6)
+        self.assertAlmostEqual(lim[9.5]["LCS"], 2.584440, delta=2e-6)
+        self.assertEqual(res["regla1_puntos_fuera_de_limites"], "ninguno")
+        self.assertIn("estable", res["conclusion"])
+
+    def test_matches_an_independent_implementation(self):
+        # Seeded random data with variable sizes, checked against the textbook formulas written here
+        # directly: per point limits, LCL floored at 0, strict comparison, runs of 9 broken by a point
+        # exactly on the center line.
+        rng = np.random.default_rng(20261208)
+        for tipo in ("p", "u"):
+            for _ in range(25):
+                m = int(rng.integers(5, 40))
+                if tipo == "p":
+                    n = rng.integers(5, 400, m)
+                    c = rng.binomial(n, rng.uniform(0.02, 0.5))
+                else:
+                    n = np.round(rng.uniform(0.5, 20, m), 1)
+                    c = rng.poisson(n * rng.uniform(0.2, 4))
+                if c.sum() == 0:
+                    continue
+                res = self.correr(tipo, c, n)
+                cb = c.sum() / n.sum()
+                sd = np.sqrt(cb * (1 - cb) / n) if tipo == "p" else np.sqrt(cb / n)
+                lcs, lci, v = cb + 3 * sd, np.clip(cb - 3 * sd, 0, None), c / n
+                fuera = [i + 1 for i in range(m) if v[i] > lcs[i] or v[i] < lci[i]]
+                corridas, cuenta = [], 0
+                for i in range(m):
+                    lado = np.sign(v[i] - cb)
+                    cuenta = 0 if lado == 0 else cuenta + 1 if i and lado == np.sign(v[i - 1] - cb) else 1
+                    if cuenta == 9:
+                        corridas.append(i + 1)
+                obtenido = res["regla1_puntos_fuera_de_limites"]
+                obtenido = [] if obtenido == "ninguno" else [f["muestra"] for f in obtenido]
+                self.assertEqual(obtenido, fuera)
+                obtenido = res["regla2_9_seguidos_mismo_lado_termina_en_muestra"]
+                self.assertEqual([] if obtenido == "ninguno" else obtenido, corridas)
+                self.assertAlmostEqual(res[f"carta_{tipo}"]["LC"], cb, delta=1e-6)
+
+    def test_point_on_the_center_line_breaks_a_run(self):
+        # 21 samples of n = 100 with 105 defectives: pbar = 0.05 exactly.
+        # Samples 1 to 4 and 6 to 10 are above (0.06) and sample 5 sits on the line (0.05).
+        # Samples 11 to 19 are 9 below in a row (0.04), samples 20 and 21 are on the line.
+        # A point on the line breaks the run, as in carta-imr and in the qcc R package, so the 9 points
+        # above do not fire rule 2. Only the run below fires, at sample 19.
+        conteos = [6] * 4 + [5] + [6] * 5 + [4] * 9 + [5, 5]
+        res = self.correr("p", conteos, [100] * 21)
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.05, places=12)
+        self.assertEqual(res["regla2_9_seguidos_mismo_lado_termina_en_muestra"], [19])
+
+
 class TestLeer(ConCsv):
     def test_single_column_csv(self):
         df = ss.leer(self.csv(pd.DataFrame({"Y": [1.5, 2.5, 3.5]})))
