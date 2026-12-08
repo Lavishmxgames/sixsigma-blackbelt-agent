@@ -14,5 +14,6 @@ Sistema de medición validado (MSA): [x] Sí, resultado: Gage R&R 2.33 % de la v
 ## Estudio MSA
 
 * Gage R&R cruzado y balanceado: 10 partes, 3 operadores (Ana, Beto, Ciro), 3 repeticiones, orden aleatorio (`datos/gage-rr.csv`)
-* Las 10 partes se eligieron de la producción para cubrir el rango del proceso, de 11.65 a 12.45 g aproximadamente
+* Las 10 partes se eligieron de la producción para cubrir el rango del proceso y la especificación: las lecturas van de 11.642 a 12.457 g
+* Comando: `.venv/bin/python herramientas/sixsigma_stats.py resumen proyectos/ejemplo-dmaic/datos/gage-rr.csv --col Peso_g`
 * Cada operador pesó sin ver las lecturas anteriores
