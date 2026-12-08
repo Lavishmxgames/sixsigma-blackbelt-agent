@@ -4,6 +4,7 @@ import math
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from argparse import Namespace
 from pathlib import Path
@@ -119,6 +120,23 @@ class TestConstantesCarta(unittest.TestCase):
     def test_size_one_is_rejected(self):
         with self.assertRaises(ValueError):
             ss.constantes_carta(1)
+        with self.assertRaises(ValueError):
+            ss.constantes_s(1)
+
+
+class TestXbarSRapida(ConCsv):
+    def test_many_distinct_sizes_are_fast(self):
+        # 100 subgroups of sizes 30 to 129: Xbar-S needs only c4, a closed form, so this must not
+        # compute d2 and d3 for each size. Sizes start at 30 so no other test has cached them.
+        rng = np.random.default_rng(0)
+        filas = [(k, y) for k in range(100) for y in rng.normal(10, 1, 30 + k)]
+        ss.constantes_carta.cache_clear()
+        inicio = time.perf_counter()
+        res = ss.cmd_carta_xbar_s(Namespace(archivo=self.csv(pd.DataFrame(filas, columns=["Lote", "Y"])),
+                                            col="Y", subgrupo="Lote", grafica=None))
+        self.assertLess(time.perf_counter() - inicio, 1.0)
+        self.assertEqual(len(res["carta_S"]["limites_por_tamano"]), 100)
+        self.assertEqual(ss.constantes_carta.cache_info().currsize, 0)
 
 
 class TestLimitesLibro(unittest.TestCase):

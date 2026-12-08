@@ -228,6 +228,17 @@ def cmd_carta_imr(a):
 #   A2 = 3 / (d2 sqrt(n)), D3 = max(0, 1 - 3 d3 / d2), D4 = 1 + 3 d3 / d2
 #   A3 = 3 / (c4 sqrt(n)), B3 = max(0, 1 - 3 sqrt(1 - c4^2) / c4), B4 = 1 + 3 sqrt(1 - c4^2) / c4
 @lru_cache(maxsize=None)
+def constantes_s(n: int) -> dict:
+    """Only the S chart constants (c4, A3, B3, B4). They are closed forms, so Xbar-S stays fast
+    with many distinct subgroup sizes; it never needs d2 or d3."""
+    if n < 2:
+        raise ValueError("n must be at least 2")
+    c4 = math.sqrt(2 / (n - 1)) * math.exp(math.lgamma(n / 2) - math.lgamma((n - 1) / 2))
+    k_s = 3 * math.sqrt(1 - c4 * c4) / c4
+    return {"c4": c4, "A3": 3 / (c4 * math.sqrt(n)), "B3": max(0.0, 1 - k_s), "B4": 1 + k_s}
+
+
+@lru_cache(maxsize=None)
 def constantes_carta(n: int) -> dict:
     if n < 2:
         raise ValueError("n must be at least 2")
@@ -245,11 +256,9 @@ def constantes_carta(n: int) -> dict:
     p_r_menor = n * h * ((special.ndtr(x[None, :] + w[:, None]) - cdf_x[None, :]) ** (n - 1) @ phi)
     e_r2 = h * float(np.sum(2 * w * (1 - p_r_menor))) + h * h / 6
     d3 = math.sqrt(e_r2 - d2 * d2)
-    c4 = math.sqrt(2 / (n - 1)) * math.exp(math.lgamma(n / 2) - math.lgamma((n - 1) / 2))
-    k_s = 3 * math.sqrt(1 - c4 * c4) / c4
-    return {"n": n, "d2": d2, "d3": d3, "c4": c4,
+    return {"n": n, "d2": d2, "d3": d3,
             "A2": 3 / (d2 * math.sqrt(n)), "D3": max(0.0, 1 - 3 * d3 / d2), "D4": 1 + 3 * d3 / d2,
-            "A3": 3 / (c4 * math.sqrt(n)), "B3": max(0.0, 1 - k_s), "B4": 1 + k_s}
+            **constantes_s(n)}
 
 
 def limites_xbar_r(media_global: float, r_prom: float, n: int) -> dict:
@@ -268,7 +277,7 @@ def limites_xbar_s(media_global: float, sigma: float, n: int) -> dict:
     With equal sizes and sigma = Sbar / c4 these are Montgomery's mean +- A3 Sbar, B3 Sbar
     and B4 Sbar (7th ed., section 6.3.1, eq. 6.27 and 6.28).
     """
-    c4 = constantes_carta(n)["c4"]
+    c4 = constantes_s(n)["c4"]
     return {"Xbar": {"LC": media_global, "LCS": media_global + 3 * sigma / math.sqrt(n),
                      "LCI": media_global - 3 * sigma / math.sqrt(n)},
             "S": {"LC": c4 * sigma, "LCS": c4 * sigma + 3 * sigma * math.sqrt(1 - c4 * c4),
@@ -279,7 +288,7 @@ def sigma_sbar(desv: np.ndarray, tamanos: np.ndarray) -> float:
     """Within subgroup sigma with Minitab's unbiased Sbar method (Xbar-S, methods and formulas):
     sigma = sum(h_i s_i / c4(n_i)) / sum(h_i), with h_i = c4(n_i)^2 / (1 - c4(n_i)^2).
     With equal sizes it reduces to Sbar / c4 (Montgomery 7th ed., eq. 6.26)."""
-    c4 = np.array([constantes_carta(int(n))["c4"] for n in tamanos])
+    c4 = np.array([constantes_s(int(n))["c4"] for n in tamanos])
     h = c4 ** 2 / (1 - c4 ** 2)
     return float(np.sum(h * desv / c4) / np.sum(h))
 
@@ -368,9 +377,11 @@ def carta_xbar(a, tipo: str) -> dict:
         carta_m = {k: r(v, 6) for k, v in lim["Xbar"].items()}
         carta_d = {k: r(v, 6) for k, v in lim[tipo].items()}
         tamano = int(tamanos[0])
-        k = constantes_carta(tamano)
-        constantes = ({c: r(k[c], 4) for c in ("d2", "d3", "A2", "D3", "D4")} if tipo == "R"
-                      else {c: r(k[c], 4) for c in ("c4", "A3", "B3", "B4")})
+        if tipo == "R":
+            k = constantes_carta(tamano)
+            constantes = {c: r(k[c], 4) for c in ("d2", "d3", "A2", "D3", "D4")}
+        else:
+            constantes = {c: r(v, 4) for c, v in constantes_s(tamano).items()}
     else:
         carta_m = {"LC": r(media_global, 6), "limites_por_tamano": [
             {"n": n, "LCS": r(l["Xbar"]["LCS"], 6), "LCI": r(l["Xbar"]["LCI"], 6)} for n, l in por_n.items()]}
