@@ -1,6 +1,6 @@
 ---
 name: analisis-estadistico
-description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Gage R&R por ANOVA, pruebas t, ANOVA, chi-cuadrada, correlación y regresión) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
+description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Gage R&R por ANOVA, concordancia por atributos con Kappa, pruebas t, ANOVA, chi-cuadrada, correlación y regresión) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
 ---
 
 # Análisis estadístico
@@ -28,6 +28,7 @@ $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]
 $P sigma        --defectos 37 --unidades 1200 --oportunidades 1
 $P carta-imr    datos.csv --col Y [--grafica salida.png]
 $P gage-rr      msa.csv --parte Parte --operador Operador --medicion Medicion [--tolerancia 1.0]
+$P kappa        msa_atributos.csv --parte Parte --evaluador Evaluador --resultado Resultado [--estandar Estandar]
 $P prueba-t     datos.csv --col Y --grupo Turno            # 2 muestras
 $P prueba-t     datos.csv --col Y --objetivo 10             # 1 muestra
 $P pareada      datos.csv --antes Antes --despues Despues
@@ -45,7 +46,8 @@ Agrega `--json` para salida estructurada.
 ## Criterios de referencia
 
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
+* **Kappa** (MSA por atributos): ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable. Ver cómo leerlo en `conocimiento/guia-herramientas-estadisticas.md`.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
 * **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
 
-Si el análisis que se necesita no está en el script (p. ej. DOE factorial, Gage atributos, cartas Xbar-R o p/u), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
+Si el análisis que se necesita no está en el script (p. ej. DOE factorial, cartas Xbar-R o p/u), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
