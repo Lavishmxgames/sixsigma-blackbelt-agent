@@ -298,6 +298,27 @@ class TestCartasAtributos(ConCsv):
                               "--tamano", "N", "--json"], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out)["carta_p"]["LC"], 0.04)
 
+    def test_p_chart_upper_limit_is_capped_at_1(self):
+        # pbar = 4 / 8 = 0.5, n = 4: 3 sqrt(0.5 * 0.5 / 4) = 0.75, so the formula gives UCL 1.25 and
+        # LCL -0.25. A proportion cannot pass 1, so UCL is 1 (qcc limits.p, Minitab) and LCL is 0.
+        res = self.correr("p", [1, 3], [4, 4])
+        self.assertEqual(res["carta_p"]["LC"], 0.5)
+        self.assertEqual(res["carta_p"]["LCS"], 1.0)
+        self.assertEqual(res["carta_p"]["LCI"], 0.0)
+        self.assertEqual(res["regla1_puntos_fuera_de_limites"], "ninguno")
+
+    def test_p_chart_cap_with_variable_size(self):
+        # pbar = 54 / 108 = 0.5. n = 4: UCL 1.25 capped to 1, LCL 0. n = 100: 3 sqrt(0.25 / 100) = 0.15,
+        # UCL 0.65 and LCL 0.35, not capped. Sample 1 is 4 / 4 = 1, equal to the capped UCL and
+        # not beyond it, the same result as with the uncapped 1.25: the cap does not change signals.
+        res = self.correr("p", [4, 0, 50], [4, 4, 100])
+        lim = {d["n"]: d for d in res["carta_p"]["limites_por_tamano"]}
+        self.assertEqual(lim[4]["LCS"], 1.0)
+        self.assertEqual(lim[4]["LCI"], 0.0)
+        self.assertAlmostEqual(lim[100]["LCS"], 0.65, places=9)
+        self.assertAlmostEqual(lim[100]["LCI"], 0.35, places=9)
+        self.assertEqual(res["regla1_puntos_fuera_de_limites"], "ninguno")
+
 
 class TestCartasAtributosReferencias(ConCsv):
     """Published data sets and an independent implementation for carta-p and carta-u."""

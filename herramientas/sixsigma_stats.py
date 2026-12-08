@@ -344,7 +344,10 @@ def cmd_regresion(a):
 # One row per sample, in time order. Each point gets its own limits from its own size:
 #   p chart: pbar = sum(d_i) / sum(n_i), limits pbar +- 3 sqrt(pbar (1 - pbar) / n_i)
 #   u chart: ubar = sum(c_i) / sum(n_i), limits ubar +- 3 sqrt(ubar / n_i)
-# A negative lower limit is set to 0. Sources: Montgomery, Introduction to Statistical Quality
+# A negative lower limit is set to 0, and on the p chart an upper limit above 1 is set to 1,
+# since a proportion can never be outside [0, 1]: the qcc R package (limits.p uses pmax(0, .) and
+# pmin(1, .)) and Minitab do the same. The cap never changes a signal, because no point can pass 1.
+# Sources: Montgomery, Introduction to Statistical Quality
 # Control, 7th ed. (2013), sections 7.2.1, 7.2.2 (variable sample size) and 7.3.1;
 # NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.3.1 and 6.3.3.2;
 # Minitab, P chart and U chart, methods and formulas.
@@ -410,7 +413,8 @@ def carta_atributos(a, tipo: str) -> dict:
         sys.exit("Error: todas las piezas son defectuosas, así que p promedio es 1 y no se pueden calcular "
                  "límites. Revisa los datos o la definición de defectuoso.")
     sigma = np.sqrt(lc * (1 - lc) / n) if tipo == "p" else np.sqrt(lc / n)
-    lcs, lci = lc + 3 * sigma, np.maximum(0.0, lc - 3 * sigma)
+    tope = 1.0 if tipo == "p" else math.inf  # a proportion cannot pass 1, see the sources above
+    lcs, lci = np.minimum(tope, lc + 3 * sigma), np.maximum(0.0, lc - 3 * sigma)
     valores = c / n
     muestras = [int(m) for m in datos.index]
 
@@ -427,7 +431,7 @@ def carta_atributos(a, tipo: str) -> dict:
         tamano_txt = tam(tamanos[0])
     else:
         carta = {"LC": r(lc, 6), "limites_por_tamano": [
-            {"n": tam(t), "LCS": r(lc + 3 * s, 6), "LCI": r(max(0.0, lc - 3 * s), 6)}
+            {"n": tam(t), "LCS": r(min(tope, lc + 3 * s), 6), "LCI": r(max(0.0, lc - 3 * s), 6)}
             for t in tamanos
             for s in [math.sqrt(lc * (1 - lc) / t) if tipo == "p" else math.sqrt(lc / t)]]}
         tamano_txt = f"variable ({tam(tamanos[0])} a {tam(tamanos[-1])})"
