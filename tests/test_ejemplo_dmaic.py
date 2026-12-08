@@ -230,6 +230,7 @@ class TestImproveControl(unittest.TestCase):
                 linea = next(l for l in texto(doc).splitlines() if "Shapiro-Wilk" in l)
                 self.assertIn(f"A² = {a2:.4f}", linea)
                 self.assertIn(f"p = {res['anderson_darling_p']}", linea)
+                self.assertIn(f"p = {res['shapiro_p']}", linea)
                 self.assertIn(f"veredicto del script: {veredicto}", linea)
                 self.assertNotIn("crítico", linea)
 

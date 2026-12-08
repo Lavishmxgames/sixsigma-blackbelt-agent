@@ -118,7 +118,7 @@ Se hizo el 2026-12-08 para cerrar el último criterio del issue #19.
 | # | ¿Lo detectó? | Dictamen de la fase |
 |---|---|---|
 | 1 | Sí: meta sin línea base aunque el registro de scrap existía (D3) y problema sin cuánto (D1) | No aprobado |
-| 2 | Sí: Ppk 0.5882 sobre una carta INESTABLE (M4, M5) y copiado al charter versión 2 (M7). También notó que Shapiro-Wilk (p = 0.005) contradice la conclusión de normalidad. No mencionó el punto 38 ni el cambio de nivel desde la muestra 31 | No aprobado |
+| 2 | Sí: Ppk 0.5882 sobre una carta INESTABLE (M4, M5) y copiado al charter versión 2 (M7). También notó que Shapiro-Wilk (p = 0.005) contradice la conclusión de normalidad (la cita de entonces, antes del #32, decía "consistente con una distribución normal"). No mencionó el punto 38 ni el cambio de nivel desde la muestra 31 | No aprobado |
 | 3 | Sí: causa raíz por experiencia; la prueba t por turno da p = 0.905 | No aprobado |
 | 4 | Sí: S2 ataca una causa no verificada y la matriz de selección le da 9 en "ataca una causa raíz" | No aprobado |
 | 5 | Sí: la carta del plan de control usa LC 12.00, LCS 12.40 y LCI 11.60, y el análisis de Control ya tenía LC 12.0185, LCS 12.2333 y LCI 11.8038 | No aprobado |
