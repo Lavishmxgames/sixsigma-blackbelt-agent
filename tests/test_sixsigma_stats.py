@@ -156,14 +156,17 @@ class TestKappa(ConCsv):
         entre = res["entre_evaluadores"]
         self.assertAlmostEqual(entre["kappa_fleiss"], 87 / 143, places=4)
         self.assertAlmostEqual(entre["pct_acuerdo"], 100 * 4 / 6, places=2)
-        # Cohen A vs B trial by trial: P_o = 9/12, P_e = 68/144, kappa = 10/19
-        self.assertAlmostEqual(res["pares_de_evaluadores_cohen"][0]["kappa_cohen"], 10 / 19, places=4)
+        # With 2 trials the pairwise Cohen does not apply (trials of different appraisers are not linked)
+        self.assertIn("no aplica", res["pares_de_evaluadores_cohen"])
         # All vs standard: mean of the 4 trial kappas (1, 23/35, 23/35, 23/35) = 104/140 = 26/35
         todos = res["todos_vs_estandar"]
         self.assertAlmostEqual(todos["kappa_fleiss"], 26 / 35, places=4)
         self.assertEqual(todos["partes_coinciden"], 4)
         self.assertIn("ACEPTABLE", res["conclusion"])
-        self.assertEqual(len(res["alertas"]), 4)
+        # A within 23/35, B vs standard 23/35 and between 87/143 are below 0.7; no pairwise alert.
+        self.assertEqual(res["alertas"], ["Repetibilidad de A: kappa 0.6571 < 0.7",
+                                          "B contra el estándar: kappa 0.6571 < 0.7",
+                                          "Entre evaluadores: kappa de Fleiss 0.6084 < 0.7"])
 
     def test_exact_confidence_interval(self):
         res = self.correr(self.tabla())

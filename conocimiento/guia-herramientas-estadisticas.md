@@ -39,7 +39,7 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 |---|---|---|
 | Dentro de cada evaluador | Repetibilidad: el evaluador coincide consigo mismo | Fleiss, con los ensayos como calificadores |
 | Cada evaluador contra el estándar | Exactitud de cada evaluador | Fleiss de cada ensayo con el estándar como segunda calificación, promedio de los ensayos (método de Minitab) |
-| Entre evaluadores | Reproducibilidad: los evaluadores coinciden entre sí | Fleiss con todas las calificaciones, y Cohen por pares ensayo a ensayo |
+| Entre evaluadores | Reproducibilidad: los evaluadores coinciden entre sí | Fleiss con todas las calificaciones; Cohen por pares solo con un ensayo por evaluador |
 | Todos contra el estándar | Exactitud del sistema completo | Promedio de los kappas de cada ensayo de cada evaluador contra el estándar |
 
 * **Contra el estándar:** el kappa sigue el método por defecto de Minitab, así que coincide con lo que el Green Belt ve en Minitab. La tabla cruzada de AIAG (Cohen) da valores un poco distintos y algo más permisivos cuando un evaluador tiene sesgo.

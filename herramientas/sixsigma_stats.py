@@ -305,8 +305,8 @@ def kappa_cohen(x, y) -> float | None:
     """Cohen's kappa between two paired lists of ratings.
 
     Source: Cohen, J. (1960), "A coefficient of agreement for nominal scales", Educational and
-    Psychological Measurement 20(1), 37-46. AIAG MSA 4th ed. (2010), chapter III section C,
-    computes it from the cross tabulation of every trial against the reference or another appraiser.
+    Psychological Measurement 20(1), 37-46. Used between pairs of appraisers only when each has one
+    trial, as Minitab does (Attribute Agreement Analysis, methods and formulas for kappa statistics).
       P_o = share of pairs on the diagonal
       P_e = sum_k p_x(k) p_y(k), with each rater's own marginal shares
       kappa = (P_o - P_e) / (1 - P_e)
@@ -366,7 +366,9 @@ def cmd_kappa(a):
       Cohen's kappa instead; the two differ slightly and Minitab's is the stricter one when an
       appraiser is biased, so the Green Belt sees the same number as in Minitab
     * Between appraisers: % of parts where every rating agrees, and Fleiss' kappa with every rating
-      of every appraiser as a rater; Cohen's kappa for each pair of appraisers, trial by trial (AIAG)
+      of every appraiser as a rater. Cohen's kappa for each pair of appraisers only when each has one
+      trial, as Minitab does: with several trials, trial 1 of A and trial 1 of B are not linked, so
+      pairing them would make kappa depend on the row order
     * All appraisers vs standard: % of parts where every rating equals the standard, and the mean of
       the per trial kappas of every appraiser against the standard (Minitab, same source)
     Trials are numbered in file order within each part and appraiser. The study must be balanced.
@@ -460,16 +462,22 @@ def cmd_kappa(a):
                                     "evaluacion": nivel_kappa(k)}
         if nivel_kappa(k).startswith("NO"):
             alertas.append(f"Entre evaluadores: kappa de Fleiss {r(k)} < 0.7")
-        pares = []
-        for i, e1 in enumerate(evaluadores):
-            for e2 in evaluadores[i + 1:]:
-                x = df[df[a.evaluador] == e1].set_index([a.parte, "_ensayo"])[a.resultado]
-                y = df[df[a.evaluador] == e2].set_index([a.parte, "_ensayo"])[a.resultado].reindex(x.index)
-                kc = kappa_cohen(x.values, y.values)
-                pares.append({"par": f"{e1} vs {e2}", "kappa_cohen": r(kc), "evaluacion": nivel_kappa(kc)})
-                if nivel_kappa(kc).startswith("NO"):
-                    alertas.append(f"{e1} vs {e2}: kappa {r(kc)} < 0.7")
-        res["pares_de_evaluadores_cohen"] = pares
+        if ensayos == 1:
+            pares = []
+            for i, e1 in enumerate(evaluadores):
+                for e2 in evaluadores[i + 1:]:
+                    x = df[df[a.evaluador] == e1].set_index(a.parte)[a.resultado]
+                    y = df[df[a.evaluador] == e2].set_index(a.parte)[a.resultado].reindex(x.index)
+                    kc = kappa_cohen(x.values, y.values)
+                    pares.append({"par": f"{e1} vs {e2}", "kappa_cohen": r(kc), "evaluacion": nivel_kappa(kc)})
+                    if nivel_kappa(kc).startswith("NO"):
+                        alertas.append(f"{e1} vs {e2}: kappa {r(kc)} < 0.7")
+            res["pares_de_evaluadores_cohen"] = pares
+        else:
+            res["pares_de_evaluadores_cohen"] = (
+                "no aplica: con varios ensayos, el ensayo 1 de un evaluador no está ligado al ensayo 1 "
+                "de otro, y el kappa cambiaría con el orden de las filas (Minitab tampoco lo calcula). "
+                "Usa el kappa de Fleiss entre evaluadores")
     else:
         res["entre_evaluadores"] = "no aplica: hay un solo evaluador"
 

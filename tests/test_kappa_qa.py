@@ -95,10 +95,21 @@ class TestThreeCategoryHandExample(KappaCase):
         self.assertAlmostEqual(todos["kappa_fleiss"], 18 / 35, places=4)
         self.assertTrue(self.res["conclusion"].startswith("Sistema de medición NO ACEPTABLE"))
 
-    def test_pairwise_cohen_trial_by_trial(self):
-        # Pairs (X, Y) by part and trial: AA AA BB BC CB CB AC BC, 3 of 8 agree.
-        # Marginals X (3, 3, 2), Y (2, 3, 3), P_e = 21/64, kappa = (24 - 21) / (64 - 21) = 3/43.
-        self.assertAlmostEqual(self.res["pares_de_evaluadores_cohen"][0]["kappa_cohen"], 3 / 43, places=4)
+    def test_pairwise_cohen_needs_one_trial(self):
+        # Trial by trial pairing gave 3/43 and changed with the row order. As in Minitab, pairwise
+        # Cohen only applies with one trial per appraiser, and it feeds no alert.
+        self.assertIn("no aplica", self.res["pares_de_evaluadores_cohen"])
+        self.assertFalse(any(" vs " in al for al in self.res["alertas"]))
+
+    def test_pairwise_cohen_with_one_trial(self):
+        # One trial each, no standard. X = A B C A, Y = A B B C: pairs AA BB CB AC, P_o = 2/4.
+        # Marginals X (2, 1, 1)/4, Y (1, 2, 1)/4, P_e = (2 + 2 + 1)/16 = 5/16.
+        # kappa = (8 - 5) / (16 - 5) = 3/11.
+        res = self.correr(filas({"X": [list("ABCA")], "Y": [list("ABBC")]}), estandar=None)
+        par = res["pares_de_evaluadores_cohen"][0]
+        self.assertEqual(par["par"], "X vs Y")
+        self.assertAlmostEqual(par["kappa_cohen"], 3 / 11, places=4)
+        self.assertIn("X vs Y: kappa 0.2727 < 0.7", res["alertas"])
 
 
 class TestKappaReferences(KappaCase):
