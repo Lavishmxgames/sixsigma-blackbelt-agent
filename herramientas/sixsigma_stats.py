@@ -72,23 +72,82 @@ def decision(p: float, alfa: float = ALFA) -> str:
             if p < alfa else f"p={p:.4g} ≥ {alfa}: no se rechaza H0 (sin evidencia suficiente)")
 
 
+def anderson_darling_normal(x: np.ndarray) -> tuple[float, float]:
+    """Anderson-Darling statistic A² and p value for normality, mean and sigma estimated.
+
+    A² = -n - (1/n) Σ (2i-1) [ln F(z_i) + ln(1 - F(z_(n+1-i)))], z = (x - mean) / s with s (n-1).
+    p value from the modified statistic A*² = A²(1 + 0.75/n + 2.25/n²) and the piecewise
+    exponential fit of D'Agostino and Stephens (1986), Goodness-of-Fit Techniques, Table 4.9,
+    the same formulas Minitab documents in "Methods and formulas for Normality Test".
+    The fit reproduces the published case 3 critical values A*² 0.631, 0.752, 0.873, 1.035
+    for 10 %, 5 %, 2.5 % and 1 %. It does not use SciPy's tabulated critical values, which
+    SciPy 1.18 deprecates and 1.19 removes.
+    """
+    z = np.sort(x)
+    n = len(z)
+    z = (z - z.mean()) / z.std(ddof=1)
+    i = np.arange(1, n + 1)
+    # logcdf and logsf stay finite in the tails, where ln(F) and ln(1 - F) lose precision.
+    a2 = -n - np.sum((2 * i - 1) * (stats.norm.logcdf(z) + stats.norm.logsf(z[::-1]))) / n
+    return float(a2), anderson_darling_p(float(a2), n)
+
+
+def anderson_darling_p(a2: float, n: int) -> float:
+    """p value of the Anderson-Darling normality test, D'Agostino and Stephens (1986) Table 4.9."""
+    a = a2 * (1 + 0.75 / n + 2.25 / n ** 2)
+    if a >= 0.6:
+        # The quadratic term turns upward after its vertex at A*² = 5.709 / (2 * 0.0186), about 153.5.
+        # Beyond it the fit is meaningless, so it is held at the vertex to keep p decreasing (p < 1e-150).
+        a = min(a, 5.709 / (2 * 0.0186))
+        p = math.exp(1.2937 - 5.709 * a + 0.0186 * a ** 2)
+    elif a >= 0.34:
+        p = math.exp(0.9177 - 4.279 * a - 1.38 * a ** 2)
+    elif a >= 0.2:
+        p = 1 - math.exp(-8.318 + 42.796 * a - 59.938 * a ** 2)
+    else:
+        p = 1 - math.exp(-13.436 + 101.14 * a - 223.73 * a ** 2)
+    return min(max(p, 0.0), 1.0)
+
+
 def prueba_normalidad(x: np.ndarray) -> dict:
+    """Anderson-Darling and Shapiro-Wilk at ALFA, with an explicit rule when they disagree.
+
+    Rule: both normal -> "normal"; both reject -> "no normal"; they disagree -> "no concluyente".
+    A disagreement is reported as such, not as normal and not as a rejection, because each test
+    is sensitive to a different kind of departure (Shapiro-Wilk is usually the more powerful one,
+    Razali and Wah 2011, J. Stat. Modeling and Analytics 2(1) 21-33) and requiring both to reject
+    or either to reject would change the 5 % error rate. The advice is conservative: do not assume
+    normality, look at the probability plot and confirm with a non parametric method or a
+    transformation, since capability indices assume normal data (AIAG SPC manual, 2nd ed., ch. 4;
+    Montgomery, Introduction to Statistical Quality Control, ch. 8).
+    """
     x = np.asarray(x, dtype=float)
+    x = x[~np.isnan(x)]
     res: dict = {}
-    try:  # valor crítico al 5 % de Anderson-Darling
-        ad = stats.anderson(x, dist="norm")
-        idx = list(ad.significance_level).index(5.0)
-        res.update({"anderson_darling_A2": r(ad.statistic), "critico_5pct": r(ad.critical_values[idx]),
-                    "normal_AD": bool(ad.statistic < ad.critical_values[idx])})
-    except (AttributeError, ValueError):
-        pass  # versiones de SciPy sin valores críticos tabulados: se usa Shapiro-Wilk
-    if 3 <= len(x) <= 5000:
+    if len(x) < 3:
+        res.update({"veredicto": None, "conclusion": "No hay datos suficientes para evaluar normalidad (se necesitan al menos 3 valores)"})
+        return res
+    if np.ptp(x) == 0:
+        res.update({"veredicto": None, "conclusion": "Todos los valores son iguales: no hay variación y no se puede evaluar normalidad"})
+        return res
+    a2, p_ad = anderson_darling_normal(x)
+    res.update({"anderson_darling_A2": r(a2), "anderson_darling_p": r(p_ad), "normal_AD": bool(p_ad >= ALFA)})
+    if len(x) <= 5000:  # Shapiro-Wilk p value (Royston) is only valid up to n = 5000
         w, p = stats.shapiro(x)
         res.update({"shapiro_W": r(w), "shapiro_p": r(p), "normal_shapiro": bool(p >= ALFA)})
-    normal = res.get("normal_AD", res.get("normal_shapiro"))
-    res["conclusion"] = ("No hay datos suficientes para evaluar normalidad" if normal is None
-                         else "Los datos son consistentes con una distribución normal" if normal
-                         else "Los datos NO parecen normales (considera transformar o métodos no paramétricos)")
+    veredictos = {res["normal_AD"], res.get("normal_shapiro", res["normal_AD"])}
+    if veredictos == {True}:
+        res["veredicto"] = "normal"
+        res["conclusion"] = "Los datos son consistentes con una distribución normal"
+    elif veredictos == {False}:
+        res["veredicto"] = "no normal"
+        res["conclusion"] = "Los datos NO parecen normales (considera transformar o métodos no paramétricos)"
+    else:
+        res["veredicto"] = "no concluyente"
+        res["conclusion"] = ("Resultado NO CONCLUYENTE: Anderson-Darling y Shapiro-Wilk no coinciden. "
+                             "No asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, "
+                             "y confirma con un método no paramétrico o una transformación")
+    res["regla"] = f"α = {ALFA}; si las dos pruebas no coinciden, el resultado es no concluyente"
     return res
 
 
