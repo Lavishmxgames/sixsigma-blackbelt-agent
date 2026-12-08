@@ -14,11 +14,26 @@ English: [work-batches.md](work-batches.md)
 * `tanda: backlog`: ideas que esperan la aprobación del dueño. Nada aquí empieza sin ella
 * La tanda manda sobre la prioridad: un issue con `priority: high` en `tanda: backlog` espera su aprobación
 
-## Trabajo en curso
+## Orden y criterios de salida
 
-* Agentes: como máximo 3 issues en curso y como máximo 2 pull requests esperando revisión a la vez
+| Orden | Tanda | Criterio de salida |
+|---|---|---|
+| 1 | `tanda: arranque` | Carmen tiene su entorno listo y su primer PR fusionado, y los checklists están adaptados a la organización (#11) |
+| 2 | `tanda: aprendizaje` | Existe el proyecto de ejemplo y el tollgate detecta sus errores puestos a propósito (#19) |
+| 3 | `tanda: estadistica` | Cada herramienta que piden los checklists tiene un comando probado en el script |
+| Semanal | `tanda: dependencias` | Los PRs de Dependabot se atienden en un horario semanal. Las versiones mayores se revisan aparte |
+| Al final | `tanda: backlog` | Empieza solo con la aprobación del dueño |
+
+* El carril de los agentes puede tomar trabajo de la siguiente tanda cuando la actual solo espera a personas
+* El carril de los agentes hace primero el #19, porque el proyecto de ejemplo es el banco de pruebas de `principal-qa`, y luego el #12, porque lo necesita el criterio M2 del checklist
+
+## Carriles
+
+* Carmen: los issues que tiene asignados, en este orden: #8, #10, #9, #15, #20. Son su ruta de aprendizaje, así que los agentes no los toman
 * Dueño: una tarea a la vez, tomada de los issues con `status: needs owner`
-* Un issue está en el carril de los agentes solo cuando no tiene `status: needs owner`
+* Agentes: como máximo 3 issues en curso y como máximo 2 pull requests esperando revisión a la vez
+  * Un issue está en el carril de los agentes solo cuando no tiene `status: needs owner` y no está asignado a Carmen
+  * Cada issue pasa por `principal-dev`, `principal-qa` y `reviewer-qa-security`, ver [agents-and-review.es.md](agents-and-review.es.md)
 
 ## Definición de listo
 
