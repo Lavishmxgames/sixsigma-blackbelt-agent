@@ -46,6 +46,7 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 * **% de acuerdo:** partes en las que todas las calificaciones coinciden (entre sí o con el estándar), con su intervalo de confianza del 95 %.
 * **Criterio:** kappa ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable.
 * **Conclusión global:** kappa de todos contra el estándar; sin estándar, kappa de Fleiss entre evaluadores. Revisa también las alertas: un evaluador con kappa < 0.7 necesita capacitación o una definición operacional más clara aunque el global sea aceptable.
+* **Etiquetas parecidas:** "OK" y "ok", o "1" y "1.0" en una columna de texto, cuentan como categorías distintas y bajan el kappa. El comando avisa y no las une: limpia los datos y vuelve a correrlo.
 * **Kappa no calculable:** si todas las calificaciones caen en una sola categoría, el kappa no existe. Agrega partes de todas las categorías.
 
 ## Recordatorios

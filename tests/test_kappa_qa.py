@@ -179,6 +179,27 @@ class TestKappaMessyInput(KappaCase):
         self.assertEqual(res["diseno"]["categorias"], ["No pasa", "Pasa"])
         self.assertEqual(res["todos_vs_estandar"]["kappa_fleiss"], 1.0)
 
+    def test_labels_that_differ_only_in_case_are_flagged_not_merged(self):
+        # A perfect system typed as "OK", "ok" and "Ok" must not be merged in silence (it could hide a real
+        # difference), but the Green Belt must be told, because kappa comes out far below 0.7.
+        cal = {"A": [["OK", "NOK", "OK"], ["ok", "NOK", "Ok"]]}
+        res = self.correr(filas(cal, ["OK", "NOK", "OK"]))
+        self.assertEqual(res["diseno"]["categorias"], ["NOK", "OK", "Ok", "ok"])
+        self.assertIn("['OK', 'Ok', 'ok']", res["alertas"][0])
+        self.assertIn("revisa las alertas", res["conclusion"])
+
+    def test_numeric_text_and_accents_are_flagged(self):
+        # In a text column "1" and "1.0" stay different labels; so do "Rayón" and "rayon ".
+        texto = ("Parte,Evaluador,Resultado,Estandar\n"
+                 "1,A,1,1\n1,A,1.0,1\n2,A,Rayón,Rayón\n2,A,rayon ,Rayón\n")
+        p = self.correr_cli(texto, "--estandar", "Estandar", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("['1', '1.0']", p.stderr)
+        self.assertIn("['Rayón', 'rayon']", p.stderr)
+
+    def test_clean_labels_raise_no_warning(self):
+        self.assertEqual(ss.etiquetas_parecidas(["Pasa", "No pasa", "1", "2"]), [])
+
     def test_appraiser_missing_a_whole_part_is_a_clear_error(self):
         df = filas({"A": [list("PF"), list("PF")], "B": [list("PF"), list("PF")]})
         df = df[~((df["Evaluador"] == "B") & (df["Parte"] == 2))]

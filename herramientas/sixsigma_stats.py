@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import sys
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -274,6 +275,26 @@ def etiqueta(v) -> str:
     return str(v).strip()
 
 
+def etiquetas_parecidas(etiquetas) -> list[list[str]]:
+    """Groups of distinct labels that look like one category typed in different ways.
+
+    Two labels match when they are equal after ignoring case, accents and repeated spaces, or when
+    both read as the same number ("1", "1.0", "1,0"). They are only reported, never merged: merging
+    could hide a real difference, so the Green Belt decides and cleans the data.
+    """
+    def clave(t: str) -> str:
+        t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+        t = " ".join(t.casefold().split())
+        try:
+            return etiqueta(float(t.replace(",", ".")))
+        except ValueError:
+            return t
+    grupos: dict[str, set] = {}
+    for t in set(etiquetas):
+        grupos.setdefault(clave(t), set()).add(t)
+    return sorted(sorted(g) for g in grupos.values() if len(g) > 1)
+
+
 def kappa_fleiss(conteos: np.ndarray) -> float | None:
     """Fleiss' kappa for N subjects rated n times each into k categories.
 
@@ -389,6 +410,13 @@ def cmd_kappa(a):
     for c in cols:
         df[c] = df[c].map(lambda v: v if pd.isna(v) else etiqueta(v))
     df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+    parecidas = etiquetas_parecidas(list(df[a.resultado]) + (list(df[a.estandar].dropna()) if a.estandar else []))
+    aviso_etiquetas = None
+    if parecidas:
+        aviso_etiquetas = ("Etiquetas que parecen la misma categoría escrita de distinta forma (mayúsculas, "
+                           f"acentos, espacios o formato numérico): {parecidas}. Se tratan como categorías "
+                           "distintas; si son la misma, corrige los datos y vuelve a correr el análisis.")
+        print(f"Aviso: {aviso_etiquetas}", file=sys.stderr)
 
     partes = list(dict.fromkeys(df[a.parte]))
     evaluadores = list(dict.fromkeys(df[a.evaluador]))
@@ -428,7 +456,7 @@ def cmd_kappa(a):
 
     res: dict = {"diseno": {"partes": len(partes), "evaluadores": len(evaluadores), "ensayos": ensayos,
                             "categorias": categorias, "con_estandar": bool(a.estandar)}}
-    alertas = []
+    alertas = [aviso_etiquetas] if aviso_etiquetas else []
 
     if ensayos >= 2:
         dentro = []
