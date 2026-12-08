@@ -18,6 +18,9 @@ python3 -m venv .venv && .venv/bin/pip install -r herramientas/requirements.txt
 1. **Elige la herramienta** según el tipo de Y y de X: `conocimiento/guia-herramientas-estadisticas.md`.
 2. **Revisa los datos** (`proyectos/<proyecto>/datos/`, CSV o Excel): columnas, unidades, faltantes, valores raros. Pregunta antes de eliminar datos atípicos.
 3. **Verifica supuestos** primero: normalidad para capacidad y pruebas paramétricas, estabilidad (carta de control) antes de capacidad.
+   * Si la normalidad no está verificada, `capacidad` lo dice en el campo `sugerencia`. Calcula la capacidad también con `--transformacion box-cox` o con `--percentiles` y reporta el método usado. Cómo elegir: `conocimiento/guia-herramientas-estadisticas.md`, sección "Capacidad con datos no normales".
+   * Box-Cox necesita datos y límites mayores que 0; si no, el script se detiene y lo explica. Revisa que los datos transformados sí sean normales (`normalidad_datos_transformados`).
+   * `--percentiles` sin nombre ajusta normal, lognormal, Weibull y gamma y usa la de menor Anderson-Darling; para forzar una, escribe su nombre. Solo da Pp y Ppk.
 4. **Corre el comando** que corresponda:
 
 ```bash
@@ -25,6 +28,7 @@ P=".venv/bin/python herramientas/sixsigma_stats.py"
 $P resumen      datos.csv --col Y
 $P normalidad   datos.csv --col Y
 $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]
+$P capacidad    datos.csv --col Y --lse 15 --transformacion box-cox [--lambda 0] | --percentiles [lognormal|weibull|gamma|normal]
 $P sigma        --defectos 37 --unidades 1200 --oportunidades 1
 $P carta-imr    datos.csv --col Y [--grafica salida.png]
 $P gage-rr      msa.csv --parte Parte --operador Operador --medicion Medicion [--tolerancia 1.0]
