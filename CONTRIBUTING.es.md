@@ -77,6 +77,13 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 * Usa `status: needs review` mientras espera revisión y `status: blocked` cuando no puede avanzar
 * Squash merge, con CI en verde y solo después de que el dueño lo confirme
 
+## Python y dependencias
+
+* Python soportado: 3.11 o mayor. CI prueba 3.11 y 3.13
+* `herramientas/requirements.txt` tiene mínimos (`>=`), no versiones fijas. pip instala la versión más nueva que permite cada Python
+* Un mínimo solo se sube cuando el código necesita una función o un arreglo más nuevo, y nunca por encima de lo que Python 3.11 puede instalar
+* Dependabot solo propone un cambio cuando una versión nueva queda fuera del rango permitido
+
 ## Verificar antes de pedir revisión
 
 * Corre `scripts/check-local.sh`: las pruebas y los pares de documentos
