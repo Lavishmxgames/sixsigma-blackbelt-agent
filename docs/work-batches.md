@@ -14,11 +14,26 @@ Español: [work-batches.es.md](work-batches.es.md)
 * `tanda: backlog`: ideas that wait for the owner's approval. Nothing here starts without it
 * The batch wins over the priority: an issue with `priority: high` in `tanda: backlog` waits for its approval
 
-## Work in progress
+## Order and exit criteria
 
-* Agents: at most 3 issues in flight, and at most 2 pull requests waiting for the reviewer at once
+| Order | Batch | Exit criteria |
+|---|---|---|
+| 1 | `tanda: arranque` | Carmen has a working setup and her first PR merged, and the checklists are adapted to the organization (#11) |
+| 2 | `tanda: aprendizaje` | The example project exists and the tollgate catches its planted mistakes (#19) |
+| 3 | `tanda: estadistica` | Every tool the checklists ask for has a tested command in the script |
+| Weekly | `tanda: dependencias` | Dependabot PRs are handled in one weekly slot. Major versions get their own review |
+| Last | `tanda: backlog` | Starts only with the owner's approval |
+
+* The agent lane may take work from the next batch when the current one only waits for people
+* The agent lane runs #19 first, because the example project is the test bed of `principal-qa`, and then #12, because checklist item M2 needs it
+
+## Lanes
+
+* Carmen: the issues assigned to her, in this order: #8, #10, #9, #15, #20. They are her learning path, so agents do not take them
 * Owner: one task at a time, taken from the issues with `status: needs owner`
-* An issue is in the agent lane only when it has no `status: needs owner`
+* Agents: at most 3 issues in flight, and at most 2 pull requests waiting for the reviewer at once
+  * An issue is in the agent lane only when it has no `status: needs owner` and is not assigned to Carmen
+  * Each issue flows through `principal-dev`, `principal-qa` and `reviewer-qa-security`, see [agents-and-review.md](agents-and-review.md)
 
 ## Definition of ready
 
