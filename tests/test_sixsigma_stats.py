@@ -135,6 +135,13 @@ class TestKappa(ConCsv):
         return ss.cmd_kappa(Namespace(archivo=self.csv(df), parte="Parte", evaluador="Evaluador",
                                       resultado="Resultado", estandar=estandar))
 
+    def test_conclusion_uses_unrounded_kappa(self):
+        # Round to 0 decimals so 26/35 = 0.7429 shows as 1.0: the level must still be ACEPTABLE.
+        from unittest import mock
+        with mock.patch.object(ss, "r", lambda x, n=4: None if x is None else round(float(x), 0)):
+            res = self.correr(self.tabla())
+        self.assertTrue(res["conclusion"].startswith("Sistema de medición ACEPTABLE según"))
+
     def test_hand_example(self):
         res = self.correr(self.tabla())
         dentro = {d["evaluador"]: d for d in res["dentro_de_cada_evaluador"]}

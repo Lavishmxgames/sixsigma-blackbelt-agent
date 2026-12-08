@@ -517,20 +517,23 @@ def cmd_kappa(a):
 
     if estandar:
         res["todos_vs_estandar"] = vs_estandar(df, kappas_todos)
-        k_global, base = res["todos_vs_estandar"]["kappa_fleiss"], "todos los evaluadores contra el estándar"
+        global_, base = res["todos_vs_estandar"], "todos los evaluadores contra el estándar"
     elif len(evaluadores) >= 2:
-        k_global, base = res["entre_evaluadores"]["kappa_fleiss"], "entre evaluadores (sin estándar)"
+        global_, base = res["entre_evaluadores"], "entre evaluadores (sin estándar)"
     else:
-        k_global, base = None, None
+        global_, base = None, None
         res["conclusion"] = ("No se puede evaluar: con un solo evaluador y sin estándar solo hay repetibilidad. "
                              "Agrega el estándar o más evaluadores.")
     if base:
+        # The level comes from the unrounded kappa (the "evaluacion" field), never from the rounded value,
+        # so 0.69996 is not reported as acceptable.
+        k_global = global_["kappa_fleiss"]
         if k_global is None:
             res["conclusion"] = ("No se puede evaluar: el kappa no existe porque las calificaciones (o un "
                                  "ensayo junto con el estándar) tienen una sola categoría. Incluye partes "
                                  "buenas y malas en el estudio.")
         else:
-            res["conclusion"] = (f"Sistema de medición {nivel_kappa(k_global).split(' (')[0].upper()} "
+            res["conclusion"] = (f"Sistema de medición {global_['evaluacion'].split(' (')[0].upper()} "
                                  f"según kappa {base} = {k_global}"
                                  + ("; revisa las alertas" if alertas else ""))
     res["alertas"] = alertas or "ninguna"
