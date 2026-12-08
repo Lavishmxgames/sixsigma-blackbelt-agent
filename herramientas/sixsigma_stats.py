@@ -217,9 +217,10 @@ def cmd_carta_imr(a):
 
 # ------------------------------------------------- cartas Xbar-R y Xbar-S
 # Control chart constants are computed from their definitions instead of being copied from a
-# table, so they keep full precision for any subgroup size. tests/test_sixsigma_stats.py checks
-# them against the published table: Montgomery, Introduction to Statistical Quality Control,
-# 7th ed. (2013), Appendix VI, and ASTM E2587-16, Table 5.
+# table, so they keep full precision for any subgroup size. The tests check them against the
+# NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.2 and 6.3.2.1 (n = 2 to 10),
+# the usual rounded table (Montgomery, Introduction to Statistical Quality Control, chapter 6
+# and appendix) and closed forms for n = 2 and 3.
 #   d2(n) = E[R]/sigma = integral over x of 1 - Phi(x)^n - (1 - Phi(x))^n        (Tippett, 1925)
 #   d3(n) = sd(R)/sigma, from E[R^2] = integral over w > 0 of 2 w P(R > w) dw, with
 #           P(R <= w) = n * integral over x of phi(x) (Phi(x + w) - Phi(x))^(n - 1)
@@ -262,7 +263,8 @@ def constantes_carta(n: int) -> dict:
 
 
 def limites_xbar_r(media_global: float, r_prom: float, n: int) -> dict:
-    """Xbar-R limits for subgroups of equal size n (Montgomery 7th ed., section 6.2.1, eq. 6.4 and 6.5)."""
+    """Xbar-R limits for subgroups of equal size n: mean +- A2 Rbar, D3 Rbar and D4 Rbar, sigma = Rbar / d2
+    (Montgomery, Introduction to Statistical Quality Control, chapter 6; NIST e-Handbook 6.3.2.1)."""
     k = constantes_carta(n)
     return {"Xbar": {"LC": media_global, "LCS": media_global + k["A2"] * r_prom, "LCI": media_global - k["A2"] * r_prom},
             "R": {"LC": r_prom, "LCS": k["D4"] * r_prom, "LCI": k["D3"] * r_prom},
@@ -275,7 +277,7 @@ def limites_xbar_s(media_global: float, sigma: float, n: int) -> dict:
     Minitab, Xbar-S chart, methods and formulas: Xbar limits mean +- 3 sigma / sqrt(n),
     S chart center c4 sigma and limits c4 sigma +- 3 sigma sqrt(1 - c4^2), lower one cut at 0.
     With equal sizes and sigma = Sbar / c4 these are Montgomery's mean +- A3 Sbar, B3 Sbar
-    and B4 Sbar (7th ed., section 6.3.1, eq. 6.27 and 6.28).
+    and B4 Sbar (chapter 6; NIST e-Handbook 6.3.2).
     """
     c4 = constantes_s(n)["c4"]
     return {"Xbar": {"LC": media_global, "LCS": media_global + 3 * sigma / math.sqrt(n),
@@ -287,7 +289,7 @@ def limites_xbar_s(media_global: float, sigma: float, n: int) -> dict:
 def sigma_sbar(desv: np.ndarray, tamanos: np.ndarray) -> float:
     """Within subgroup sigma with Minitab's unbiased Sbar method (Xbar-S, methods and formulas):
     sigma = sum(h_i s_i / c4(n_i)) / sum(h_i), with h_i = c4(n_i)^2 / (1 - c4(n_i)^2).
-    With equal sizes it reduces to Sbar / c4 (Montgomery 7th ed., eq. 6.26)."""
+    With equal sizes it reduces to Sbar / c4."""
     c4 = np.array([constantes_s(int(n))["c4"] for n in tamanos])
     h = c4 ** 2 / (1 - c4 ** 2)
     return float(np.sum(h * desv / c4) / np.sum(h))

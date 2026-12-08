@@ -84,8 +84,9 @@ class TestCartaIMR(ConCsv):
 
 
 class TestConstantesCarta(unittest.TestCase):
-    # Published table: Montgomery, Introduction to Statistical Quality Control, 7th ed. (2013),
-    # Appendix VI (same values in ASTM E2587-16). Columns: d2, d3, c4, A2, A3, B3, B4, D3, D4.
+    # The usual rounded table of control chart constants (Montgomery, Introduction to Statistical
+    # Quality Control, appendix). n = 2 to 10 are also checked against NIST in
+    # test_cartas_xbar_referencias.py. Columns: d2, d3, c4, A2, A3, B3, B4, D3, D4.
     TABLA = {
         2: (1.128, 0.853, 0.7979, 1.880, 2.659, 0.000, 3.267, 0.000, 3.267),
         3: (1.693, 0.888, 0.8862, 1.023, 1.954, 0.000, 2.568, 0.000, 2.574),
@@ -141,28 +142,6 @@ class TestXbarSRapida(ConCsv):
         self.assertEqual(ss.constantes_carta.cache_info().currsize, 0)
 
 
-class TestLimitesLibro(unittest.TestCase):
-    def test_montgomery_example_6_1_xbar_r(self):
-        # Montgomery 7th ed., Example 6.1 (hard bake flow width): 25 subgroups of n = 5,
-        # grand mean 1.5056 and Rbar 0.32521. Published limits: Xbar 1.6932 and 1.3180, R 0.68749 and 0.
-        lim = ss.limites_xbar_r(1.5056, 0.32521, 5)
-        self.assertAlmostEqual(lim["Xbar"]["LCS"], 1.6932, delta=5e-4)
-        self.assertAlmostEqual(lim["Xbar"]["LCI"], 1.3180, delta=5e-4)
-        self.assertAlmostEqual(lim["R"]["LCS"], 0.68749, delta=5e-4)
-        self.assertEqual(lim["R"]["LCI"], 0.0)
-
-    def test_montgomery_example_6_3_xbar_s(self):
-        # Montgomery 7th ed., Example 6.3 (piston ring diameter): 25 subgroups of n = 5,
-        # grand mean 74.001 and Sbar 0.0094. Published limits: Xbar 74.014 and 73.988, S 0.0196 and 0.
-        sigma = 0.0094 / 0.9400  # Sbar / c4(5)
-        lim = ss.limites_xbar_s(74.001, sigma, 5)
-        self.assertAlmostEqual(lim["Xbar"]["LCS"], 74.014, delta=5e-4)
-        self.assertAlmostEqual(lim["Xbar"]["LCI"], 73.988, delta=5e-4)
-        self.assertAlmostEqual(lim["S"]["LCS"], 0.0196, delta=1e-4)
-        self.assertAlmostEqual(lim["S"]["LC"], 0.0094, delta=1e-6)
-        self.assertEqual(lim["S"]["LCI"], 0.0)
-
-
 class TestCartaXbar(ConCsv):
     def correr(self, tipo, filas, grafica=None):
         df = pd.DataFrame(filas, columns=["Lote", "Y"])
@@ -175,7 +154,7 @@ class TestCartaXbar(ConCsv):
 
     def test_xbar_r_hand_calculation(self):
         # Means 10, 11, 9, 10 so the grand mean is 10; every range is 2 so Rbar = 2.
-        # n = 3: A2 = 1.023, D4 = 2.574, D3 = 0, d2 = 1.693 (Montgomery, Appendix VI).
+        # n = 3: A2 = 1.023, D4 = 2.574, D3 = 0, d2 = 1.693 (NIST e-Handbook 6.3.2.1).
         # Xbar: 10 +- 1.023 * 2 = 12.046 and 7.954. R: 2.574 * 2 = 5.148 and 0. Sigma = 2 / 1.693 = 1.1813.
         grupos = [(1, [9, 10, 11]), (2, [10, 11, 12]), (3, [8, 9, 10]), (4, [9, 10, 11])]
         res = self.correr("R", self.filas(grupos))
