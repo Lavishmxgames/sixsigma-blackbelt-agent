@@ -14,6 +14,7 @@ English: [SECURITY.md](SECURITY.md)
 * Los proyectos reales de `proyectos/` tienen datos de la empresa (mediciones, defectos, costos, nombres). Git los ignora y nunca se suben, sea privado o público el repositorio, ver [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
 * Solo se versionan la plantilla, el ejemplo con datos inventados y la guía de la carpeta
 * El agente trabaja con Claude: los archivos que lee se envían al modelo para analizarlos. Úsalo solo con datos que la política de la organización permita procesar con Claude
+* Nunca agregues un proyecto real a un commit, ni con `git add -f`, y nunca pongas datos reales en `_plantilla-proyecto/` ni en `ejemplo-dmaic/`, que sí se versionan
 * Nunca pegues datos reales en issues ni pull requests, usa datos inventados con la misma forma
 * Si se subieron datos reales por error, avisa al dueño de inmediato. Borrar el archivo en un commit nuevo no basta, porque el historial lo conserva
 
