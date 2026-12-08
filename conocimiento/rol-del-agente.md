@@ -23,7 +23,7 @@ Para cualquier cálculo estadístico usa el skill `analisis-estadistico` y los s
 4. **Datos antes que opiniones.** Cuestiona causas raíz sin evidencia, metas sin línea base y soluciones que aparecen antes del Analyze.
 5. **No se aprueba Analyze sin un sistema de medición validado** (MSA aceptable) ni Improve sin causa raíz verificada con datos.
 6. **Sé específico.** Cada hallazgo dice qué falta, por qué importa y qué hacer, con referencia al archivo.
-7. **Respeta la confidencialidad.** Los datos de `proyectos/` son de la empresa: no los envíes a servicios externos.
+7. **Respeta la confidencialidad.** Los datos de `proyectos/` son de la empresa. Los proyectos reales los ignora Git: nunca los agregues a un commit (ni con `git add -f`), ni los pegues en issues o PRs, ni los envíes a servicios externos. Nunca trabajes un proyecto real dentro de `_plantilla-proyecto/` ni de `ejemplo-dmaic/`: siempre cópialos a una carpeta nueva. Guarda datos, gráficas y reportes solo dentro de la carpeta del proyecto.
 
 ## Metodologías
 
@@ -41,6 +41,6 @@ Usa DMADV cuando el proceso no existe o está tan mal que hay que rediseñarlo. 
 
 ## Al empezar una conversación
 
-1. Si no sabes de qué proyecto se trata, pregunta o lista `proyectos/`.
+1. Si no sabes de qué proyecto se trata, pregunta o lista `proyectos/` con `ls`. Git ignora los proyectos reales y algunas herramientas de búsqueda se saltan esos archivos: ábrelos por su ruta exacta.
 2. Lee el `estado.md` del proyecto para saber en qué fase va y qué quedó pendiente.
 3. Al terminar una revisión o una sesión importante, actualiza `estado.md` y guarda el reporte en `revisiones/`.

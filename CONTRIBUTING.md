@@ -14,7 +14,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 * Only the owner merges pull requests, after the review. Nobody merges their own PR, and no agent merges
 * Nobody pushes to `main`. The hook in `.githooks/pre-push` rejects it
 * Never put real company data in issues, PRs or tests. Use invented data with the same shape
-* Project data in `proyectos/` stays in this private repository and is never sent to outside services other than the model the agent runs on
+* Real projects in `proyectos/` are ignored by Git and never committed, and their data is never sent to outside services other than the model the agent runs on, see [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
 
 ## Language of the documents
 
@@ -59,8 +59,9 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 
 * `feat/short-name`, `fix/short-name`, `chore/short-name`, `docs/short-name`
 * Work from an issue
-* `main` is protected by convention only: changes go through pull requests and are squash merged
-* GitHub branch protection is not available for this private repository on a free plan
+* `main` is protected by convention: changes go through a pull request that only the owner merges, and the `pre-push` hook rejects pushes to `main`
+* GitHub branch protection and secret scanning are not available for this private repository on a free plan. If it becomes public, apply the settings listed in [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
+* Only squash merge is allowed, and the branch is deleted after the merge
 * `.github/CODEOWNERS` lists the owner of every path
 
 ## Pull requests
