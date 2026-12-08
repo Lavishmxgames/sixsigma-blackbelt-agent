@@ -5,7 +5,6 @@ import math
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from argparse import Namespace
 from contextlib import redirect_stdout
@@ -130,16 +129,15 @@ class TestConstantesCarta(unittest.TestCase):
 
 
 class TestXbarSRapida(ConCsv):
-    def test_many_distinct_sizes_are_fast(self):
-        # 100 subgroups of sizes 30 to 129: Xbar-S needs only c4, a closed form, so this must not
-        # compute d2 and d3 for each size. Sizes start at 30 so no other test has cached them.
+    def test_many_distinct_sizes_need_only_c4(self):
+        # 100 subgroups of sizes 30 to 129: Xbar-S needs only c4, a closed form, so it must not
+        # compute d2 and d3 (slow numerical integrals) for each size. An empty cache after the run
+        # shows constantes_carta was never called; no wall clock limit, so slow CI machines pass.
         rng = np.random.default_rng(0)
         filas = [(k, y) for k in range(100) for y in rng.normal(10, 1, 30 + k)]
         ss.constantes_carta.cache_clear()
-        inicio = time.perf_counter()
         res = ss.cmd_carta_xbar_s(Namespace(archivo=self.csv(pd.DataFrame(filas, columns=["Lote", "Y"])),
                                             col="Y", subgrupo="Lote", grafica=None))
-        self.assertLess(time.perf_counter() - inicio, 1.0)
         self.assertEqual(len(res["carta_S"]["limites_por_tamano"]), 100)
         self.assertEqual(ss.constantes_carta.cache_info().currsize, 0)
 
