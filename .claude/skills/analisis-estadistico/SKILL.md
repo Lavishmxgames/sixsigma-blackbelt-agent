@@ -44,8 +44,8 @@ Agrega `--json` para salida estructurada.
 
 ## Criterios de referencia
 
-- **Gage R&R** (% de variación del estudio): < 10 % aceptable · 10–30 % condicional · > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
-- **Capacidad:** Cpk ≥ 1.33 capaz · 1.00–1.33 marginal · < 1.00 no capaz. Solo es válida si el proceso es estable.
-- **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
+* **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
+* **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
+* **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
 
 Si el análisis que se necesita no está en el script (p. ej. DOE factorial, Gage atributos, cartas Xbar-R o p/u), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.

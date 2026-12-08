@@ -1,58 +1,44 @@
+English: [README.md](README.md)
+
 # Agente Black Belt Six Sigma
 
-[English](README.md)
+Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de Green Belts. Funciona con Claude Code y habla en español.
 
-Agente de IA (Claude Code) que actúa como **Black Belt** para acompañar proyectos de Green Belts:
+* Coaching: guía al Green Belt con preguntas y explicaciones, sin hacerle el trabajo
+* Revisión de tollgates: un dictamen por fase DMAIC o DMADV contra un checklist
+* Auditorías: un puntaje con rúbrica y la verificación de cálculos y ahorros
+* Estadística: capacidad, Gage R&R, cartas de control, pruebas de hipótesis y regresión, calculadas con un script probado
 
-- 🧭 **Coaching**: guía al Green Belt con preguntas y explicaciones, sin hacerle el trabajo.
-- ✅ **Revisión de tollgates**: dictamen por fase DMAIC / DMADV con checklist.
-- 🔍 **Auditoría**: puntaje con rúbrica, verificación de cálculos y beneficios.
-- 📊 **Análisis estadístico**: capacidad, Gage R&R, cartas de control, pruebas de hipótesis, regresión.
+## Para empezar
 
-## Requisitos
+* Guía de instalación: [docs/setup.es.md](docs/setup.es.md)
+* Índice de documentación: [docs/README.es.md](docs/README.es.md)
+* Cómo contribuir: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 
-1. [Claude Code](https://claude.com/claude-code) (terminal o extensión de VS Code).
-2. Python 3.11+ con `venv`:
-   ```bash
-   sudo apt install python3-venv      # Ubuntu/Debian, si hace falta
-   python3 -m venv .venv
-   .venv/bin/pip install -r herramientas/requirements.txt
-   git config core.hooksPath .githooks
-   ```
+## Uso
 
-## Cómo se usa
-
-Abre la carpeta con Claude Code y háblale normal:
-
-- *"Crea el proyecto 2026-scrap-linea-3"*
-- *"Estoy en Measure, ¿qué me falta?"*
-- *"Revisa mi charter"*
-- *"Calcula el Cpk de datos/espesor.csv, LIE 9.5, LSE 10.5"*
-- *"Haz el tollgate de Analyze"*
-- *"Audita el proyecto completo"*
+* Abre la carpeta con Claude Code y háblale en español
+* Ejemplos: "Crea el proyecto 2026-scrap-linea-3", "Revisa mi charter", "Haz el tollgate de Analyze"
 
 ## Estructura
 
-| Carpeta | Contenido |
+| Ruta | Contenido |
 |---|---|
-| `CLAUDE.md` | Rol y reglas del agente |
+| `CLAUDE.md` | Reglas del proyecto, importa el rol del agente |
 | `.claude/skills/` | Flujos: coaching, tollgate, auditoría, estadística |
-| `conocimiento/` | Checklists DMAIC/DMADV, rúbrica, guía de herramientas (**personalízalos**) |
+| `.claude/agents/` | Agentes que cambian el repositorio: dev, revisor, tech lead |
+| `conocimiento/` | Rol del agente, checklists DMAIC y DMADV, rúbrica, guía de herramientas |
 | `plantillas/` | Charter, SIPOC, plan de datos, FMEA, matriz C&E, plan de control |
-| `herramientas/` | `sixsigma_stats.py` y dependencias |
-| `proyectos/` | Un proyecto por carpeta (copiar `_plantilla-proyecto`) |
+| `herramientas/` | `sixsigma_stats.py` y sus dependencias |
+| `proyectos/` | Un proyecto por carpeta, copiado de `_plantilla-proyecto` |
 | `tests/` | Pruebas del script de estadística |
-
-## Pruebas
-
-```bash
-.venv/bin/python -m unittest discover -s tests -v
-```
+| `docs/` | Instalación, tandas de trabajo y decisiones |
 
 ## Confidencialidad
 
-Este repositorio es **privado**. Los datos de `proyectos/` pertenecen a la organización. Ver [SECURITY.md](SECURITY.md).
+* Este repositorio es privado y los datos de `proyectos/` pertenecen a la organización
+* Ver [SECURITY.es.md](SECURITY.es.md)
 
 ## Licencia
 
-Propietaria. Ver [LICENSE](LICENSE).
+* Propietaria, ver [LICENSE](LICENSE)

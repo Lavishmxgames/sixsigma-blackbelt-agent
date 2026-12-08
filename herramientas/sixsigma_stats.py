@@ -147,7 +147,7 @@ def cmd_capacidad(a):
     def nivel(c):
         if c is None:
             return None
-        return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00–1.33)" if c >= 1.0 else "NO capaz (<1.00)"
+        return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00 a 1.33)" if c >= 1.0 else "NO capaz (<1.00)"
 
     return {
         "n": int(len(x)), "media": r(media), "LIE": a.lie, "LSE": a.lse,
@@ -205,7 +205,7 @@ def cmd_carta_imr(a):
         ax1.plot(n, x, "o-", ms=3)
         for y, e in ((lc, "-"), (lcs, "--"), (lci, "--")):
             ax1.axhline(y, ls=e, c="r" if e == "--" else "g")
-        ax1.set_title(f"Carta I — {a.col}")
+        ax1.set_title(f"Carta I: {a.col}")
         ax2.plot(n[1:], mr, "o-", ms=3)
         ax2.axhline(mrb, c="g"); ax2.axhline(mr_lcs, ls="--", c="r")
         ax2.set_title("Carta MR")
@@ -262,7 +262,7 @@ def cmd_gage_rr(a):
     }
     if a.tolerancia:
         res["pct_tolerancia_Gage_RR (6σ/tol)"] = r(100 * 6 * sd["grr"] / a.tolerancia, 2)
-    res["conclusion"] = ("ACEPTABLE (<10 %)" if pct_grr < 10 else "CONDICIONAL (10–30 %)" if pct_grr <= 30
+    res["conclusion"] = ("ACEPTABLE (<10 %)" if pct_grr < 10 else "CONDICIONAL (10 a 30 %)" if pct_grr <= 30
                          else "NO ACEPTABLE (>30 %)") + (f"; ndc={ndc} " + ("OK (≥5)" if ndc and ndc >= 5 else "insuficiente (<5)"))
     return res
 

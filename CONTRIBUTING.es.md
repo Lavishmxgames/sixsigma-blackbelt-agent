@@ -1,0 +1,119 @@
+English: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+# Cómo contribuir
+
+* Guía de instalación: [docs/setup.es.md](docs/setup.es.md)
+* README: [README.es.md](README.es.md)
+* Índice de documentación: [docs/README.es.md](docs/README.es.md)
+
+## Reglas firmes
+
+* Nunca agregues una línea de coautor, una firma ni mención de una herramienta de IA en commits, PRs, issues, comentarios o revisiones
+* El hook local `.githooks/commit-msg` y el workflow Policy de CI lo hacen cumplir
+* Activa el hook una vez por clon: `git config core.hooksPath .githooks`
+* Nunca pongas datos reales de la empresa en issues, PRs ni pruebas. Usa datos inventados con la misma forma
+* Los datos de `proyectos/` se quedan en este repositorio privado y no se envían a servicios externos, salvo al modelo con el que funciona el agente
+
+## Idioma de los documentos
+
+* Cada documento se escribe en inglés sencillo, amable, claro y breve, en `NOMBRE.md`
+* A su lado va la versión en español, `NOMBRE.es.md`, con la misma estructura y encabezados
+* El español es neutro y natural, con acentos y eñe, no una traducción automática
+* Cada archivo tiene una línea con enlace a su par dentro de sus primeras 5 líneas. Los ADR la ponen justo debajo del título
+  * En el archivo en inglés: `Español: [NOMBRE.es.md](NOMBRE.es.md)`
+  * En el archivo en español: `English: [NOMBRE.md](NOMBRE.md)`
+* Los ADR son la excepción. El par en español solo tiene el estado, un resumen corto y la decisión, en 2 a 4 líneas
+* El contenido del agente va solo en español y no tiene par: `conocimiento/`, `plantillas/`, `proyectos/` y `.claude/skills/`, ver [ADR 0002](docs/adr/0002-agent-content-in-spanish.es.md)
+* `CLAUDE.md`, `.claude/agents/` y `docs/adr/0000-template.md` tampoco tienen par
+* El par en español se actualiza en el mismo PR que el archivo en inglés
+
+### Revisar los pares
+
+* Corre `python3 scripts/check_docs_pairs.py` desde la raíz del repositorio
+* Falla cuando un archivo no tiene par, o cuando sus primeras 5 líneas no enlazan al par
+* CI lo corre en cada pull request
+
+## Estilo de escritura
+
+* Amable, humano, claro, corto y conciso
+* Oraciones y párrafos cortos
+* Viñetas con `*`, nunca `-` y nunca párrafos largos
+* Sin guiones como puntuación. El guion está bien dentro de palabras compuestas, nombres de archivo, opciones de comandos y código
+* Sin rayas, sin emojis, sin símbolos decorativos, sin signos de exclamación, sin exageraciones
+* Sin historias en los documentos de referencia: di lo que es cierto hoy
+* Los cuerpos de PR y los comentarios de revisión van en otro orden: primero español, luego inglés
+
+## Commits
+
+* Idioma: inglés
+* Formato: Conventional Commits, por ejemplo `feat(stats): add the Pareto chart`
+* Tipos: feat, fix, docs, chore, refactor, test, ci, perf, build
+* Alcances: `agent`, `skills`, `knowledge`, `templates`, `stats`, `projects`, `repo`, `ci`, `docs`
+* Un cambio lógico por commit
+* Asunto corto, de hasta 72 caracteres, en imperativo
+* El hook revisa el formato y la regla de atribución
+
+## Ramas
+
+* `feat/nombre-corto`, `fix/nombre-corto`, `chore/nombre-corto`, `docs/nombre-corto`
+* Se trabaja desde un issue
+* `main` está protegida solo por convención: los cambios entran por pull request con squash merge
+* La protección de ramas de GitHub no está disponible para este repositorio privado en el plan gratuito
+* `.github/CODEOWNERS` indica el dueño de cada ruta
+
+## Pull requests
+
+* Formato del título: `type(scope): English title / título en español`
+  * Una barra con un espacio a cada lado separa los dos idiomas
+  * El workflow Policy revisa este formato
+* No hace falta número en el título, GitHub agrega `(#N)` al final al hacer squash
+* El cuerpo es bilingüe: primero `## Resumen` y luego `## Summary`. Usa la plantilla `.github/PULL_REQUEST_TEMPLATE.md`
+* Enlaza el issue con `Closes #n`
+* Las etiquetas y el milestone se copian del issue que cierra el PR
+  * El workflow Policy revisa que haya una etiqueta `type:`, una `area:`, una `phase:` y un milestone
+* Usa `status: needs review` mientras espera revisión y `status: blocked` cuando no puede avanzar
+* Squash merge, con CI en verde y solo después de que el dueño lo confirme
+
+## Verificar antes de pedir revisión
+
+* Corre `scripts/check-local.sh`: las pruebas y los pares de documentos
+* Un cambio estadístico necesita una prueba cuyo valor esperado se calcule a mano o se compare con una herramienta de referencia como Minitab
+* Una prueba de comportamiento nuevo debe fallar con el código anterior
+* Di lo que no se pudo verificar
+
+### Cuando CI no puede correr por facturación
+
+* Si todos los jobs fallan al iniciar con el mensaje de pagos fallidos o del límite de gasto, es un bloqueo de facturación y no un fallo del código
+* El dueño puede fusionar solo si `scripts/check-local.sh` pasa en el commit exacto, después de traer el último `main`, y una revisión independiente lo aprobó
+* Cuando se resuelva la facturación, CI vuelve a correr y cualquier fallo se corrige en un PR nuevo
+
+## Revisiones y comentarios
+
+* Cada comentario de revisión se escribe primero en español y luego en inglés
+* La revisión independiente la hace el agente `reviewer-qa-security`, y una persona cuando hay alguien disponible
+* Los cambios a `CLAUDE.md`, `.claude/`, `conocimiento/` y `.githooks/` guían todas las sesiones futuras y la forma en que el agente juzga los proyectos. Léelos completos y que el Black Belt los apruebe
+* Ejemplo:
+
+```
+ES
+* Gracias por el cambio. ¿Podrías agregar una prueba con un valor calculado a mano?
+
+EN
+* Thanks for the change. Could you add a test with a hand-computed value?
+```
+
+## Issues y etiquetas
+
+* Usa las plantillas, una por tipo
+* Etiquetas: `type:`, `area:`, `priority:`, `phase:`, y `status:` o `risk:` cuando aplique
+* El script `scripts/setup-github.sh` crea las etiquetas del proyecto y los milestones. Las etiquetas por defecto de GitHub no se usan
+* Los pull requests de Dependabot llevan `type: chore` y `area: infra`
+* Cada issue pertenece a un milestone que corresponde a una fase del roadmap
+* `status: needs owner` es para issues que esperan al dueño: una decisión, una cuenta o una aprobación
+* `status: blocked` es para issues y pull requests que no pueden avanzar
+* `tanda: NOMBRE` pone un issue en una tanda de trabajo. Una por issue. Ver [docs/work-batches.es.md](docs/work-batches.es.md)
+* `risk: company data` indica que el cambio necesita la revisión de seguridad independiente. Aplícala cuando el cambio:
+  * cambia cómo se leen, guardan, exportan o envían a un servicio externo los datos de los proyectos
+  * cambia reglas de `.gitignore` para `proyectos/`
+  * agrega un conector o integración, como Notion
+* No la apliques a redacción, plantillas, documentos, actualizaciones de dependencias ni pruebas con datos inventados

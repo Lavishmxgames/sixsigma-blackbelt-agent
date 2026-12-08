@@ -17,7 +17,7 @@
 -
 
 ## Pendientes
-- [ ]
+* [ ]
 
 ## Notas de coaching
 <!-- El agente agrega aquí lo trabajado en cada sesión. -->

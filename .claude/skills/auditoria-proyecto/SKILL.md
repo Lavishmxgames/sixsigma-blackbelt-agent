@@ -18,9 +18,9 @@ description: Auditar un proyecto Six Sigma completo (todas las fases hasta la ac
 7. **Escribe el reporte** en `proyectos/<proyecto>/revisiones/AAAA-MM-DD-auditoria.md`:
 
 ```markdown
-# Auditoría — <Proyecto>
+# Auditoría: <Proyecto>
 Fecha: · Auditor: Agente Black Belt · Green Belt: · Metodología: · Fase:
-## Resultado: <puntaje>/100 — <Nivel>
+## Resultado: <puntaje>/100, nivel <Nivel>
 ## Resumen ejecutivo (para el champion, 5 líneas)
 ## Puntaje por dimensión (tabla de la rúbrica)
 ## Hallazgos
@@ -35,6 +35,6 @@ Fecha: · Auditor: Agente Black Belt · Green Belt: · Metodología: · Fase:
 
 ## Severidad de hallazgos
 
-- **Crítico:** invalida la conclusión del proyecto (MSA no aceptable, causa raíz sin evidencia, mejora no significativa, ahorro sin sustento).
-- **Mayor:** debilita la conclusión pero se puede corregir (muestra pequeña, falta de plan de reacción).
-- **Menor:** forma, documentación, claridad.
+* **Crítico:** invalida la conclusión del proyecto (MSA no aceptable, causa raíz sin evidencia, mejora no significativa, ahorro sin sustento).
+* **Mayor:** debilita la conclusión pero se puede corregir (muestra pequeña, falta de plan de reacción).
+* **Menor:** forma, documentación, claridad.

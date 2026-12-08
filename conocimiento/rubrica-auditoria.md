@@ -21,9 +21,9 @@ Suma de pesos = 25 → puntaje máximo 25 × 4 = 100.
 
 | Puntaje | Nivel | Significado |
 |---|---|---|
-| 85–100 | Ejemplar | Certificable; buen caso para compartir |
-| 70–84 | Sólido | Certificable con observaciones menores |
-| 55–69 | En desarrollo | Corregir hallazgos y re-auditar |
+| 85 a 100 | Ejemplar | Certificable; buen caso para compartir |
+| 70 a 84 | Sólido | Certificable con observaciones menores |
+| 55 a 69 | En desarrollo | Corregir hallazgos y re-auditar |
 | < 55 | Insuficiente | Fallas metodológicas de fondo |
 
 **Regla:** cualquier hallazgo crítico abierto impide el nivel "Sólido" o mayor, sin importar el puntaje.

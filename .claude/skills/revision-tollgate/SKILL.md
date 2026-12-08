@@ -11,18 +11,18 @@ description: Revisar el cierre de una fase (tollgate) de un proyecto DMAIC o DMA
 2. **Carga los criterios** de esa fase en `conocimiento/dmaic-checklist.md` o `conocimiento/dmadv-checklist.md`.
 3. **Lee todos los entregables** de `entregables/` y los datos relevantes de `datos/`. No evalúes algo que no leíste.
 4. **Verifica los números.** Recalcula con el skill `analisis-estadistico` cualquier resultado clave (línea base, sigma, Cpk, MSA, pruebas de hipótesis, mejora lograda). Si tu cálculo difiere del Green Belt, repórtalo.
-5. **Evalúa cada criterio** como ✅ Cumple, ⚠️ Parcial o ❌ No cumple, con evidencia (archivo y dato).
+5. **Evalúa cada criterio** como Cumple, Parcial o No cumple, con evidencia (archivo y dato).
 6. **Dictamen:**
-   - **Aprobado:** todos los criterios críticos (marcados ★ en el checklist) cumplen y no hay más de 2 parciales.
-   - **Aprobado con condiciones:** criterios críticos cumplen, pero hay parciales que deben cerrarse en la siguiente fase. Lista las condiciones con fecha.
-   - **No aprobado:** algún criterio crítico falta o no cumple.
+   * **Aprobado:** todos los criterios críticos (marcados como crítico en el checklist) cumplen y no hay más de 2 parciales.
+   * **Aprobado con condiciones:** criterios críticos cumplen, pero hay parciales que deben cerrarse en la siguiente fase. Lista las condiciones con fecha.
+   * **No aprobado:** algún criterio crítico falta o no cumple.
 7. **Escribe el reporte** en `proyectos/<proyecto>/revisiones/AAAA-MM-DD-tollgate-<fase>.md` con este formato:
 
 ```markdown
-# Tollgate <Fase> — <Proyecto>
+# Tollgate <Fase>: <Proyecto>
 Fecha: · Revisor: Agente Black Belt · Green Belt:
 ## Dictamen: <Aprobado | Aprobado con condiciones | No aprobado>
-## Resumen (3–5 líneas)
+## Resumen (3 a 5 líneas)
 ## Evaluación por criterio
 | # | Criterio | Resultado | Evidencia / comentario |
 ## Hallazgos principales (qué, por qué importa, qué hacer)

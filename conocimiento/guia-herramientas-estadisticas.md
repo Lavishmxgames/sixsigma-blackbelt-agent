@@ -22,14 +22,14 @@
 | Dato | Subgrupo | Carta |
 |---|---|---|
 | Continuo | 1 | I-MR |
-| Continuo | 2–9 | Xbar-R |
+| Continuo | 2 a 9 | Xbar-R |
 | Continuo | ≥ 10 | Xbar-S |
 | Defectuosos (proporción) | variable | p |
 | Defectos por unidad | variable | u |
 
 ## Recordatorios
 
-- Primero estabilidad, luego capacidad.
-- Verifica normalidad antes de pruebas paramétricas y de capacidad normal; si no es normal, considera transformación o pruebas no paramétricas.
-- p < α → se rechaza H0. "No rechazar" no es lo mismo que "probar que son iguales".
-- Revisa el tamaño de muestra: con pocos datos, no encontrar diferencia no dice mucho.
+* Primero estabilidad, luego capacidad.
+* Verifica normalidad antes de pruebas paramétricas y de capacidad normal; si no es normal, considera transformación o pruebas no paramétricas.
+* p < α → se rechaza H0. "No rechazar" no es lo mismo que "probar que son iguales".
+* Revisa el tamaño de muestra: con pocos datos, no encontrar diferencia no dice mucho.

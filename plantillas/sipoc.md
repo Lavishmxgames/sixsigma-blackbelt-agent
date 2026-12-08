@@ -2,7 +2,7 @@
 
 Proceso: ____________  Inicio: ______  Fin: ______
 
-| Proveedores (S) | Entradas (I) | Proceso (P) — 5 a 7 pasos | Salidas (O) | Clientes (C) |
+| Proveedores (S) | Entradas (I) | Proceso (P), 5 a 7 pasos | Salidas (O) | Clientes (C) |
 |---|---|---|---|---|
 | | | 1. | | |
 | | | 2. | | |
