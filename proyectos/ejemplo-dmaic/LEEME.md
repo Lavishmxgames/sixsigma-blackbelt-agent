@@ -65,10 +65,10 @@ python3 proyectos/ejemplo-dmaic/datos/generar_datos.py
 2. Prepara el entorno una vez, ver `docs/setup.md`, y repite cada comando de los entregables desde la raíz del repositorio. Los resultados deben coincidir
 3. Para cada fase, revisa los entregables contra `conocimiento/dmaic-checklist.md` y escribe tu dictamen con el formato del skill `revision-tollgate` en `revisiones/`
 4. Compara tus hallazgos con la lista de errores intencionales de abajo
-5. Para probar al agente sin darle las respuestas, trabaja sobre una copia sin este archivo y bórrala al terminar:
+5. Para probar al agente sin darle las respuestas, trabaja sobre una copia sin este archivo ni el generador, y bórrala al terminar. El encabezado del generador describe el modelo de los datos, así que también revela errores:
 
 ```bash
-cp -r proyectos/ejemplo-dmaic proyectos/practica-dmaic && rm proyectos/practica-dmaic/LEEME.md
+cp -r proyectos/ejemplo-dmaic proyectos/practica-dmaic && rm proyectos/practica-dmaic/LEEME.md proyectos/practica-dmaic/datos/generar_datos.py
 ```
 
    Luego pide, por ejemplo: "Revisa el tollgate de Measure del proyecto practica-dmaic"
@@ -90,6 +90,27 @@ Comando para comprobar el error 3:
 ```bash
 .venv/bin/python herramientas/sixsigma_stats.py prueba-t proyectos/ejemplo-dmaic/datos/estratificado.csv --col Peso_g --grupo Turno
 ```
+
+## Comprobación con `revision-tollgate`
+
+Se hizo el 2026-12-08 para cerrar el último criterio del issue #19.
+
+* Se copió el proyecto fuera del repositorio sin `LEEME.md` ni `datos/generar_datos.py`
+* Se siguió `.claude/skills/revision-tollgate/SKILL.md` fase por fase, de Define a Control, contra `conocimiento/dmaic-checklist.md`, y se recalcularon los números con `herramientas/sixsigma_stats.py`
+* Los hallazgos se anotaron antes de leer la lista de errores y después se compararon con ella
+* Los reportes no se guardan en `revisiones/` para no publicar las respuestas
+* Limitación: el revisor ya había leído la descripción del PR #30, que menciona varios de estos errores, así que la prueba no fue del todo ciega
+
+| # | ¿Lo detectó? | Dictamen de la fase |
+|---|---|---|
+| 1 | Sí: meta sin línea base aunque el registro de scrap existía (D3) y problema sin cuánto (D1) | No aprobado |
+| 2 | Sí: Ppk 0.5882 sobre una carta INESTABLE (M4, M5) y copiado al charter versión 2 (M7). También notó que Shapiro-Wilk (p = 0.005) contradice la conclusión de normalidad. No mencionó el punto 38 ni el cambio de nivel desde la muestra 31 | No aprobado |
+| 3 | Sí: causa raíz por experiencia; la prueba t por turno da p = 0.905 | No aprobado |
+| 4 | Sí: S2 ataca una causa no verificada y la matriz de selección le da 9 en "ataca una causa raíz" | No aprobado |
+| 5 | Sí: la carta del plan de control usa LC 12.00, LCS 12.40 y LCI 11.60, y el análisis de Control ya tenía LC 12.0185, LCS 12.2333 y LCI 11.8038 | No aprobado |
+
+* Resultado: los 5 errores se detectaron; del error 2 faltó el detalle del punto 38 y del cambio de nivel
+* Las pruebas de `tests/test_ejemplo_dmaic.py` comprueban que los datos se regeneran igual, que los números clave coinciden con un cálculo independiente y que ningún archivo, salvo este y el generador, revela los errores
 
 ## Lo que está bien hecho, para comparar
 
