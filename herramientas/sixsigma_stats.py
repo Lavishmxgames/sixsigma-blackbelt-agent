@@ -350,7 +350,7 @@ def carta_xbar(a, tipo: str) -> dict:
         por_n = {n: lim}
         metodo = f"R promedio / d2 (d2 = {r(constantes_carta(n)['d2'], 4)})"
         if n >= 10:
-            avisos.append(f"Con subgrupos de {n} o más la guía recomienda carta-xbar-s.")
+            avisos.append(f"Los subgrupos son de {n} datos. Con subgrupos de 10 o más la guía recomienda carta-xbar-s.")
     else:
         disp = np.array([v.std(ddof=1) for _, v in grupos])
         prom = float(disp.mean())

@@ -271,9 +271,12 @@ class TestCartaXbar(ConCsv):
             self.assertIn("resolución del instrumento", str(e.exception))
 
     def test_large_subgroups_in_xbar_r_get_a_warning(self):
-        grupos = [(i, list(range(10))) for i in range(1, 21)]
+        # The threshold in the warning is the guide's 10, not the size of the data (here 12).
+        grupos = [(i, list(range(12))) for i in range(1, 21)]
         res = self.correr("R", self.filas(grupos))
-        self.assertTrue(any("carta-xbar-s" in av for av in res["avisos"]))
+        aviso = next(av for av in res["avisos"] if "carta-xbar-s" in av)
+        self.assertIn("de 10 o más", aviso)
+        self.assertNotIn("de 12 o más", aviso)
 
     def test_chart_is_saved(self):
         ruta = Path(self.dir.name) / "xbar.png"
