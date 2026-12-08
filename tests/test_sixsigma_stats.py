@@ -161,6 +161,34 @@ class TestNormalidad(unittest.TestCase):
         self.assertIn("no hay variación", sin_variacion["conclusion"])
         self.assertEqual(self.normalidad(NORMAL + [float("nan")])["veredicto"], "normal")
 
+    def test_matches_statsmodels_normal_ad_on_random_samples(self):
+        # statsmodels implements the same Table 4.9 formulas independently of this script.
+        # Its A² uses log(F), which loses precision far in the tails (up to about 1e-6) and becomes inf
+        # in the extreme ones, so the comparison allows 1e-5 and infinite cases are skipped.
+        from statsmodels.stats.diagnostic import normal_ad
+        rng = np.random.default_rng(20261208)
+        comparados = 0
+        for k in range(200):
+            n = int(rng.integers(5, 200))
+            x = [rng.normal(10, 2, n), rng.exponential(1, n), rng.uniform(0, 1, n), rng.standard_t(3, n)][k % 4]
+            a2_ref, p_ref = normal_ad(x)
+            if not np.isfinite(a2_ref) or a2_ref * (1 + 0.75 / n + 2.25 / n ** 2) > 13:
+                continue  # statsmodels returns p = 0 above A*² = 13
+            a2, p = ss.anderson_darling_normal(x)
+            self.assertAlmostEqual(a2, a2_ref, delta=1e-5)
+            self.assertAlmostEqual(p, p_ref, delta=1e-5)
+            comparados += 1
+        self.assertGreater(comparados, 150)
+
+    def test_breakpoint_jumps_are_small_and_far_from_alpha(self):
+        # The published fit is not exactly continuous: p jumps by about 0.0001, 0.0033 and 0.0025
+        # at A*² = 0.2, 0.34 and 0.6. The 5 % decision sits at A*² = 0.752, inside the last piece.
+        n = 10 ** 9
+        for corte in (0.2, 0.34, 0.6):
+            self.assertLess(abs(ss.anderson_darling_p(corte - 1e-9, n) - ss.anderson_darling_p(corte, n)), 0.004)
+        self.assertGreater(ss.anderson_darling_p(0.6, n), 0.05)
+        self.assertLess(ss.anderson_darling_p(0.76, n), 0.05)
+
     def test_callers_read_the_verdict(self):
         with tempfile.TemporaryDirectory() as d:
             ruta = Path(d) / "x.csv"
