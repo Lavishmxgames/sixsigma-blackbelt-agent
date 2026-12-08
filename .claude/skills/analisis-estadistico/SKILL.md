@@ -1,6 +1,6 @@
 ---
 name: analisis-estadistico
-description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Gage R&R por ANOVA, pruebas t, ANOVA, chi-cuadrada, correlación y regresión) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
+description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, p y u, Gage R&R por ANOVA, pruebas t, ANOVA, chi-cuadrada, correlación y regresión) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
 ---
 
 # Análisis estadístico
@@ -26,6 +26,8 @@ $P resumen      datos.csv --col Y
 $P normalidad   datos.csv --col Y
 $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]
 $P sigma        --defectos 37 --unidades 1200 --oportunidades 1
+$P carta-p      muestras.csv --defectuosos Defectuosos --tamano Inspeccionadas [--grafica salida.png]
+$P carta-u      muestras.csv --defectos Defectos --unidades Unidades [--grafica salida.png]
 $P carta-imr    datos.csv --col Y [--grafica salida.png]
 $P gage-rr      msa.csv --parte Parte --operador Operador --medicion Medicion [--tolerancia 1.0]
 $P prueba-t     datos.csv --col Y --grupo Turno            # 2 muestras
@@ -47,5 +49,6 @@ Agrega `--json` para salida estructurada.
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
 * **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
+* **Cartas p y u:** una fila por muestra, en orden de tiempo. La p usa piezas defectuosas y piezas inspeccionadas; la u usa defectos y unidades de inspección (pueden ser fraccionarias, como m²). Si el tamaño cambia, cada punto tiene sus propios límites: compáralo con los suyos, no con los de otra muestra. Un límite inferior de 0 no puede mostrar una mejora.
 
-Si el análisis que se necesita no está en el script (p. ej. DOE factorial, Gage atributos, cartas Xbar-R o p/u), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
+Si el análisis que se necesita no está en el script (p. ej. DOE factorial, Gage atributos, cartas Xbar-R), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
