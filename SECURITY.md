@@ -4,15 +4,14 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 
 ## Report a vulnerability
 
-* Do not open a public issue with details of the problem
-* Use GitHub private vulnerability reporting: Security tab, then Report a vulnerability
+* Do not open an issue with details of the problem
+* Contact the owner ([@Lavishmxgames](https://github.com/Lavishmxgames)) through a private channel you already agreed on
 * Send a description, its impact and the steps to reproduce it
 * Only the `main` branch receives fixes
 
 ## Project data
 
-* This repository is public. Anything committed is visible to everyone, history included
-* Real projects in `proyectos/` hold company data (measurements, defects, costs, names). Git ignores them and they are never committed, see [ADR 0003](docs/adr/0003-public-repository-private-projects.md)
+* Real projects in `proyectos/` hold company data (measurements, defects, costs, names). Git ignores them and they are never committed, whatever the visibility of the repository, see [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
 * Only the template, the example with invented data and the folder readme are tracked
 * The agent works with Claude: the files it reads are sent to the model to be analyzed. Use it only with data that the organization's policy allows to be processed with Claude
 * Never paste real data in issues or pull requests, use invented data with the same shape
@@ -20,7 +19,7 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 
 ## Protections in place
 
-* `main` is protected: pull request, 6 required checks and the code owner's approval
-* Secret scanning with push protection, Dependabot alerts and security updates
+* `main` is protected by convention: only the owner merges, and the `pre-push` hook rejects pushes to `main`
 * CI scans every change with Gitleaks and audits the Python dependencies
 * GitHub Actions use a read only token and are pinned to a full commit SHA
+* ADR 0003 lists the GitHub settings to apply if the repository becomes public

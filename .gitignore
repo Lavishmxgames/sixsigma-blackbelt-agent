@@ -3,7 +3,7 @@
 __pycache__/
 *.pyc
 
-# Real projects hold company data and this repository is public: they never get committed (ADR 0003)
+# Real projects hold company data: they are never committed, whatever the visibility of the repository (ADR 0003)
 # Only the template, the example with invented data and the folder readme are tracked
 proyectos/*
 !proyectos/README.md

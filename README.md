@@ -37,7 +37,7 @@ An AI agent that works as a Six Sigma Black Belt for Green Belt projects. It run
 
 ## Confidentiality
 
-* This repository is public. Real projects hold company data and are never committed: Git ignores them, see [ADR 0003](docs/adr/0003-public-repository-private-projects.md)
+* This repository is private. Real projects hold company data and are never committed: Git ignores them, see [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
 * See [SECURITY.md](SECURITY.md)
 
 ## License

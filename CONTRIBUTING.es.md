@@ -14,7 +14,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 * Solo el dueño fusiona pull requests, después de la revisión. Nadie fusiona su propio PR y ningún agente fusiona
 * Nadie hace push a `main`. El hook `.githooks/pre-push` lo rechaza
 * Nunca pongas datos reales de la empresa en issues, PRs ni pruebas. Usa datos inventados con la misma forma
-* Este repositorio es público. Los proyectos reales de `proyectos/` los ignora Git y nunca se suben, y sus datos no se envían a servicios externos salvo al modelo con el que funciona el agente, ver [ADR 0003](docs/adr/0003-public-repository-private-projects.es.md)
+* Los proyectos reales de `proyectos/` los ignora Git y nunca se suben, y sus datos no se envían a servicios externos salvo al modelo con el que funciona el agente, ver [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
 
 ## Idioma de los documentos
 
@@ -59,9 +59,9 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 * `feat/nombre-corto`, `fix/nombre-corto`, `chore/nombre-corto`, `docs/nombre-corto`
 * Se trabaja desde un issue
-* `main` está protegida en GitHub: los cambios entran por pull request, deben pasar los 6 checks (pruebas en Python 3.11 y 3.13, pares de documentos, Gitleaks, auditoría de dependencias y policy) y el code owner debe aprobar
+* `main` está protegida por convención: los cambios entran por un pull request que solo fusiona el dueño, y el hook `pre-push` rechaza los push a `main`
+* La protección de ramas y el escaneo de secretos de GitHub no están disponibles para este repositorio privado en el plan gratuito. Si se vuelve público, aplica los ajustes listados en el [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
 * Solo se permite squash merge y la rama se borra después del merge
-* Están activos el escaneo de secretos con bloqueo de push, las alertas de Dependabot y el reporte privado de vulnerabilidades
 * `.github/CODEOWNERS` indica el dueño de cada ruta
 
 ## Pull requests

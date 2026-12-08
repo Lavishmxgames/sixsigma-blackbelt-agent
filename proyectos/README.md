@@ -1,6 +1,6 @@
 # Proyectos
 
-Este repositorio es público. Los proyectos reales tienen datos de la empresa, así que **Git los ignora y nunca se suben** (ver `docs/adr/0003-public-repository-private-projects.es.md`). Solo se versionan esta guía, la plantilla y el proyecto de ejemplo con datos inventados.
+Los proyectos reales tienen datos de la empresa, así que **Git los ignora y nunca se suben**, sea privado o público este repositorio (ver `docs/adr/0003-real-projects-out-of-the-repository.es.md`). Solo se versionan esta guía, la plantilla y el proyecto de ejemplo con datos inventados.
 
 Para empezar un proyecto nuevo, copia la plantilla:
 

@@ -27,7 +27,7 @@ Read `CONTRIBUTING.md` before any change to the repository. It is binding for ev
 ## Product context
 
 * Users: a Black Belt (the owner) and the Green Belts they coach
-* The repository is public. Company project data is confidential: real projects in `proyectos/` are ignored by Git, never force add them, and never put their data in issues, PRs, tests or outside services (ADR 0003)
+* Company project data is confidential: real projects in `proyectos/` are ignored by Git, never force add them, and never put their data in issues, PRs, tests or outside services (ADR 0003)
 * Python 3.11 or later, numpy, pandas, scipy, statsmodels, matplotlib
 
 ## Workflow
