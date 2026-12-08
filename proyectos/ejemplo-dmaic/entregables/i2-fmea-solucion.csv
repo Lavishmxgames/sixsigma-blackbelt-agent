@@ -1,0 +1,4 @@
+Paso del proceso,Modo de falla,Efecto,Severidad (1-10),Causa,Ocurrencia (1-10),Controles actuales,Detección (1-10),RPN,Acción recomendada,Responsable,Fecha,S nueva,O nueva,D nueva,RPN nuevo
+2. Ajustar parámetros,El termorregulador nuevo pierde la calibración,Peso alto y rebaba,7,Deriva del sensor de retorno,3,Calibración anual,5,105,Calibración trimestral y alarma por temperatura fuera de 58 a 62 °C,Paola Núñez,2026-06-19,7,3,2,42
+2. Ajustar parámetros,La alarma de temperatura se desactiva,Proceso sin protección,7,Clave de mantenimiento compartida,2,Ninguno,8,112,Clave personal y registro de cambios en la máquina,Paola Núñez,2026-06-19,7,2,3,42
+3. Inyectar y sostener presión,Se cambia la presión de sostenimiento sin autorización,Peso fuera de especificación,7,Técnico ajusta a su criterio,4,Hoja HA-L3-07,6,168,Bloqueo con clave de la presión de sostenimiento,Jorge Ibarra,2026-06-19,7,2,3,42
