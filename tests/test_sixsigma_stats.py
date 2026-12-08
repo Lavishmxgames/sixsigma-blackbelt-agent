@@ -160,6 +160,145 @@ class TestPruebas(ConCsv):
         self.assertGreater(res["R2"], 0.99)
 
 
+class TestCartasAtributos(ConCsv):
+    def correr(self, tipo, conteos, tamanos, grafica=None):
+        ruta = self.csv(pd.DataFrame({"Def": conteos, "N": tamanos}))
+        if tipo == "p":
+            return ss.cmd_carta_p(Namespace(archivo=ruta, defectuosos="Def", tamano="N", grafica=grafica))
+        return ss.cmd_carta_u(Namespace(archivo=ruta, defectos="Def", unidades="N", grafica=grafica))
+
+    def error(self, tipo, conteos, tamanos):
+        with self.assertRaises(SystemExit) as e:
+            self.correr(tipo, conteos, tamanos)
+        return str(e.exception)
+
+    def test_montgomery_example_7_1_p_chart(self):
+        # Montgomery, Introduction to SQC, 7th ed., Example 7.1 (orange juice cans): 30 samples of n = 50,
+        # 347 nonconforming cans. Published: pbar = 0.2313, UCL = 0.4102, LCL = 0.0524,
+        # samples 15 (22 / 50 = 0.44) and 23 (24 / 50 = 0.48) are above the UCL.
+        d = [12, 15, 8, 10, 4, 7, 16, 9, 14, 10, 5, 6, 17, 12, 22,
+             8, 10, 5, 13, 11, 20, 18, 24, 15, 9, 12, 7, 13, 9, 6]
+        res = self.correr("p", d, [50] * 30)
+        self.assertEqual(res["total_defectuosos"], 347)
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.2313, delta=1e-4)
+        self.assertAlmostEqual(res["carta_p"]["LCS"], 0.4102, delta=1e-4)
+        self.assertAlmostEqual(res["carta_p"]["LCI"], 0.0524, delta=1e-4)
+        self.assertEqual([f["muestra"] for f in res["regla1_puntos_fuera_de_limites"]], [15, 23])
+        self.assertEqual(res["tamano_muestra"], 50)
+        self.assertIn("INESTABLE", res["conclusion"])
+
+    def test_montgomery_u_chart_personal_computers(self):
+        # Montgomery, 7th ed., section 7.3.1, u chart for personal computers: 20 samples of 5 computers,
+        # 193 defects. Published: ubar = 1.93, UCL = 3.79, LCL = 0.07, process in control.
+        # 3 sqrt(1.93 / 5) = 1.8639, so UCL = 3.7939 and LCL = 0.0661.
+        c = [10, 12, 8, 14, 10, 16, 11, 7, 10, 15, 9, 5, 7, 11, 12, 6, 8, 10, 7, 5]
+        res = self.correr("u", c, [5] * 20)
+        self.assertAlmostEqual(res["carta_u"]["LC"], 1.93, places=6)
+        self.assertAlmostEqual(res["carta_u"]["LCS"], 3.7939, delta=1e-4)
+        self.assertAlmostEqual(res["carta_u"]["LCI"], 0.0661, delta=1e-4)
+        self.assertEqual(res["regla1_puntos_fuera_de_limites"], "ninguno")
+        self.assertIn("estable", res["conclusion"])
+
+    def test_p_chart_variable_size_hand_calculation(self):
+        # pbar = 54 / 1000 = 0.054 and pbar (1 - pbar) = 0.051084.
+        # n = 100: 3 sqrt(0.051084 / 100) = 0.067805, UCL 0.121805, LCL negative so 0.
+        # n = 400: 3 sqrt(0.051084 / 400) = 0.033903, UCL 0.087903, LCL 0.020097.
+        # n = 300: 3 sqrt(0.051084 / 300) = 0.039147, UCL 0.093147, LCL 0.014853.
+        # Sample 2: 36 / 400 = 0.09 > 0.087903, out. Sample 3: 8 / 100 = 0.08 < 0.121805, in.
+        # Sample 5: 4 / 300 = 0.013333 < 0.014853, out below.
+        res = self.correr("p", [4, 36, 8, 2, 4], [100, 400, 100, 100, 300])
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.054, places=9)
+        self.assertEqual(res["tamano_muestra"], "variable (100 a 400)")
+        lim = {d["n"]: d for d in res["carta_p"]["limites_por_tamano"]}
+        self.assertAlmostEqual(lim[100]["LCS"], 0.121805, delta=2e-6)
+        self.assertEqual(lim[100]["LCI"], 0.0)
+        self.assertAlmostEqual(lim[400]["LCS"], 0.087903, delta=2e-6)
+        self.assertAlmostEqual(lim[400]["LCI"], 0.020097, delta=2e-6)
+        self.assertAlmostEqual(lim[300]["LCI"], 0.014853, delta=2e-6)
+        fuera = res["regla1_puntos_fuera_de_limites"]
+        self.assertEqual([f["muestra"] for f in fuera], [2, 5])
+        self.assertAlmostEqual(fuera[0]["LCS"], 0.087903, delta=2e-6)
+        self.assertEqual(fuera[1]["n"], 300)
+
+    def test_u_chart_variable_size_hand_calculation(self):
+        # ubar = 30 / 15 = 2. n = 4: UCL 2 + 3 sqrt(0.5) = 4.121320, and 17 / 4 = 4.25 is out.
+        # n = 5: UCL 2 + 3 sqrt(0.4) = 3.897367, LCL 0.102633. n = 1: UCL 6.242641, LCL 0.
+        res = self.correr("u", [2, 6, 1, 17, 4], [2, 5, 1, 4, 3])
+        self.assertEqual(res["carta_u"]["LC"], 2.0)
+        lim = {d["n"]: d for d in res["carta_u"]["limites_por_tamano"]}
+        self.assertAlmostEqual(lim[4]["LCS"], 4.121320, delta=2e-6)
+        self.assertAlmostEqual(lim[5]["LCS"], 3.897367, delta=2e-6)
+        self.assertAlmostEqual(lim[5]["LCI"], 0.102633, delta=2e-6)
+        self.assertEqual(lim[1]["LCI"], 0.0)
+        self.assertEqual(res["regla1_puntos_fuera_de_limites"],
+                         [{"muestra": 4, "n": 4, "u": 4.25, "LCI": 0.0, "LCS": 4.12132}])
+
+    def test_u_chart_accepts_fractional_units(self):
+        # 3 defects in 1.5 m2 and 6 in 3 m2: ubar = 9 / 4.5 = 2 defects per m2.
+        res = self.correr("u", [3, 6], [1.5, 3])
+        self.assertEqual(res["carta_u"]["LC"], 2.0)
+        self.assertEqual(res["total_unidades"], 4.5)
+
+    def test_rule_2_run_of_nine(self):
+        # 10 samples with p = 0.02 then 10 with p = 0.06, n = 100: pbar = 0.04, UCL 0.098788, LCL 0.
+        # No point is out; runs of 9 on one side end at samples 9 and 19.
+        res = self.correr("p", [2] * 10 + [6] * 10, [100] * 20)
+        self.assertEqual(res["regla1_puntos_fuera_de_limites"], "ninguno")
+        self.assertEqual(res["regla2_9_seguidos_mismo_lado_termina_en_muestra"], [9, 19])
+        self.assertIn("INESTABLE", res["conclusion"])
+
+    def test_missing_values_keep_the_row_number(self):
+        # Same data as the hand calculation with a blank row inserted as data row 2:
+        # the results do not change and the signals are reported at data rows 3 and 6.
+        res = self.correr("p", [4, None, 36, 8, 2, 4], [100, 100, 400, 100, 100, 300])
+        self.assertAlmostEqual(res["carta_p"]["LC"], 0.054, places=9)
+        self.assertEqual(res["muestras"], 5)
+        self.assertEqual([f["muestra"] for f in res["regla1_puntos_fuera_de_limites"]], [3, 6])
+
+    def test_semicolon_decimal_comma_csv(self):
+        ruta = Path(self.dir.name) / "excel.csv"
+        ruta.write_text("Defectos;Unidades\n3;1,5\n6;3\n", encoding="utf-8")
+        res = ss.cmd_carta_u(Namespace(archivo=str(ruta), defectos="Defectos", unidades="Unidades", grafica=None))
+        self.assertEqual(res["carta_u"]["LC"], 2.0)
+
+    def test_zero_defects_is_rejected(self):
+        self.assertIn("no hay ningún defectuoso", self.error("p", [0, 0, 0], [50, 50, 50]))
+        self.assertIn("no hay ningún defecto", self.error("u", [0, 0], [1, 2]))
+
+    def test_all_defective_is_rejected(self):
+        self.assertIn("todas las piezas son defectuosas", self.error("p", [50, 40], [50, 40]))
+
+    def test_size_zero_is_rejected(self):
+        msg = self.error("p", [1, 0, 2], [50, 0, 50])
+        self.assertIn("mayor que 0", msg)
+        self.assertIn("[2]", msg)
+        self.assertIn("mayor que 0", self.error("u", [1, 2], [1, 0]))
+
+    def test_more_defectives_than_inspected_is_rejected(self):
+        self.assertIn("más defectuosos que piezas", self.error("p", [3, 60], [50, 50]))
+
+    def test_invalid_counts_are_rejected(self):
+        self.assertIn("conteo entero", self.error("p", [2.5, 3], [50, 50]))
+        self.assertIn("conteo entero", self.error("u", [-1, 3], [1, 1]))
+        self.assertIn("número entero de piezas", self.error("p", [2, 3], [50.5, 50]))
+
+    def test_single_sample_is_rejected(self):
+        self.assertIn("al menos 2 muestras", self.error("p", [2, None], [50, 50]))
+
+    def test_chart_is_saved(self):
+        ruta = Path(self.dir.name) / "p.png"
+        res = self.correr("p", [4, 36, 8, 2, 4], [100, 400, 100, 100, 300], grafica=str(ruta))
+        self.assertTrue(ruta.exists() and ruta.stat().st_size > 0)
+        self.assertEqual(res["grafica"], str(ruta))
+
+    def test_p_chart_from_the_command_line(self):
+        ruta = Path(self.dir.name) / "p.csv"
+        ruta.write_text("Def,N\n2,100\n6,100\n")
+        out = subprocess.run([sys.executable, str(SCRIPT), "carta-p", str(ruta), "--defectuosos", "Def",
+                              "--tamano", "N", "--json"], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out)["carta_p"]["LC"], 0.04)
+
+
 class TestLeer(ConCsv):
     def test_single_column_csv(self):
         df = ss.leer(self.csv(pd.DataFrame({"Y": [1.5, 2.5, 3.5]})))
