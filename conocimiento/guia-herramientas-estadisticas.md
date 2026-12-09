@@ -66,9 +66,13 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 * **Contra el estándar:** el kappa sigue el método por defecto de Minitab, así que coincide con lo que el Green Belt ve en Minitab. La tabla cruzada de AIAG (Cohen) da valores un poco distintos y algo más permisivos cuando un evaluador tiene sesgo.
 * **% de acuerdo:** partes en las que todas las calificaciones coinciden (entre sí o con el estándar), con su intervalo de confianza del 95 %.
 * **Criterio:** kappa ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable.
-* **Conclusión global:** kappa de todos contra el estándar; sin estándar, kappa de Fleiss entre evaluadores. Revisa también las alertas: un evaluador con kappa < 0.7 necesita capacitación o una definición operacional más clara aunque el global sea aceptable.
+* **Conclusión:** el sistema es **NO ACEPTABLE** si cualquier evaluador tiene kappa < 0.7, aunque el global sea aceptable o excelente (decisión del Black Belt, issue #55). La conclusión nombra a esos evaluadores y muestra el kappa global. Cuentan, por evaluador:
+  * su kappa contra el estándar, cuando hay estándar
+  * su kappa consigo mismo (repetibilidad), con o sin estándar, cuando hay 2 o más ensayos
+* **Kappa global:** el de todos contra el estándar; sin estándar, el de Fleiss entre evaluadores. Si el global es < 0.7, el sistema también es no aceptable. Entre evaluadores (reproducibilidad) con estándar y los pares de Cohen no nombran a nadie: solo salen como alertas. La decisión usa el kappa sin redondear, así que 0.6996 no pasa como 0.70.
+* **Evaluador débil:** capacitación o una definición operacional más clara, y repetir el estudio.
 * **Etiquetas parecidas:** "OK" y "ok", o "1" y "1.0" en una columna de texto, cuentan como categorías distintas y bajan el kappa. El comando avisa y no las une: limpia los datos y vuelve a correrlo.
-* **Kappa no calculable:** si todas las calificaciones caen en una sola categoría, el kappa no existe. Agrega partes de todas las categorías.
+* **Kappa no calculable:** si todas las calificaciones caen en una sola categoría, el kappa no existe. Agrega partes de todas las categorías. Si el global no existe, no hay conclusión. Si no existe el de un evaluador, no cuenta como débil ni como aprobado: sale en la conclusión y en las alertas como "sin juzgar", y hay que repetir el estudio con partes de todas las categorías.
 
 ## Pareto
 

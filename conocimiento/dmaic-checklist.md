@@ -25,7 +25,7 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | # | Criterio | Evidencia esperada |
 |---|---|---|
 | M1 (crítico) | Plan de recolección de datos (qué, cómo, quién, cuándo, cuántos, estratificación). Si los datos se usarán para comparar o estimar, el "cuántos" se justifica con `tamano-muestra` | Plan de datos |
-| M2 (crítico) | MSA del sistema de medición de la Y: Gage R&R ≤ 30 % (ideal < 10 %) y ndc ≥ 5; Kappa ≥ 0.7 si es atributo | Estudio MSA |
+| M2 (crítico) | MSA del sistema de medición de la Y: Gage R&R ≤ 30 % (ideal < 10 %) y ndc ≥ 5; si es atributo, Kappa ≥ 0.7 en cada evaluador (contra el estándar y consigo mismo) y en el sistema; un solo evaluador debajo de 0.7 reprueba el MSA | Estudio MSA |
 | M3 (crítico) | Línea base de la Y con datos suficientes (≥ 30 datos o ≥ 20 subgrupos) | Datos + análisis |
 | M4 | Estabilidad evaluada con carta de control antes de calcular capacidad | Carta I-MR / Xbar-R |
 | M5 (crítico) | Capacidad / nivel sigma / DPMO de línea base, con normalidad verificada | Análisis de capacidad |

@@ -1165,6 +1165,14 @@ def cmd_kappa(a):
     res: dict = {"diseno": {"partes": len(partes), "evaluadores": len(evaluadores), "ensayos": ensayos,
                             "categorias": categorias, "con_estandar": bool(a.estandar)}}
     alertas = [aviso_etiquetas] if aviso_etiquetas else []
+    # Owner's rule (issue #55, decided 2026-12-09): the system is NOT acceptable when any appraiser has
+    # kappa < 0.7, even if the global kappa is acceptable. It counts, per appraiser: kappa against the
+    # standard (only with a standard) and kappa within themselves (repeatability, with or without
+    # standard, when there are 2 or more trials). Between appraisers, the pairs and the global kappa
+    # name nobody: the global one decides as before and the rest stay alerts. A kappa that is None
+    # (one category) is neither pass nor fail: it is flagged and left out of the count.
+    debiles: list = []
+    sin_kappa: list = []
 
     if ensayos >= 2:
         dentro = []
@@ -1175,6 +1183,9 @@ def cmd_kappa(a):
                            "kappa_fleiss": r(k), "evaluacion": nivel_kappa(k)})
             if nivel_kappa(k).startswith("NO"):
                 alertas.append(f"Repetibilidad de {ev}: kappa {r(k)} < 0.7")
+                debiles.append(f"{ev} (repetibilidad, kappa {r(k)})")
+            elif k is None:
+                sin_kappa.append(f"{ev} (repetibilidad)")
         res["dentro_de_cada_evaluador"] = dentro
     else:
         res["dentro_de_cada_evaluador"] = "no aplica: se necesitan al menos 2 ensayos por evaluador"
@@ -1190,6 +1201,9 @@ def cmd_kappa(a):
             cada.append(fila)
             if fila["evaluacion"].startswith("NO"):
                 alertas.append(f"{ev} contra el estándar: kappa {fila['kappa_fleiss']} < 0.7")
+                debiles.append(f"{ev} (contra el estándar, kappa {fila['kappa_fleiss']})")
+            elif fila["kappa_fleiss"] is None:
+                sin_kappa.append(f"{ev} (contra el estándar)")
         res["cada_evaluador_vs_estandar"] = cada
 
     if len(evaluadores) >= 2:
@@ -1235,9 +1249,17 @@ def cmd_kappa(a):
                                  "ensayo junto con el estándar) tienen una sola categoría. Incluye partes "
                                  "buenas y malas en el estudio.")
         else:
-            res["conclusion"] = (f"Sistema de medición {global_['evaluacion'].split(' (')[0].upper()} "
-                                 f"según kappa {base} = {k_global}"
-                                 + ("; revisa las alertas" if alertas else ""))
+            nivel = global_["evaluacion"].split(" (")[0]
+            if debiles:
+                # A weak appraiser decides even when the global level is acceptable or excellent.
+                texto = ("Sistema de medición NO ACEPTABLE: evaluadores con kappa < 0.7: " + ", ".join(debiles)
+                         + f". Kappa {base} = {k_global} ({nivel})")
+            else:
+                texto = f"Sistema de medición {nivel.upper()} según kappa {base} = {k_global}"
+            if sin_kappa:
+                texto += ("; kappa no calculable (una sola categoría), sin juzgar: " + ", ".join(sin_kappa))
+                alertas.append("Kappa no calculable para " + ", ".join(sin_kappa))
+            res["conclusion"] = texto + ("; revisa las alertas" if alertas else "")
     res["alertas"] = alertas or "ninguna"
     return res
 

@@ -229,5 +229,62 @@ class TestKappaMessyInput(KappaCase):
         self.assertIn("Referencia", p.stderr)
 
 
+class TestWeakAppraiserRule(KappaCase):
+    """Owner's rule (issue #55): any appraiser below 0.7 makes the system NO ACEPTABLE, whatever the global kappa."""
+    EST = ["OK"] * 10 + ["NOK"] * 10
+
+    def test_qa_example_one_appraiser_passes_4_of_10_bad_parts(self):
+        # 20 parts, 10 OK and 10 NOK, 3 trials. A and B are perfect. C calls 4 bad parts OK in every trial.
+        # C trial vs standard: P_o = 16/20, shares OK 24/40 and NOK 16/40, P_e = 0.36 + 0.16 = 0.52,
+        # kappa = (0.8 - 0.52) / 0.48 = 7/12 = 0.5833 in the three trials, so C = 0.5833.
+        # Global = (1 + 1 + 7/12) / 3 = 31/36 = 0.8611: acceptable, but C decides.
+        c = ["OK"] * 14 + ["NOK"] * 6
+        res = self.correr(filas({"A": [self.EST] * 3, "B": [self.EST] * 3, "C": [c] * 3}, self.EST))
+        vs = {d["evaluador"]: d for d in res["cada_evaluador_vs_estandar"]}
+        self.assertAlmostEqual(vs["C"]["kappa_fleiss"], 7 / 12, places=4)
+        self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_fleiss"], 31 / 36, places=4)
+        self.assertEqual(res["conclusion"],
+                         "Sistema de medición NO ACEPTABLE: evaluadores con kappa < 0.7: "
+                         "C (contra el estándar, kappa 0.5833). Kappa todos los evaluadores contra el "
+                         "estándar = 0.8611 (aceptable); revisa las alertas")
+        self.assertNotIn("A (", res["conclusion"])
+        self.assertNotIn("B (", res["conclusion"])
+
+    def test_repeatability_without_standard(self):
+        # No standard. C is perfect in trial 2 and calls the same 6 bad parts OK in trials 1 and 3.
+        # C within: those 6 parts agree 1/3 (2 of 3 pairs differ), the other 14 agree 1: P_o = (14 + 2) / 20 = 0.8.
+        # OK share (10 * 3 + 6 * 2) / 60 = 0.7, P_e = 0.49 + 0.09 = 0.58, kappa = 0.22 / 0.42 = 11/21 = 0.5238.
+        c1 = ["OK"] * 16 + ["NOK"] * 4
+        res = self.correr(filas({"A": [self.EST] * 3, "B": [self.EST] * 3, "C": [c1, self.EST, c1]}), estandar=None)
+        dentro = {d["evaluador"]: d for d in res["dentro_de_cada_evaluador"]}
+        self.assertAlmostEqual(dentro["C"]["kappa_fleiss"], 11 / 21, places=4)
+        self.assertTrue(res["conclusion"].startswith(
+            "Sistema de medición NO ACEPTABLE: evaluadores con kappa < 0.7: C (repetibilidad, kappa 0.5238). "
+            "Kappa entre evaluadores (sin estándar) = "))
+        self.assertIn("Repetibilidad de C: kappa 0.5238 < 0.7", res["alertas"])
+
+    def test_appraiser_exactly_at_the_boundary_is_not_weak(self):
+        # nivel_kappa uses the unrounded value with a 1e-9 tolerance: 0.7 is acceptable, 0.7 - 1e-6 is not.
+        self.assertFalse(ss.nivel_kappa(0.7).startswith("NO"))
+        self.assertTrue(ss.nivel_kappa(0.7 - 1e-6).startswith("NO"))
+
+    def test_uncalculable_appraiser_kappa_is_flagged_not_failed(self):
+        # B rates every part OK in every trial: single category within B, kappa within B is None.
+        # A is perfect with the standard 10 OK and 10 NOK. B vs standard is still calculable (the standard
+        # has 2 categories), so only the repeatability of B is not calculable.
+        res = self.correr(filas({"A": [self.EST] * 2, "B": [["OK"] * 20] * 2}, self.EST))
+        dentro = {d["evaluador"]: d for d in res["dentro_de_cada_evaluador"]}
+        self.assertIsNone(dentro["B"]["kappa_fleiss"])
+        self.assertIn("B (repetibilidad)", res["conclusion"])
+        self.assertIn("Kappa no calculable para B (repetibilidad)", res["alertas"])
+        # B vs standard: each trial P_o = 1/2, shares OK 3/4, P_e = 0.625, kappa = -0.125/0.375 = -1/3: weak
+        self.assertTrue(res["conclusion"].startswith("Sistema de medición NO ACEPTABLE: "
+                                                     "evaluadores con kappa < 0.7: B (contra el estándar"))
+        self.assertTrue(res["conclusion"].endswith("revisa las alertas"))
+        # The None kappa is listed apart, not as a weak appraiser
+        debiles = res["conclusion"].split(". Kappa ")[0]
+        self.assertNotIn("repetibilidad", debiles)
+
+
 if __name__ == "__main__":
     unittest.main()

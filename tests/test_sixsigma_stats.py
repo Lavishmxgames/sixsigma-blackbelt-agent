@@ -591,11 +591,23 @@ class TestKappa(ConCsv):
                                       resultado="Resultado", estandar=estandar))
 
     def test_conclusion_uses_unrounded_kappa(self):
-        # Round to 0 decimals so 26/35 = 0.7429 shows as 1.0: the level must still be ACEPTABLE.
+        # Round to 0 decimals: 23/35 = 0.6571 (B vs standard) shows as 1.0 and the global 26/35 = 0.7429
+        # shows as 1.0, but B is still below 0.7 and the system must still be NO ACEPTABLE.
         from unittest import mock
         with mock.patch.object(ss, "r", lambda x, n=4: None if x is None else round(float(x), 0)):
             res = self.correr(self.tabla())
-        self.assertTrue(res["conclusion"].startswith("Sistema de medición ACEPTABLE según"))
+        self.assertTrue(res["conclusion"].startswith("Sistema de medición NO ACEPTABLE: evaluadores con kappa < 0.7"))
+
+    def test_acceptable_when_every_appraiser_is_at_least_0_7(self):
+        # A: 20 parts (10 OK, 10 NOK) with 1 miss, one trial. Trial vs standard: P_o = 19/20, shares OK
+        # 21/40 and NOK 19/40, P_e = 802/1600, kappa = (0.95 - 0.50125) / 0.49875 = 0.8997 (acceptable).
+        # B is perfect (kappa 1). Global = (0.8997 + 1) / 2 = 0.9499 (excellent). Nobody is below 0.7.
+        est = ["OK"] * 10 + ["NOK"] * 10
+        a = ["OK"] * 10 + ["OK"] + ["NOK"] * 9
+        res = self.correr(self.tabla({"A": [a], "B": [est]}, est))
+        self.assertAlmostEqual(res["cada_evaluador_vs_estandar"][0]["kappa_fleiss"], 0.8997, places=4)
+        self.assertEqual(res["conclusion"], "Sistema de medición EXCELENTE según kappa todos los "
+                                            "evaluadores contra el estándar = 0.9499")
 
     def test_hand_example(self):
         res = self.correr(self.tabla())
@@ -624,8 +636,11 @@ class TestKappa(ConCsv):
         todos = res["todos_vs_estandar"]
         self.assertAlmostEqual(todos["kappa_fleiss"], 26 / 35, places=4)
         self.assertEqual(todos["partes_coinciden"], 4)
-        self.assertEqual(res["conclusion"], "Sistema de medición ACEPTABLE según kappa todos los evaluadores "
-                                            "contra el estándar = 0.7429; revisa las alertas")
+        # Global 26/35 is acceptable, but A (repeatability) and B (vs standard) are below 0.7: owner's rule.
+        self.assertEqual(res["conclusion"],
+                         "Sistema de medición NO ACEPTABLE: evaluadores con kappa < 0.7: "
+                         "A (repetibilidad, kappa 0.6571), B (contra el estándar, kappa 0.6571). "
+                         "Kappa todos los evaluadores contra el estándar = 0.7429 (aceptable); revisa las alertas")
         # A within 23/35, B vs standard 23/35 and between 87/143 are below 0.7; no pairwise alert.
         self.assertEqual(res["alertas"], ["Repetibilidad de A: kappa 0.6571 < 0.7",
                                           "B contra el estándar: kappa 0.6571 < 0.7",
