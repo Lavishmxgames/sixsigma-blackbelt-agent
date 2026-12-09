@@ -114,9 +114,11 @@ class TestBoxCoxAgainstScipy(Base):
         x = np.round(np.random.default_rng(3).lognormal(1, 0.5, 120), 4)
         res = self.capacidad(self.csv(x), lie=0.8, lse=12.0, transformacion="box-cox", lambda_=-1.5)
         self.assertLess(res["LIE_transformado"], res["LSE_transformado"])
-        self.assertAlmostEqual(res["LSE_transformado"], (12.0 ** -1.5 - 1) / -1.5, places=6)
+        # Data and limits are divided by the geometric mean G before the transformation (fix of the
+        # low variation defect), so the limit is ((12 / G)^λ - 1) / λ.
+        g = math.exp(np.log(x).mean())
+        self.assertAlmostEqual(res["LSE_transformado"], ((12.0 / g) ** -1.5 - 1) / -1.5, places=5)
 
-    @unittest.expectedFailure  # defect reported in the QA report of the PR: remove this line once fixed
     def test_low_variation_data_do_not_collapse(self):
         # A dimension of 1000 mm with σ = 0.5 and limits 998 and 1002, normal data. The likelihood of λ
         # is flat, λ lands on -5 and (x^-5 - 1) / -5 rounds to the same number for every value. The

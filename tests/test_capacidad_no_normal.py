@@ -69,8 +69,10 @@ class TestBoxCox(ConCsv):
         mr = sum(abs(y[i] - y[i - 1]) for i in range(1, len(y))) / (len(y) - 1)
         s_dentro = mr / 1.128  # d2 for n = 2, AIAG SPC manual Appendix
         ppu, ppl = (math.log(15.0) - m) / (3 * s), (m - math.log(0.5)) / (3 * s)
-        self.assertEqual(res["transformacion"], "ln(x)")
-        self.assertAlmostEqual(res["LSE_transformado"], math.log(15.0), places=6)
+        # Data and limits are divided by the geometric mean G before the transformation, so ln(x / G).
+        self.assertEqual(res["transformacion"], "ln(x / G)")
+        self.assertAlmostEqual(res["media_geometrica_G"], math.exp(m), places=4)
+        self.assertAlmostEqual(res["LSE_transformado"], math.log(15.0) - m, places=5)
         self.assertAlmostEqual(res["largo_plazo"]["PPU"], ppu, places=4)
         self.assertAlmostEqual(res["largo_plazo"]["PPL"], ppl, places=4)
         self.assertAlmostEqual(res["largo_plazo"]["Ppk"], min(ppu, ppl), places=4)
@@ -107,8 +109,10 @@ class TestBoxCox(ConCsv):
 
     def test_limits_use_the_same_lambda(self):
         res = capacidad(self.csv(lognormales()), lie=0.5, lse=15.0, transformacion="box-cox", lambda_=0.5)
-        self.assertAlmostEqual(res["LSE_transformado"], (math.sqrt(15.0) - 1) / 0.5, places=6)
-        self.assertAlmostEqual(res["LIE_transformado"], (math.sqrt(0.5) - 1) / 0.5, places=6)
+        # y = ((x / G)^λ - 1) / λ, with G the geometric mean of the data, exp(mean(ln x)).
+        g = math.exp(sum(math.log(v) for v in lognormales()) / 200)
+        self.assertAlmostEqual(res["LSE_transformado"], (math.sqrt(15.0 / g) - 1) / 0.5, places=5)
+        self.assertAlmostEqual(res["LIE_transformado"], (math.sqrt(0.5 / g) - 1) / 0.5, places=5)
 
     def test_negative_lambda_matches_minitab_power_form_with_swapped_limits(self):
         # Minitab transforms with x^λ. With λ = -1 that reverses the order, so the LSE becomes the
@@ -127,7 +131,62 @@ class TestBoxCox(ConCsv):
         msg = self.error(ruta=self.csv(x), lse=15.0, transformacion="box-cox")
         self.assertIn("Box-Cox no aplica", msg)
         self.assertIn("0 o menos (2 de 52", msg)
-        self.assertIn("--percentiles", msg)
+        # Percentiles are not offered as a fix: with zeros they are the normal method.
+        self.assertIn("mismo resultado que la capacidad normal", msg)
+        self.assertIn("Johnson", msg)
+
+    def test_small_relative_variation_keeps_its_precision(self):
+        # 1000 ± 0.5 (QA report). With λ = 1 the transformation is x / G - 1, a straight line, so the
+        # indices must equal the classic normal ones. With λ = -5 (what the likelihood picks, it is flat
+        # here) the textbook form (x^λ - 1) / λ would give the same number for every value.
+        x = np.round(np.random.default_rng(9).normal(1000, 0.5, 100), 3)
+        ruta = self.csv(x)
+        normal = capacidad(ruta, lie=998, lse=1002)
+        lineal = capacidad(ruta, lie=998, lse=1002, transformacion="box-cox", lambda_=1.0)
+        for clave in ("Pp", "Ppk", "PPU", "PPL"):
+            self.assertAlmostEqual(lineal["largo_plazo"][clave], normal["largo_plazo"][clave], places=3)
+        extremo = capacidad(ruta, lie=998, lse=1002, transformacion="box-cox")
+        self.assertEqual(extremo["lambda_usada"], -5.0)
+        self.assertGreater(extremo["sigma_total_transformada"], 0)
+        # Hand check of one index at λ = -5: y = expm1(λ ln(x / G)) / λ, with G = exp(mean ln x).
+        ln = [math.log(v) for v in x]
+        g = math.exp(sum(ln) / len(ln))
+        y = [math.expm1(-5 * math.log(v / g)) / -5 for v in x]
+        m, s = media_y_s(y)
+        lse_t = math.expm1(-5 * math.log(1002 / g)) / -5
+        self.assertAlmostEqual(extremo["largo_plazo"]["PPU"], (lse_t - m) / (3 * s), places=3)
+        self.assertGreater(extremo["largo_plazo"]["Ppk"], 1.0)
+
+    def test_flat_likelihood_says_lambda_cannot_be_estimated(self):
+        x = np.round(np.random.default_rng(9).normal(1000, 0.5, 100), 3)
+        res = capacidad(self.csv(x), lie=998, lse=1002, transformacion="box-cox")
+        self.assertEqual(res["intervalo_95_lambda"], ["< -5", "> 5"])
+        self.assertIn("no se puede estimar λ", res["lectura_lambda"])
+        self.assertIn("--lambda 1", res["lectura_lambda"])
+        self.assertNotIn("λ = 0", res["lectura_lambda"])
+
+    def test_zero_spread_after_the_transformation_stops_with_a_message(self):
+        # Values constant inside every subgroup: the pooled within sigma is 0 although the data vary.
+        x = [5.0] * 4 + [6.0] * 4 + [7.0] * 4
+        lote = ["A"] * 4 + ["B"] * 4 + ["C"] * 4
+        ruta = Path(self.dir.name) / "sub.csv"
+        pd.DataFrame({"Y": x, "Lote": lote}).to_csv(ruta, index=False)
+        msg = self.error(ruta=str(ruta), lie=3.0, lse=9.0, transformacion="box-cox", subgrupo="Lote")
+        self.assertIn("dentro de subgrupos", msg)
+        self.assertIn("es 0", msg)
+
+    def test_subgroups_of_one_value_stop_with_a_message(self):
+        ruta = Path(self.dir.name) / "uno.csv"
+        pd.DataFrame({"Y": [1.0, 2.0, 3.5, 2.2], "Lote": ["a", "b", "c", "d"]}).to_csv(ruta, index=False)
+        self.assertIn("un solo dato", self.error(ruta=str(ruta), lse=9.0, transformacion="box-cox", subgrupo="Lote"))
+
+    def test_merged_values_after_the_transformation_stop_with_a_message(self):
+        # Simulates a transformation that loses the precision: distinct values come out equal.
+        from unittest import mock
+        x = lognormales(30)
+        with mock.patch("scipy.special.boxcox", side_effect=lambda v, lam: np.ones_like(np.asarray(v, dtype=float))):
+            msg = self.error(ruta=self.csv(x), lse=15.0, transformacion="box-cox")
+        self.assertIn("pierde precisión", msg)
 
     def test_limit_at_zero_is_refused(self):
         msg = self.error(ruta=self.csv(lognormales()), lie=0.0, lse=15.0, transformacion="box-cox")
@@ -236,6 +295,64 @@ class TestPercentiles(ConCsv):
         msg = self.error(ruta=self.csv(x), lse=9.0, percentiles="weibull")
         self.assertIn("solo admite valores mayores que 0", msg)
 
+    def test_only_normal_left_says_it_is_the_normal_method(self):
+        x = list(np.round(np.random.default_rng(9).normal(5, 1, 40), 2)) + [0.0]
+        res = capacidad(self.csv(x), lse=9.0, percentiles="auto")
+        clasico = capacidad(self.csv(x), lse=9.0)
+        self.assertEqual(res["largo_plazo"]["Ppk"], clasico["largo_plazo"]["Ppk"])
+        self.assertIn("valores de 0 o menos", res["advertencia"])
+        self.assertIn("mismos Pp y Ppk que la capacidad normal", res["advertencia"])
+        self.assertIn("no se aplicó ningún método para datos no normales", res["advertencia"])
+        # Asking for the normal on purpose gets the same note, without the cause.
+        explicita = capacidad(self.csv(lognormales(120)), lse=15.0, percentiles="normal")
+        self.assertIn("mismos Pp y Ppk que la capacidad normal", explicita["advertencia"])
+        self.assertNotIn("valores de 0 o menos", explicita["advertencia"])
+        # A real non normal method does not carry the note.
+        self.assertNotIn("mismos Pp y Ppk", capacidad(self.csv(lognormales(120)), lse=15.0, percentiles="lognormal")["advertencia"])
+
+    def test_explicit_distribution_with_zeros_does_not_present_percentiles_as_a_fix(self):
+        x = list(np.round(np.random.default_rng(9).normal(5, 1, 40), 2)) + [0.0]
+        msg = self.error(ruta=self.csv(x), lse=9.0, percentiles="weibull")
+        self.assertIn("mismo resultado que la capacidad normal", msg)
+
+    def test_heavy_tails_warn_when_more_parts_fall_out_than_the_model_expects(self):
+        # Student t with 2 degrees of freedom around 50: the tails are far heavier than any candidate.
+        # With the true t(2) law, P(|T| > 10) = 1 - 10 / sqrt(2 + 100) = 0.0098, so about 1 % is out.
+        t = np.round(50 + np.random.default_rng(9).standard_t(2, 200), 3)
+        res = capacidad(self.csv(t), lie=40.0, lse=60.0, percentiles="auto")
+        self.assertLess(res["ppm_esperado_largo_plazo"], 100)
+        self.assertGreaterEqual(res["fuera_de_especificacion_observados"], 1)
+        self.assertIn("piezas fuera de especificación", res["advertencia"])
+        self.assertIn("binomial exacta", res["advertencia"])
+        self.assertIn("Ninguna distribución ajusta bien", res["advertencia"])
+        # Box-Cox with limits 42 and 58: 2 of 200 out (10 000 PPM) against 556 PPM expected, P(X >= 2) = 0.0057.
+        box = capacidad(self.csv(t), lie=42.0, lse=58.0, transformacion="box-cox")
+        self.assertEqual(box["fuera_de_especificacion_observados"], 2)
+        self.assertIn("binomial exacta", box["advertencia"])
+
+    def test_binomial_rule_by_hand(self):
+        # n = 200, p = 1.5e-6, k = 1: P(X >= 1) = 1 - (1 - p)^200 = 3.0e-4 < 0.01, warns.
+        x = pd.Series([50.0] * 199 + [61.0])
+        aviso = ss.aviso_colas(x, 40.0, 60.0, 1.5)
+        self.assertIsNotNone(aviso)
+        self.assertIn(f"{1 - (1 - 1.5e-6) ** 200:.2g}", aviso)
+        # k = 1 out of 200 with 5000 expected PPM is ordinary: P(X >= 1) = 1 - 0.995^200 = 0.63.
+        self.assertIsNone(ss.aviso_colas(x, 40.0, 60.0, 5000.0))
+        # Nothing out of specification: no warning, whatever the model says.
+        self.assertIsNone(ss.aviso_colas(pd.Series([50.0] * 200), 40.0, 60.0, 0.0))
+
+    def test_adjusted_a2_cut_is_the_published_one(self):
+        # D'Agostino and Stephens (1986) table 4.7, 1 %: 1.035 on A² (1 + 0.75/n + 2.25/n²).
+        n = 100
+        corte_a2 = 1.035 / (1 + 0.75 / n + 2.25 / n ** 2)
+        self.assertIsNone(ss.aviso_ajuste_pobre(corte_a2 * 0.99, n))
+        self.assertIsNotNone(ss.aviso_ajuste_pobre(corte_a2 * 1.01, n))
+
+    def test_good_fit_has_no_tail_warnings(self):
+        res = capacidad(self.csv(lognormales(200)), lse=15.0, percentiles="auto")
+        self.assertNotIn("piezas fuera", res["advertencia"])
+        self.assertNotIn("ajusta bien", res["advertencia"])
+
     def test_one_sided_lower_spec(self):
         res = capacidad(self.csv(lognormales()), lie=0.5, percentiles="lognormal")
         self.assertIsNone(res["largo_plazo"]["Pp"])
@@ -261,6 +378,15 @@ class TestCasosLimite(ConCsv):
         ruta.write_text("Y\n" + "\n".join(str(v) for v in lognormales(30)) + "\ninf\n")
         res = capacidad(str(ruta), lse=15.0, transformacion="box-cox")
         self.assertEqual(res["n"], 30)
+
+
+class TestNivelCapacidad(unittest.TestCase):
+    def test_an_index_that_is_not_a_number_has_no_rating(self):
+        for valor in (None, float("nan"), float("inf")):
+            self.assertIsNone(ss.nivel_capacidad(valor))
+        self.assertEqual(ss.nivel_capacidad(0.99), "NO capaz (<1.00)")
+        self.assertEqual(ss.nivel_capacidad(1.0), "marginal (1.00 a 1.33)")
+        self.assertEqual(ss.nivel_capacidad(1.33), "capaz (≥1.33)")
 
 
 class TestSugerencia(ConCsv):
@@ -299,7 +425,7 @@ class TestCli(unittest.TestCase):
     def test_box_cox_from_the_command_line(self):
         res = self.correr("--transformacion", "box-cox", "--lambda", "0", "--json")
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(json.loads(res.stdout)["transformacion"], "ln(x)")
+        self.assertEqual(json.loads(res.stdout)["transformacion"], "ln(x / G)")
 
     def test_both_methods_at_once_is_an_error(self):
         res = self.correr("--transformacion", "box-cox", "--percentiles")
