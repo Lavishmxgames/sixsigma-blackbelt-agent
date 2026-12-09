@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from functools import lru_cache
 import unicodedata
@@ -32,16 +33,47 @@ def leer(ruta: str) -> pd.DataFrame:
         encabezado = f.readline()
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
-    return pd.read_csv(p, sep=sep, decimal="," if sep == ";" else ".", encoding="utf-8-sig")
+    df = pd.read_csv(p, sep=sep, decimal="," if sep == ";" else ".", encoding="utf-8-sig")
+    if sep == ";":
+        df = df.apply(_coma_decimal)
+    return df
+
+
+_NUMERO_CON_COMA = r"[-+]?\d*,\d+(?:[eE][-+]?\d+)?"
+
+
+def _coma_decimal(s: pd.Series) -> pd.Series:
+    """In a ';' CSV, pandas leaves a column as text when one cell is text (for example "n/d"), and then
+    its numbers keep the decimal comma ("10,1"). Where most cells look like numbers, the comma becomes a
+    dot so the numeric cells can be read. The text cells stay as they are, so they can be reported."""
+    if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_datetime64_any_dtype(s):
+        return s
+    celdas = s.dropna().astype(str).str.strip()
+    con_coma = celdas.str.fullmatch(_NUMERO_CON_COMA)
+    if len(celdas) == 0 or not con_coma.any():
+        return s
+    numericas = pd.to_numeric(celdas.str.replace(",", ".", regex=False), errors="coerce").notna()
+    if numericas.mean() <= 0.5:
+        return s  # a text column such as a group name: leave it alone
+    return s.map(lambda v: v.strip().replace(",", ".") if isinstance(v, str) and re.fullmatch(_NUMERO_CON_COMA, v.strip()) else v)
+
+
+def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
+    """Numbers of a column. Text and blanks become NaN. The text "inf" or "-inf" becomes infinity,
+    which is not a measurement and breaks every statistic: it is dropped like a blank, with a warning
+    (unless the caller already warns about every ignored value)."""
+    n = pd.to_numeric(s, errors="coerce")
+    infinitos = int(np.isinf(n).sum())
+    if infinitos and avisar:
+        print(f"Aviso: {infinitos} valores infinitos en '{s.name}' se ignoraron.", file=sys.stderr)
+    return n.where(np.isfinite(n))
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
     if nombre not in df.columns:
         sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
-    s = pd.to_numeric(df[nombre], errors="coerce")
-    # The text "inf" becomes infinity, which is not a measurement and breaks every statistic:
-    # it is dropped like a blank, with the same warning.
-    s = s.where(np.isfinite(s))
+    # "inf" is dropped like a blank, with the same warning below.
+    s = numerico(df[nombre], avisar=False)
     faltantes = int(s.isna().sum())
     if faltantes:
         print(f"Aviso: {faltantes} valores vacíos, no numéricos o infinitos en '{nombre}' se ignoraron.", file=sys.stderr)
@@ -207,14 +239,14 @@ def cmd_normalidad(a):
 
 def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[float, str]:
     if subgrupo:
-        g = df[[subgrupo, col]].dropna().groupby(subgrupo)[col]
+        g = pd.DataFrame({subgrupo: df[subgrupo], col: numerico(df[col], avisar=False)}).dropna().groupby(subgrupo)[col]
         ss = sum(((v - v.mean()) ** 2).sum() for _, v in g)
         gl = sum(len(v) - 1 for _, v in g)
         if gl == 0:
             sys.exit(f"Error: cada subgrupo de '{subgrupo}' tiene un solo dato y no se puede estimar la "
                      "desviación dentro de subgrupos. Revisa la columna de subgrupo o no la uses.")
         return math.sqrt(ss / gl), "desviación agrupada (pooled) de subgrupos"
-    x = pd.to_numeric(df[col], errors="coerce").dropna().values
+    x = numerico(df[col], avisar=False).dropna().values
     mr = np.abs(np.diff(x))
     return mr.mean() / 1.128, "rango móvil promedio / d2 (1.128)"
 
@@ -758,7 +790,7 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
     for c in (col, subgrupo):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
-    datos = pd.DataFrame({"g": df[subgrupo], "y": pd.to_numeric(df[col], errors="coerce")})
+    datos = pd.DataFrame({"g": df[subgrupo], "y": numerico(df[col], avisar=False)})
     faltantes = int(datos.isna().any(axis=1).sum())
     if faltantes:
         print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
@@ -919,7 +951,7 @@ def cmd_carta_xbar_s(a):
 
 def cmd_gage_rr(a):
     df = leer(a.archivo)[[a.parte, a.operador, a.medicion]].dropna()
-    df[a.medicion] = pd.to_numeric(df[a.medicion], errors="coerce")
+    df[a.medicion] = numerico(df[a.medicion])
     df = df.dropna()
     p, o = df[a.parte].nunique(), df[a.operador].nunique()
     reps = df.groupby([a.parte, a.operador]).size()
@@ -1273,7 +1305,7 @@ def cmd_prueba_t(a):
                 "t": r(t), "p": r(p, 6), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
     if not a.grupo:
         sys.exit("Error: usa --objetivo (1 muestra) o --grupo (2 muestras)")
-    grupos = {k: pd.to_numeric(v, errors="coerce").dropna() for k, v in df.groupby(a.grupo)[a.col]}
+    grupos = {k: numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     if len(grupos) != 2:
         sys.exit(f"Error: --grupo debe tener exactamente 2 niveles; tiene {list(grupos)}. Usa 'anova' para 3 o más.")
     (n1, g1), (n2, g2) = grupos.items()
@@ -1288,7 +1320,7 @@ def cmd_prueba_t(a):
 
 
 def cmd_pareada(a):
-    df = leer(a.archivo)[[a.antes, a.despues]].apply(pd.to_numeric, errors="coerce").dropna()
+    df = leer(a.archivo)[[a.antes, a.despues]].apply(numerico).dropna()
     d = df[a.despues] - df[a.antes]
     t, p = stats.ttest_rel(df[a.despues], df[a.antes])
     w_p = stats.wilcoxon(d).pvalue if len(d) > 5 else None
@@ -1300,7 +1332,7 @@ def cmd_pareada(a):
 
 def cmd_anova(a):
     df = leer(a.archivo)
-    grupos = {str(k): pd.to_numeric(v, errors="coerce").dropna() for k, v in df.groupby(a.grupo)[a.col]}
+    grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     f, p = stats.f_oneway(*grupos.values())
     return {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
@@ -1565,7 +1597,7 @@ def cmd_chi2(a):
 
 def cmd_regresion(a):
     import statsmodels.api as sm
-    df = leer(a.archivo)[[a.y, *a.x]].apply(pd.to_numeric, errors="coerce").dropna()
+    df = leer(a.archivo)[[a.y, *a.x]].apply(numerico).dropna()
     modelo = sm.OLS(df[a.y], sm.add_constant(df[a.x])).fit()
     coef = [{"termino": k, "coef": r(modelo.params[k]), "p": r(modelo.pvalues[k], 6),
              "significativo": bool(modelo.pvalues[k] < ALFA)} for k in modelo.params.index]
@@ -1686,7 +1718,7 @@ def _doe_codificar(df: pd.DataFrame, factores: list[str]) -> tuple[pd.DataFrame,
     """Codes each factor to -1, 0, +1 with (x - middle) / half range. Already coded columns stay the same."""
     codigos, conversion = pd.DataFrame(index=df.index), {}
     for f in factores:
-        x = pd.to_numeric(df[f], errors="coerce")
+        x = numerico(df[f], avisar=False)
         if x.isna().any():
             sys.exit(f"Error: el factor '{f}' tiene celdas vacías o no numéricas. Usa -1 y +1 (y 0 para puntos "
                      "centrales) o los valores numéricos de los niveles.")
@@ -1956,7 +1988,7 @@ def cmd_pareto(a):
     if pd.api.types.is_float_dtype(categoria) and (categoria.dropna() % 1 == 0).all():
         categoria = categoria.astype("Int64")
     categoria = categoria.astype("string").str.strip().replace("", pd.NA)
-    cantidad = pd.to_numeric(df[a.cantidad], errors="coerce") if a.cantidad else pd.Series(1, index=df.index)
+    cantidad = numerico(df[a.cantidad], avisar=False) if a.cantidad else pd.Series(1, index=df.index)
     validas = categoria.notna() & cantidad.notna()
     ignoradas = int((~validas).sum())
     if ignoradas:
