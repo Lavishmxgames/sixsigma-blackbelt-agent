@@ -996,6 +996,32 @@ def _doe_nombre(factores: list[str], termino: tuple[int, ...]) -> str:
     return "*".join(factores[i] for i in termino)
 
 
+DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida")
+
+
+def _doe_sig(x, cifras: int = 4) -> float | None:
+    """Rounds to 4 decimals, or to 4 significant figures when the value is below 1: a 3e-7 effect
+    stays 3e-7 instead of rounding to 0.0, and 94402.5625 keeps its decimals."""
+    if x is None or not math.isfinite(x):
+        return None
+    x = float(x)
+    if x == 0:
+        return 0.0
+    decimales = max(cifras, cifras - 1 - math.floor(math.log10(abs(x))))
+    return round(x, decimales) + 0.0  # "+ 0.0" turns -0.0 into 0.0
+
+
+def _doe_validar_nombres(factores: list[str], y: str) -> None:
+    if len(set(factores)) != len(factores):
+        sys.exit("Error: hay factores repetidos en --factores; cada factor debe aparecer una sola vez.")
+    if y in factores:
+        sys.exit(f"Error: la respuesta '{y}' no puede ser también un factor.")
+    for nombre in (*factores, y):
+        if nombre in DOE_RESERVADOS or "*" in nombre:
+            sys.exit(f"Error: el nombre '{nombre}' no se puede usar. Los nombres reservados son "
+                     f"{', '.join(DOE_RESERVADOS)} y no puede llevar '*'. Elige otro nombre.")
+
+
 def _doe_validar_k(k: int) -> None:
     if k < 2:
         sys.exit("Error: un DOE factorial necesita al menos 2 factores. Con 1 factor usa 'prueba-t' o 'anova'.")
@@ -1007,11 +1033,12 @@ def _doe_validar_k(k: int) -> None:
 def cmd_doe_diseno(a):
     factores = a.factores
     _doe_validar_k(len(factores))
-    if len(set(factores)) != len(factores) or a.y in factores:
-        sys.exit("Error: los nombres de los factores y de la respuesta deben ser distintos.")
+    _doe_validar_nombres(factores, a.y)
     if a.replicas < 1 or a.centros < 0:
         sys.exit("Error: --replicas debe ser ≥ 1 y --centros ≥ 0.")
     salida_csv = Path(a.salida)
+    if salida_csv.suffix.lower() not in (".csv", ".xlsx"):
+        sys.exit(f"Error: --salida debe terminar en .csv o .xlsx, no en '{salida_csv.suffix}'.")
     if salida_csv.exists():
         sys.exit(f"Error: '{salida_csv}' ya existe. Elige otro nombre para no borrar datos capturados.")
     k = len(factores)
@@ -1020,14 +1047,19 @@ def cmd_doe_diseno(a):
     filas = [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
     df = pd.DataFrame(filas, columns=factores)
     df.insert(0, "OrdenEstandar", np.arange(1, len(df) + 1))
-    rng = np.random.default_rng(a.semilla)
+    # Without --semilla a seed is drawn and reported, so the random order can be reproduced.
+    semilla = a.semilla if a.semilla is not None else int(np.random.SeedSequence().entropy % 2 ** 32)
+    rng = np.random.default_rng(semilla)
     df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
     df[a.y] = np.nan
     df = df.sort_values("OrdenCorrida")
     salida_csv.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(salida_csv, index=False)
+    if salida_csv.suffix.lower() == ".xlsx":
+        df.to_excel(salida_csv, index=False)  # openpyxl; leer() reads it back
+    else:
+        df.to_csv(salida_csv, index=False)
     return {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
-            "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": a.semilla, "archivo": str(salida_csv),
+            "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
             "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
                              "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
 
@@ -1072,14 +1104,17 @@ def cmd_doe(a):
     factores = a.factores
     k = len(factores)
     _doe_validar_k(k)
+    _doe_validar_nombres(factores, a.y)
     df = leer(a.archivo)
     for c in [*factores, a.y]:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
     y = pd.to_numeric(df[a.y], errors="coerce")
+    y = y.where(np.isfinite(y))  # "inf" is not a measurement: it is dropped like a blank
     faltantes = int(y.isna().sum())
     if faltantes:
-        print(f"Aviso: {faltantes} corridas sin respuesta en '{a.y}' se ignoraron.", file=sys.stderr)
+        print(f"Aviso: {faltantes} corridas con respuesta vacía, no numérica o infinita en '{a.y}' se ignoraron.",
+              file=sys.stderr)
     df = df.loc[y.notna()]
     y = y.loc[y.notna()].astype(float)
     if len(df) == 0:
@@ -1097,9 +1132,13 @@ def cmd_doe(a):
         sys.exit(f"Error: faltan combinaciones del diseño: hay {len(celdas)} de {2 ** k}. Revisa las corridas "
                  "perdidas o sin respuesta; un factorial completo necesita todas.")
     if celdas.nunique() != 1:
-        detalle = ", ".join(f"{dict(zip(factores, comb))}: {n}" for comb, n in celdas.items() if n != celdas.max())
-        sys.exit(f"Error: el diseño no está balanceado (réplicas distintas por combinación). Combinaciones con "
-                 f"menos réplicas: {detalle}. Repite las corridas que faltan o analiza solo las réplicas completas.")
+        tipica = int(celdas.value_counts().idxmax())  # the most common count; ties go to the first seen
+        raras = [(comb, int(n)) for comb, n in celdas.items() if n != tipica]
+        detalle = "; ".join(f"{dict(zip(factores, comb))} tiene {n}" for comb, n in raras[:3])
+        if len(raras) > 3:
+            detalle += f"; y {len(raras) - 3} más"
+        sys.exit(f"Error: el diseño no está balanceado: la mayoría de las combinaciones tiene {tipica} corridas con "
+                 f"respuesta y {detalle}. Quita la corrida de más o repite las que faltan.")
     replicas = int(celdas.iloc[0])
     n_f, n_c = int(factorial.sum()), int(centro.sum())
 
@@ -1116,7 +1155,9 @@ def cmd_doe(a):
     n, p = len(y), X.shape[1]
     gl_e = n - p
     ss_t = float(((y - y.mean()) ** 2).sum())
-    if ss_t <= DOE_TOL * max(1.0, float((y ** 2).sum())):
+    # The response does not vary when its range is within a few units of the float resolution at its
+    # magnitude. Comparing to the sum of y^2 would reject 1000.067 to 1000.090 mm (large mean, small spread).
+    if float(y.max() - y.min()) <= 64 * float(np.spacing(float(np.abs(y).max()))):
         sys.exit(f"Error: la respuesta '{a.y}' no varía entre corridas; no hay efectos que estimar.")
 
     modelo = sm.OLS(y, X).fit()
@@ -1137,8 +1178,7 @@ def cmd_doe(a):
         res["codificacion"] = conversion
     tabla = []
     for nm in nombres:
-        # "+ 0.0" turns a rounded -0.0 into 0.0
-        fila = {"termino": nm, "efecto": r(efectos[nm]) + 0.0, "coef": r(coef[nm]) + 0.0, "SS": r(ss[nm]) + 0.0}
+        fila = {"termino": nm, "efecto": _doe_sig(efectos[nm]), "coef": _doe_sig(coef[nm]), "SS": _doe_sig(ss[nm])}
         tabla.append(fila)
 
     if ms_e is not None and ms_e > DOE_TOL * ss_t:
@@ -1146,11 +1186,12 @@ def cmd_doe(a):
         for fila, nm in zip(tabla, nombres):
             f_val = ss[nm] / ms_e
             pv = float(stats.f.sf(f_val, 1, gl_e))
-            fila.update({"t": r(coef[nm] / se), "F": r(f_val), "p": r(pv, 6), "significativo": bool(pv < ALFA)})
-        anova = {"error": {"gl": gl_e, "SS": r(ss_e), "MS": r(ms_e)}, "total": {"gl": n - 1, "SS": r(ss_t)}}
+            fila.update({"t": _doe_sig(coef[nm] / se), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
+        anova = {"error": {"gl": gl_e, "SS": _doe_sig(ss_e), "MS": _doe_sig(ms_e)},
+                 "total": {"gl": n - 1, "SS": _doe_sig(ss_t)}}
         if ss_curv is not None:
             p_curv = float(stats.f.sf(ss_curv / ms_e, 1, gl_e))
-            anova["curvatura"] = {"gl": 1, "SS": r(ss_curv), "F": r(ss_curv / ms_e), "p": r(p_curv, 6),
+            anova["curvatura"] = {"gl": 1, "SS": _doe_sig(ss_curv), "F": _doe_sig(ss_curv / ms_e), "p": r_p(p_curv),
                                   "conclusion": "Hay curvatura: el modelo lineal no basta en el centro; considera "
                                                 "una superficie de respuesta" if p_curv < ALFA
                                   else "Sin evidencia de curvatura en el centro del diseño"}
@@ -1162,11 +1203,11 @@ def cmd_doe(a):
         if gl_pe > 0 and gl_lof > 0 and ss_pe > 0:
             ss_lof = ss_e - ss_pe
             p_lof = float(stats.f.sf((ss_lof / gl_lof) / (ss_pe / gl_pe), gl_lof, gl_pe))
-            anova["falta_de_ajuste"] = {"gl": gl_lof, "SS": r(ss_lof), "p": r(p_lof, 6)}
-            anova["error_puro"] = {"gl": gl_pe, "SS": r(ss_pe)}
+            anova["falta_de_ajuste"] = {"gl": gl_lof, "SS": _doe_sig(ss_lof), "p": r_p(p_lof)}
+            anova["error_puro"] = {"gl": gl_pe, "SS": _doe_sig(ss_pe)}
         res["metodo_significancia"] = f"ANOVA con {gl_e} gl de error, F = MS término / MS error"
         res["anova"] = anova
-        res["S"] = r(math.sqrt(ms_e))
+        res["S"] = _doe_sig(math.sqrt(ms_e))
         res["R2"] = r(1 - ss_e / ss_t)
         res["R2_ajustado"] = r(1 - ms_e / (ss_t / (n - 1)))
         res["normalidad_residuos"] = (prueba_normalidad(modelo.resid.values)["conclusion"] if gl_e >= 3
@@ -1182,33 +1223,37 @@ def cmd_doe(a):
             sys.exit("Error: el pseudo error estándar de Lenth es 0 (la mayoría de los efectos valen 0). "
                      "Revisa los datos; no se puede juzgar la significancia.")
         for fila, nm in zip(tabla, nombres):
-            fila.update({"t_Lenth": r(efectos[nm] / lenth["PSE"]),
+            fila.update({"t_Lenth": _doe_sig(efectos[nm] / lenth["PSE"]),
                          "significativo": bool(abs(efectos[nm]) > lenth["ME"])})
         res["metodo_significancia"] = ("Sin réplicas ni gl de error: método de Lenth (PSE). Un efecto es "
                                        "significativo si |efecto| > ME; si además supera SME, la evidencia es fuerte.")
-        res["lenth"] = {"PSE": r(lenth["PSE"]), "gl": r(lenth["gl"], 2), "ME": r(lenth["ME"]), "SME": r(lenth["SME"])}
+        res["lenth"] = {"PSE": _doe_sig(lenth["PSE"]), "gl": r(lenth["gl"], 2), "ME": _doe_sig(lenth["ME"]),
+                        "SME": _doe_sig(lenth["SME"])}
         if n_c:
-            res["curvatura"] = ("No se puede probar con un solo punto central y el modelo completo; "
-                                "agrega puntos centrales o usa --orden menor.")
+            causa = ("hay un solo punto central" if n_c == 1 else
+                     f"los {n_c} puntos centrales no dan un error estimable con el modelo completo")
+            res["curvatura"] = (f"No se puede probar la curvatura: {causa}. Agrega puntos centrales con respuestas "
+                                "propias o usa --orden menor.")
         umbral, etiqueta = lenth["ME"] / lenth["PSE"], "ME de Lenth / PSE"
         estandarizados = {nm: efectos[nm] / lenth["PSE"] for nm in nombres}
 
     res["efectos"] = tabla
     significativos = [f["termino"] for f in tabla if f["significativo"]]
     res["terminos_significativos"] = significativos or "ninguno"
-    res["ecuacion_codificada"] = f"{a.y} = {r(coef['Constante'])}" + "".join(
-        f" {'+' if r(coef[nm]) >= 0 else '-'} {r(abs(coef[nm]))}·{nm}" for nm in nombres)
+    res["ecuacion_codificada"] = f"{a.y} = {_doe_sig(coef['Constante'])}" + "".join(
+        f" {'+' if coef[nm] >= 0 else '-'} {_doe_sig(abs(coef[nm]))}·{nm}" for nm in nombres)
     res["nota"] = ("Interpreta primero las interacciones significativas con su gráfica: si A*B es significativa, "
                    "el efecto de A depende del nivel de B. Quita los términos de orden alto que no aporten "
                    "(por ejemplo --orden 2) y vuelve a correr para tener más gl de error.")
     if a.graficas:
         res["graficas"] = _doe_graficas(Path(a.graficas), factores, x.loc[factorial], y.loc[factorial],
                                         y.loc[centro] if n_c else None, nombres, efectos, estandarizados,
-                                        umbral, etiqueta, a.y)
+                                        umbral, etiqueta, a.y, conversion)
     return res
 
 
-def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estandarizados, umbral, etiqueta, ny):
+def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estandarizados, umbral, etiqueta, ny,
+                  conversion=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -1217,6 +1262,10 @@ def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estanda
     k = len(factores)
     media = yf.mean()
     lo, hi = float(yf.min()), float(yf.max())
+    conversion = conversion or {}
+
+    def nivel(f, v):  # real level of a factor when the file had them, else -1 / +1
+        return f"{conversion[f]['-1' if v < 0 else '+1']:g}" if f in conversion else f"{v:+d}"
 
     # Main effects: mean response at each level of each factor.
     fig, ejes = plt.subplots(1, k, figsize=(2.6 * k + 1, 3.4), sharey=True)
@@ -1226,7 +1275,8 @@ def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estanda
         ax.axhline(media, ls="--", c="gray", lw=0.8)
         if yc is not None:
             ax.plot([0], [yc.mean()], "s", c="r", ms=5)
-        ax.set_xticks([-1, 1]); ax.set_title(f); ax.set_xlim(-1.4, 1.4)
+        ax.set_xticks([-1, 1]); ax.set_xticklabels([nivel(f, -1), nivel(f, 1)])
+        ax.set_title(f); ax.set_xlim(-1.4, 1.4)
     ejes[0].set_ylabel(f"Media de {ny}")
     fig.suptitle("Gráfica de efectos principales"); fig.tight_layout()
     rutas["efectos_principales"] = str(carpeta / "doe_efectos_principales.png")
@@ -1238,9 +1288,10 @@ def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estanda
     fig, ejes = plt.subplots(filas, cols, figsize=(3.6 * cols, 3.2 * filas), squeeze=False)
     for ax, (i, j) in zip(ejes.flat, pares):
         m = yf.groupby([xf[factores[i]], xf[factores[j]]]).mean()
-        for nivel, estilo in ((-1, "o-"), (1, "s--")):
-            ax.plot([-1, 1], [m[(-1, nivel)], m[(1, nivel)]], estilo, label=f"{factores[j]} = {nivel:+d}")
-        ax.set_xticks([-1, 1]); ax.set_xlabel(factores[i]); ax.set_title(f"{factores[i]}*{factores[j]}")
+        for nv, estilo in ((-1, "o-"), (1, "s--")):
+            ax.plot([-1, 1], [m[(-1, nv)], m[(1, nv)]], estilo, label=f"{factores[j]} = {nivel(factores[j], nv)}")
+        ax.set_xticks([-1, 1]); ax.set_xticklabels([nivel(factores[i], -1), nivel(factores[i], 1)])
+        ax.set_xlabel(factores[i]); ax.set_title(f"{factores[i]}*{factores[j]}")
         ax.set_ylim(lo - 0.05 * (hi - lo), hi + 0.05 * (hi - lo)); ax.legend(fontsize=7)
     for ax in list(ejes.flat)[len(pares):]:
         ax.axis("off")

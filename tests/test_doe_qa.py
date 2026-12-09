@@ -144,7 +144,7 @@ class TestAleatorioContraFormulas(ConCsv):
             self.assertAlmostEqual(res["anova"]["curvatura"]["SS"], ss_curv, places=3)
             d2 = d.assign(centro=(d[fac] == 0).all(axis=1).astype(int))
             tabla = anova_lm(smf.ols("Y ~ " + "*".join(fac) + " + centro", data=d2).fit())
-            self.assertAlmostEqual(res["anova"]["curvatura"]["p"], tabla.loc["centro", "PR(>F)"], places=5)
+            self.assertAlmostEqual(res["anova"]["curvatura"]["p"], tabla.loc["centro", "PR(>F)"], delta=6e-5)
             self.assertAlmostEqual(res["anova"]["error"]["SS"], tabla.loc["Residual", "sum_sq"], places=3)
 
     def test_pure_error_and_lack_of_fit_of_reduced_models(self):
@@ -164,7 +164,7 @@ class TestAleatorioContraFormulas(ConCsv):
             self.assertEqual(a["error_puro"]["gl"], gl_pe)
             self.assertEqual(a["falta_de_ajuste"]["gl"], gl_lof)
             self.assertAlmostEqual(a["falta_de_ajuste"]["SS"], ss_lof, places=3)
-            self.assertAlmostEqual(a["falta_de_ajuste"]["p"], p_lof, places=5)
+            self.assertAlmostEqual(a["falta_de_ajuste"]["p"], p_lof, delta=6e-5)
 
 
 class TestLenthPublicado(ConCsv):

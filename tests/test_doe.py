@@ -121,7 +121,7 @@ class TestMontgomeryEtch(ConCsv):
         tabla = anova_lm(smf.ols("Etch ~ A * B * C", data=etch()).fit())
         for termino, fila in (("A", "A"), ("A*C", "A:C"), ("A*B*C", "A:B:C")):
             self.assertAlmostEqual(self.e[termino]["SS"], tabla.loc[fila, "sum_sq"], places=3)
-            self.assertAlmostEqual(self.e[termino]["p"], tabla.loc[fila, "PR(>F)"], places=5)
+            self.assertAlmostEqual(self.e[termino]["p"], tabla.loc[fila, "PR(>F)"], delta=6e-5)
 
 
 class TestNistCeramica(ConCsv):
@@ -306,6 +306,114 @@ class TestDiseno(ConCsv):
         # Temp alternates fastest, so Temp = -1 rows have odd standard order and get the extra 0.1.
         self.assertAlmostEqual(e["Temp"]["efecto"], 6 - 0.1, places=6)
         self.assertAlmostEqual(e["Temp*Presion"]["efecto"], -4, places=6)
+
+
+class TestRevisionQA(ConCsv):
+    """Fixes from the QA report of PR #54."""
+
+    def test_large_mean_and_small_spread_is_analyzed(self):
+        # Lengths around 1000.07 mm: Y = 1000.0785 + 0.0115 A + 0.003 B + 0.001 (replicate 2 only).
+        # Effect A = 2 * 0.0115 = 0.023 and B = 0.006, exact by orthogonality; the replicate offset
+        # is balanced over the cells, so it only adds error. Range 1000.065 to 1000.092.
+        df = etch()
+        df["L"] = 1000.0785 + 0.0115 * df["A"] + 0.003 * df["B"] + [0.0, 0.001] * 8
+        res = self.doe(df, ["A", "B", "C"], y="L")
+        e = efectos(res)
+        self.assertAlmostEqual(e["A"]["efecto"], 0.023, places=7)
+        self.assertAlmostEqual(e["B"]["efecto"], 0.006, places=7)
+        self.assertEqual(res["terminos_significativos"], ["A", "B"])
+
+    def test_constant_large_response_still_fails(self):
+        df = etch()
+        df["L"] = 1000.07
+        self.falla(df, ["A", "B", "C"], y="L", texto="no varía")
+
+    def test_tiny_p_value_is_not_printed_as_zero(self):
+        # Y = 100 + 50 A with +-0.5 replicate noise: F is about 1e5 with 8 df, p is about 1e-17.
+        df = etch()
+        df["Y"] = 100 + 50 * df["A"] + [-0.5, 0.5] * 8
+        res = self.doe(df, ["A", "B", "C"])
+        p = efectos(res)["A"]["p"]
+        self.assertTrue(0 < p < 1e-6, p)
+
+    def test_effects_on_a_tiny_scale_are_not_zero(self):
+        df = etch()
+        df["Etch"] = df["Etch"] * 1e-9
+        e = efectos(self.doe(df, ["A", "B", "C"], y="Etch"))
+        self.assertAlmostEqual(e["A"]["efecto"] / -101.625e-9, 1, places=3)  # same effect as Montgomery, scaled
+        self.assertAlmostEqual(e["B"]["efecto"] / 7.375e-9, 1, places=3)
+
+    def test_inf_in_response_is_treated_as_blank(self):
+        df = etch()
+        df["Etch"] = df["Etch"].astype(float)
+        df.loc[3, "Etch"] = float("inf")
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()) as err:
+            ss.cmd_doe(Namespace(archivo=self.csv(df), y="Etch", factores=["A", "B", "C"], orden=None, graficas=None))
+        self.assertIn("no está balanceado", str(cm.exception))  # one run lost, as with a blank
+        self.assertNotIn("no varía", str(cm.exception))
+        self.assertIn("infinita", err.getvalue())
+
+    def test_unbalanced_message_points_at_the_extra_run(self):
+        df = pd.concat([etch(), etch().iloc[[14]]], ignore_index=True)  # abc gets a third run
+        with self.assertRaises(SystemExit) as cm:
+            ss.cmd_doe(Namespace(archivo=self.csv(df), y="Etch", factores=["A", "B", "C"], orden=None, graficas=None))
+        msg = str(cm.exception)
+        self.assertIn("{'A': 1, 'B': 1, 'C': 1} tiene 3", msg)
+        self.assertIn("la mayoría de las combinaciones tiene 2", msg)
+        self.assertNotIn("'A': -1", msg)  # the seven normal combinations are not listed
+
+    def test_reserved_and_repeated_names(self):
+        df = resortes()
+        self.falla(df.rename(columns={"X1": "Constante"}), ["Constante", "X2", "X3"], texto="Constante")
+        self.falla(df, ["X1", "X2", "X3"], y="X1", texto="no puede ser también un factor")
+        self.falla(df, ["X1", "X1", "X3"], texto="repetidos")
+        with self.assertRaises(SystemExit) as cm:
+            ss.cmd_doe_diseno(Namespace(factores=["Constante", "B"], salida=str(Path(self.dir.name) / "x.csv"),
+                                        replicas=1, centros=0, semilla=1, y="Y"))
+        self.assertIn("Constante", str(cm.exception))
+
+    def test_two_identical_center_points_message(self):
+        # 2^2 with effects A = 10, B = 4, AB = 1 and two identical centers: no error df to test curvature.
+        filas = [(-1, -1, 10.0), (1, -1, 20.0), (-1, 1, 14.0), (1, 1, 25.0), (0, 0, 17.0), (0, 0, 17.0)]
+        df = pd.DataFrame(filas, columns=["A", "B", "Y"])
+        res = self.doe(df, ["A", "B"])
+        self.assertIn("2 puntos centrales", res["curvatura"])
+        self.assertNotIn("un solo", res["curvatura"])
+
+    def test_real_levels_in_charts_run(self):
+        df = resortes()
+        df["X1"] = df["X1"].map({-1: 150, 1: 200})
+        res = self.doe(df, ["X1", "X2", "X3"], graficas=str(Path(self.dir.name) / "g"))
+        self.assertEqual(res["codificacion"]["X1"], {"-1": 150.0, "+1": 200.0})
+        self.assertEqual(len(res["graficas"]), 4)
+
+
+class TestDisenoRevisionQA(ConCsv):
+    def generar(self, nombre, **kw):
+        args = dict(factores=["Temp", "Presion"], replicas=2, centros=1, semilla=None, y="Y")
+        args.update(kw)
+        ruta = Path(self.dir.name) / nombre
+        return ss.cmd_doe_diseno(Namespace(salida=str(ruta), **args)), ruta
+
+    def test_seed_is_reported_and_reproduces_the_order(self):
+        res, ruta = self.generar("a.csv")
+        self.assertIsInstance(res["semilla"], int)
+        res2, ruta2 = self.generar("b.csv", semilla=res["semilla"])
+        self.assertTrue(pd.read_csv(ruta).equals(pd.read_csv(ruta2)))
+
+    def test_xlsx_is_a_real_excel_file_that_doe_reads(self):
+        res, ruta = self.generar("plan.xlsx", centros=0)
+        self.assertEqual(ruta.read_bytes()[:2], b"PK")  # xlsx is a zip file, not CSV text
+        df = pd.read_excel(ruta)
+        df["Y"] = 10 + 3 * df["Temp"] + 2 * df["Presion"] + df["OrdenEstandar"] % 2 * 0.01
+        df.to_excel(ruta, index=False)
+        out = ss.cmd_doe(Namespace(archivo=str(ruta), y="Y", factores=["Temp", "Presion"], orden=None, graficas=None))
+        self.assertAlmostEqual(efectos(out)["Presion"]["efecto"], 4, places=6)
+
+    def test_other_extensions_are_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.generar("plan.txt")
+        self.assertIn(".csv o .xlsx", str(cm.exception))
 
 
 class TestCliDoe(unittest.TestCase):
