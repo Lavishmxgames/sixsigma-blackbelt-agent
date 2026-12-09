@@ -63,6 +63,7 @@ git config core.hooksPath .githooks
 
 ## Trabajar un issue
 
+* Lee primero la guía corta: [vibecoding.es.md](vibecoding.es.md)
 * Elige un issue de la tanda actual, ver [work-batches.es.md](work-batches.es.md)
 * Pídele a Claude Code: "Trabaja el issue #N siguiendo CONTRIBUTING.es.md y abre el PR"
 * Revisa el PR en GitHub, en la pestaña Files changed, antes de pedirle al dueño que lo fusione
