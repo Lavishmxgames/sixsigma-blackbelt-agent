@@ -143,3 +143,13 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Las celdas vacías de parte, evaluador, categoría o de las columnas de una tabla cruzada también aparecen en `filas_ignoradas`. `kappa` y `gage-rr` se detienen si se ignora una fila, porque el estudio queda desbalanceado, y su error dice cuántas y cuáles filas del archivo
 * Las líneas vacías de un CSV no cuentan: el número de fila es el de la línea del archivo
 * `pareto` ya no devuelve su propio contador `filas_ignoradas`: usa el mismo campo que los demás comandos
+
+## Normalidad de los supuestos de las pruebas
+
+* Las pruebas t, ANOVA y t pareada suponen normalidad. El script la prueba con la misma regla de Anderson-Darling y Shapiro-Wilk, sobre lo que cada prueba supone:
+  * `prueba-t` de 2 muestras: cada grupo, en `normalidad_por_grupo`
+  * `anova`: los residuos (cada dato menos la media de su grupo), en `normalidad_residuos`
+  * `pareada`: las diferencias, en `normalidad_diferencias`
+  * `regresion`: los residuos del modelo. Con un ajuste perfecto dice que la prueba no aplica
+* Con `no normal` o `no concluyente`, compara con la prueba no paramétrica que el mismo resultado ya trae
+* Un grupo con menos de 3 datos no tiene veredicto

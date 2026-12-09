@@ -291,6 +291,24 @@ def prueba_normalidad(x: np.ndarray) -> dict:
     return res
 
 
+def normalidad_supuesto(x) -> dict:
+    """Normality verdict for the assumption of a test: the same rule as prueba_normalidad, reduced to what
+    the Green Belt reads (verdict, both p values and the conclusion). Issue #40."""
+    n = prueba_normalidad(np.asarray(x, dtype=float))
+    return {k: n[k] for k in ("veredicto", "anderson_darling_p", "shapiro_p", "conclusion") if k in n}
+
+
+def normalidad_residuos(residuos, y) -> dict:
+    """Normality of residuals. A fit with residuals at rounding noise (a perfect fit) has no residuals to test:
+    the noise of 1e-15 would be tested and reported as "no concluyente", which means nothing."""
+    residuos = np.asarray(residuos, dtype=float)
+    escala = float(np.max(np.abs(np.asarray(y, dtype=float)))) if len(residuos) else 0.0
+    if len(residuos) and float(np.max(np.abs(residuos))) <= 1e-9 * max(escala, 1e-300):
+        return {"veredicto": None, "conclusion": "No aplica: los residuos son casi cero (ajuste perfecto), "
+                "así que no hay nada que probar. Revisa que el modelo no sea un ajuste trivial"}
+    return normalidad_supuesto(residuos)
+
+
 # ------------------------------------------------------------------ comandos
 def cmd_resumen(a):
     x = columna(leer(a.archivo), a.col)
@@ -1397,7 +1415,8 @@ def cmd_prueba_t(a):
             "grupos": {str(n1): {"n": len(g1), "media": r(g1.mean()), "desv": r(g1.std())},
                        str(n2): {"n": len(g2), "media": r(g2.mean()), "desv": r(g2.std())}},
             "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
-            "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r(u_p, 6)}
+            "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r(u_p, 6),
+            "normalidad_por_grupo": {str(n1): normalidad_supuesto(g1), str(n2): normalidad_supuesto(g2)}}
 
 
 def cmd_pareada(a):
@@ -1408,7 +1427,8 @@ def cmd_pareada(a):
     return {"tipo": "t pareada", "H0": "la diferencia media es 0", "n": int(len(d)),
             "media_antes": r(df[a.antes].mean()), "media_despues": r(df[a.despues].mean()),
             "diferencia_media (después-antes)": r(d.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
-            "wilcoxon_p (no paramétrica)": r(w_p, 6)}
+            "wilcoxon_p (no paramétrica)": r(w_p, 6),
+            "normalidad_diferencias": normalidad_supuesto(d)}
 
 
 def cmd_anova(a):
@@ -1420,7 +1440,10 @@ def cmd_anova(a):
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
             "F": r(f), "p": r(p, 6), "decision": decision(p),
             "levene_p (varianzas iguales)": r(stats.levene(*grupos.values()).pvalue),
-            "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6)}
+            "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6),
+            "normalidad_residuos": normalidad_residuos(
+                np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
+                np.concatenate([v.to_numpy() for v in grupos.values()]))}
 
 
 # ------------------------------------------------- tamaño de muestra y potencia
@@ -1688,7 +1711,7 @@ def cmd_regresion(a):
            "ecuacion": f"{a.y} = " + " + ".join(f"{r(modelo.params[k])}·{k}" if k != "const" else f"{r(modelo.params[k])}"
                                                  for k in modelo.params.index),
            "R2": r(modelo.rsquared), "R2_ajustado": r(modelo.rsquared_adj), "p_modelo": r(modelo.f_pvalue, 6),
-           "coeficientes": coef, "normalidad_residuos": prueba_normalidad(modelo.resid.values)["conclusion"]}
+           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(modelo.resid.values, df[a.y].values)["conclusion"]}
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
         res["correlacion_pearson"] = {"r": r(rr), "p": r(pr, 6)}
