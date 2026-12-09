@@ -285,25 +285,15 @@ P_BAJO, P_ALTO = stats.norm.cdf(-3), stats.norm.cdf(3)
 
 
 def normalidad_dudosa(res: dict) -> bool:
-    """True when the normality result does not support the normal capability formulas.
-
-    Works with both forms of prueba_normalidad(): the "veredicto" field (normal, no normal,
-    no concluyente) and the older normal_AD / normal_shapiro flags, where any rejection counts.
-    """
-    if "veredicto" in res:
-        return res["veredicto"] in ("no normal", "no concluyente")
-    banderas = [res[k] for k in ("normal_AD", "normal_shapiro") if k in res]
-    return bool(banderas) and not all(banderas)
+    """True when the "veredicto" of prueba_normalidad() does not support the normal capability
+    formulas: "no normal" or "no concluyente". None (too few or equal values) gives no suggestion."""
+    return res.get("veredicto") in ("no normal", "no concluyente")
 
 
 def datos_no_normales(a) -> tuple[pd.DataFrame, pd.Series]:
     """Reads the column for the non-normal methods and refuses data that cannot be analyzed."""
     df = leer(a.archivo)
-    x = columna(df, a.col)
-    infinitos = ~np.isfinite(x)
-    if infinitos.any():
-        print(f"Aviso: {int(infinitos.sum())} valores infinitos en '{a.col}' se ignoraron.", file=sys.stderr)
-        x = x[~infinitos]
+    x = columna(df, a.col)  # already drops blanks, text and infinite values with a warning
     if a.lie is None and a.lse is None:
         sys.exit("Error: indica al menos --lie o --lse")
     if a.lie is not None and a.lse is not None and a.lie >= a.lse:

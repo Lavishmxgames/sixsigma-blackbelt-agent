@@ -275,15 +275,12 @@ class TestSugerencia(ConCsv):
         x = [10 + NormalDist().inv_cdf((i - 0.375) / 30.25) for i in range(1, 31)]
         self.assertNotIn("sugerencia", capacidad(self.csv(x), lie=6.0, lse=14.0))
 
-    def test_rule_reads_both_forms_of_the_normality_result(self):
-        # The "veredicto" field (issue #32) and the older per test flags.
+    def test_rule_reads_the_normality_verdict(self):
+        # The "veredicto" field of issue #32: only "normal" supports the normal formulas.
         self.assertTrue(ss.normalidad_dudosa({"veredicto": "no concluyente"}))
         self.assertTrue(ss.normalidad_dudosa({"veredicto": "no normal"}))
         self.assertFalse(ss.normalidad_dudosa({"veredicto": "normal"}))
         self.assertFalse(ss.normalidad_dudosa({"veredicto": None}))
-        self.assertTrue(ss.normalidad_dudosa({"normal_AD": True, "normal_shapiro": False}))
-        self.assertFalse(ss.normalidad_dudosa({"normal_AD": True, "normal_shapiro": True}))
-        self.assertFalse(ss.normalidad_dudosa({}))
 
 
 class TestCli(unittest.TestCase):
