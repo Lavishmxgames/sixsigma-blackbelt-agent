@@ -1,6 +1,6 @@
 ---
 name: analisis-estadistico
-description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Xbar-R y Xbar-S, p y u, Gage R&R por ANOVA, concordancia por atributos con Kappa, pruebas t, ANOVA, chi-cuadrada, correlación y regresión) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
+description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Xbar-R y Xbar-S, p y u, Gage R&R por ANOVA, concordancia por atributos con Kappa, pruebas t, ANOVA, chi-cuadrada, correlación, regresión y DOE factorial 2^k) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
 ---
 
 # Análisis estadístico
@@ -66,6 +66,8 @@ $P tamano-muestra --prueba t2 --diferencia 0.5 --sigma 1 [--n 30]       # t1, pa
 $P tamano-muestra --prueba prop2 --p1 0.10 --p2 0.05                    # prop1 usa --p0 y --p1
 $P tamano-muestra --prueba anova --grupos 3 --diferencia 2 --sigma 1.5
 $P tamano-muestra --prueba margen --sigma 1.2 --margen 0.5             # estimar una media
+$P doe-diseno   --factores Temp Presion Tiempo --salida datos/doe.csv [--replicas 2] [--centros 3] [--semilla 7]
+$P doe          datos/doe.csv --y Y --factores Temp Presion Tiempo [--orden 2] [--graficas entregables/analisis/doe]
 $P pareto       datos.csv --categoria Defecto [--cantidad Piezas] [--grafica pareto.png]
 ```
 
@@ -84,6 +86,7 @@ Agrega `--json` para salida estructurada.
 * **Cartas Xbar-R y Xbar-S:** el archivo va en orden de tiempo, una fila por medición y una columna que identifica el subgrupo. Cada subgrupo es un bloque de filas seguidas con la misma etiqueta: si una etiqueta reaparece más adelante (por ejemplo lotes que reinician cada día), el script se detiene y hay que hacer las etiquetas únicas, por ejemplo con la fecha. Lee primero la carta R o S: si tiene señales, los límites de la Xbar no son confiables. Xbar-R exige subgrupos del mismo tamaño; con tamaños distintos usa Xbar-S, que da límites por tamaño.
 * **Normalidad:** el script corre Anderson-Darling (valor p de D'Agostino y Stephens, igual que Minitab) y Shapiro-Wilk con α = 0.05. El campo `veredicto` es `normal` si las dos pruebas no rechazan, `no normal` si las dos rechazan y `no concluyente` si no coinciden. Con `no concluyente` no asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, y confirma con un método no paramétrico o una transformación antes de reportar capacidad. Con más de 5000 datos Shapiro-Wilk no aplica y el veredicto sale solo de Anderson-Darling; el campo `regla` lo dice.
 * **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
+* **DOE 2^k:** los nombres `Constante` y `PtCentral` están reservados y los factores deben ser numéricos (codifica un proveedor A y B como -1 y +1). Un término es significativo con p < 0.05 en la ANOVA o, sin réplicas ni gl de error, si |efecto| > ME de Lenth. Si una interacción es significativa, interpreta sus factores con la gráfica de interacción y no por separado. Curvatura significativa con puntos centrales: el modelo lineal no basta y conviene una superficie de respuesta.
 * **Cartas p y u:** una fila por muestra, en orden de tiempo. La p usa piezas defectuosas y piezas inspeccionadas; la u usa defectos y unidades de inspección (pueden ser fraccionarias, como m²). Si el tamaño cambia, cada punto tiene sus propios límites: compáralo con los suyos, no con los de otra muestra. Un límite inferior de 0 no puede mostrar una mejora.
 
-Si el análisis que se necesita no está en el script (p. ej. DOE factorial), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
+Si el análisis que se necesita no está en el script (p. ej. DOE fraccionado o superficie de respuesta), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
