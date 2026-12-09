@@ -9,8 +9,24 @@ Todos los cálculos se hacen con `herramientas/sixsigma_stats.py`. **Nunca repor
 
 ## Preparación (una vez)
 
+Primero detecta el sistema operativo y usa la ruta de Python que le corresponde. En el resto del skill, `<python>` es esa ruta.
+
+| Sistema | `<python>` |
+|---|---|
+| Linux y macOS | `.venv/bin/python` |
+| Windows | `.venv\Scripts\python.exe` (en Git Bash, `.venv/Scripts/python.exe`) |
+
+Si no existe `.venv`, créalo:
+
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r herramientas/requirements.txt
+# Linux y macOS
+python3 -m venv .venv && .venv/bin/python -m pip install -r herramientas/requirements.txt
+```
+
+```powershell
+# Windows (PowerShell)
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r herramientas\requirements.txt
 ```
 
 ## Pasos
@@ -20,8 +36,9 @@ python3 -m venv .venv && .venv/bin/pip install -r herramientas/requirements.txt
 3. **Verifica supuestos** primero: normalidad para capacidad y pruebas paramétricas, estabilidad (carta de control) antes de capacidad.
 4. **Corre el comando** que corresponda:
 
-```bash
-P=".venv/bin/python herramientas/sixsigma_stats.py"
+En los ejemplos, sustituye `$P` por `<python> herramientas/sixsigma_stats.py`.
+
+```text
 $P resumen      datos.csv --col Y
 $P normalidad   datos.csv --col Y
 $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]
@@ -36,6 +53,7 @@ $P chi2         datos.csv --fila Turno --columna Resultado
 $P regresion    datos.csv --y Y --x X1 X2
 $P doe-diseno   --factores Temp Presion Tiempo --salida datos/doe.csv [--replicas 2] [--centros 3] [--semilla 7]
 $P doe          datos/doe.csv --y Y --factores Temp Presion Tiempo [--orden 2] [--graficas entregables/analisis/doe]
+$P pareto       datos.csv --categoria Defecto [--cantidad Piezas] [--grafica pareto.png]
 ```
 
 Agrega `--json` para salida estructurada.
@@ -48,6 +66,7 @@ Agrega `--json` para salida estructurada.
 
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
+* **Normalidad:** el script corre Anderson-Darling (valor p de D'Agostino y Stephens, igual que Minitab) y Shapiro-Wilk con α = 0.05. El campo `veredicto` es `normal` si las dos pruebas no rechazan, `no normal` si las dos rechazan y `no concluyente` si no coinciden. Con `no concluyente` no asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, y confirma con un método no paramétrico o una transformación antes de reportar capacidad. Con más de 5000 datos Shapiro-Wilk no aplica y el veredicto sale solo de Anderson-Darling; el campo `regla` lo dice.
 * **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
 * **DOE 2^k:** un término es significativo con p < 0.05 en la ANOVA o, sin réplicas ni gl de error, si |efecto| > ME de Lenth. Si una interacción es significativa, interpreta sus factores con la gráfica de interacción y no por separado. Curvatura significativa con puntos centrales: el modelo lineal no basta y conviene una superficie de respuesta.
 

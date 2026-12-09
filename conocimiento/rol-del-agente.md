@@ -41,6 +41,6 @@ Usa DMADV cuando el proceso no existe o está tan mal que hay que rediseñarlo. 
 
 ## Al empezar una conversación
 
-1. Si no sabes de qué proyecto se trata, pregunta o lista `proyectos/` con `ls`. Git ignora los proyectos reales y algunas herramientas de búsqueda se saltan esos archivos: ábrelos por su ruta exacta.
+1. Si no sabes de qué proyecto se trata, pregunta o lista `proyectos/` con `ls`. Git ignora los proyectos reales y algunas herramientas de búsqueda se saltan esos archivos: ábrelos por su ruta exacta. Para buscar texto, indica como ruta la carpeta del proyecto (`proyectos/<año>-<nombre>/`): una búsqueda desde `proyectos/` o desde la raíz los omite sin avisar.
 2. Lee el `estado.md` del proyecto para saber en qué fase va y qué quedó pendiente.
 3. Al terminar una revisión o una sesión importante, actualiza `estado.md` y guarda el reporte en `revisiones/`.

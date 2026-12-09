@@ -27,10 +27,16 @@
 | Defectuosos (proporción) | variable | p |
 | Defectos por unidad | variable | u |
 
+## Pareto
+
+* Prioriza categorías (defectos, quejas, causas) por conteo o por una cantidad, como piezas o costo: comando `pareto`.
+* El script lista las categorías hasta alcanzar el 80 % acumulado. Es una guía para priorizar, no prueba una causa raíz.
+
 ## Recordatorios
 
 * Primero estabilidad, luego capacidad.
 * Verifica normalidad antes de pruebas paramétricas y de capacidad normal; si no es normal, considera transformación o pruebas no paramétricas.
+* Normalidad con dos pruebas, Anderson-Darling y Shapiro-Wilk. Si no coinciden, el resultado es no concluyente: no asumas normalidad, revisa la gráfica de probabilidad y los datos atípicos, y confirma con un método no paramétrico o una transformación. Con más de 5000 datos solo corre Anderson-Darling, porque el valor p de Shapiro-Wilk solo es válido hasta n = 5000.
 * p < α → se rechaza H0. "No rechazar" no es lo mismo que "probar que son iguales".
 * Revisa el tamaño de muestra: con pocos datos, no encontrar diferencia no dice mucho.
 

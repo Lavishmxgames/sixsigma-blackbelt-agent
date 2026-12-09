@@ -37,9 +37,12 @@ def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
     if nombre not in df.columns:
         sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
     s = pd.to_numeric(df[nombre], errors="coerce")
+    # The text "inf" becomes infinity, which is not a measurement and breaks every statistic:
+    # it is dropped like a blank, with the same warning.
+    s = s.where(np.isfinite(s))
     faltantes = int(s.isna().sum())
     if faltantes:
-        print(f"Aviso: {faltantes} valores vacíos o no numéricos en '{nombre}' se ignoraron.", file=sys.stderr)
+        print(f"Aviso: {faltantes} valores vacíos, no numéricos o infinitos en '{nombre}' se ignoraron.", file=sys.stderr)
     return s.dropna()
 
 
@@ -47,6 +50,16 @@ def r(x, n=4):
     if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))):
         return None
     return round(float(x), n)
+
+
+def r_p(p: float, alfa: float = ALFA, cifras: int = 4) -> float | None:
+    """p value with 4 significant figures, or more when needed so the shown value stays on the
+    same side of alfa as the exact one (0.04996 is shown as 0.04996, never as 0.05)."""
+    if p is None or not math.isfinite(p):
+        return None
+    while cifras < 17 and (float(f"{p:.{cifras}g}") >= alfa) != (p >= alfa):
+        cifras += 1
+    return float(f"{p:.{cifras}g}")
 
 
 def salida(res: dict, como_json: bool) -> None:
@@ -72,23 +85,99 @@ def decision(p: float, alfa: float = ALFA) -> str:
             if p < alfa else f"p={p:.4g} ≥ {alfa}: no se rechaza H0 (sin evidencia suficiente)")
 
 
+def anderson_darling_normal(x: np.ndarray) -> tuple[float, float]:
+    """Anderson-Darling statistic A² and p value for normality, mean and sigma estimated.
+
+    A² = -n - (1/n) Σ (2i-1) [ln F(z_i) + ln(1 - F(z_(n+1-i)))], z = (x - mean) / s with s (n-1).
+    p value from the modified statistic A*² = A²(1 + 0.75/n + 2.25/n²) and the piecewise
+    exponential fit of D'Agostino and Stephens (1986), Goodness-of-Fit Techniques, Table 4.9,
+    the same formulas Minitab documents in "Methods and formulas for Normality Test".
+    The fit reproduces the published case 3 critical values A*² 0.631, 0.752, 0.873, 1.035
+    for 10 %, 5 %, 2.5 % and 1 %. It does not use SciPy's tabulated critical values, which
+    SciPy 1.18 deprecates and 1.19 removes.
+    """
+    z = np.sort(x)
+    n = len(z)
+    z = (z - z.mean()) / z.std(ddof=1)
+    i = np.arange(1, n + 1)
+    # logcdf and logsf stay finite in the tails, where ln(F) and ln(1 - F) lose precision.
+    a2 = -n - np.sum((2 * i - 1) * (stats.norm.logcdf(z) + stats.norm.logsf(z[::-1]))) / n
+    return float(a2), anderson_darling_p(float(a2), n)
+
+
+def anderson_darling_p(a2: float, n: int) -> float:
+    """p value of the Anderson-Darling normality test, D'Agostino and Stephens (1986) Table 4.9."""
+    a = a2 * (1 + 0.75 / n + 2.25 / n ** 2)
+    if a >= 0.6:
+        # The quadratic term turns upward after its vertex at A*² = 5.709 / (2 * 0.0186), about 153.5.
+        # Beyond it the fit is meaningless, so it is held at the vertex to keep p decreasing (p < 1e-150).
+        a = min(a, 5.709 / (2 * 0.0186))
+        p = math.exp(1.2937 - 5.709 * a + 0.0186 * a ** 2)
+    elif a >= 0.34:
+        p = math.exp(0.9177 - 4.279 * a - 1.38 * a ** 2)
+    elif a >= 0.2:
+        p = 1 - math.exp(-8.318 + 42.796 * a - 59.938 * a ** 2)
+    else:
+        p = 1 - math.exp(-13.436 + 101.14 * a - 223.73 * a ** 2)
+    return min(max(p, 0.0), 1.0)
+
+
 def prueba_normalidad(x: np.ndarray) -> dict:
+    """Anderson-Darling and Shapiro-Wilk at ALFA, with an explicit rule when they disagree.
+
+    Rule: both normal -> "normal"; both reject -> "no normal"; they disagree -> "no concluyente".
+    A disagreement is reported as such, not as normal and not as a rejection, because each test
+    is sensitive to a different kind of departure (Shapiro-Wilk is usually the more powerful one,
+    Razali and Wah 2011, J. Stat. Modeling and Analytics 2(1) 21-33) and requiring both to reject
+    or either to reject would change the 5 % error rate. The advice is conservative: do not assume
+    normality, look at the probability plot and confirm with a non parametric method or a
+    transformation, since capability indices assume normal data (AIAG SPC manual, 2nd ed., ch. 4;
+    Montgomery, Introduction to Statistical Quality Control, ch. 8).
+    """
     x = np.asarray(x, dtype=float)
+    finitos = np.isfinite(x)
     res: dict = {}
-    try:  # valor crítico al 5 % de Anderson-Darling
-        ad = stats.anderson(x, dist="norm")
-        idx = list(ad.significance_level).index(5.0)
-        res.update({"anderson_darling_A2": r(ad.statistic), "critico_5pct": r(ad.critical_values[idx]),
-                    "normal_AD": bool(ad.statistic < ad.critical_values[idx])})
-    except (AttributeError, ValueError):
-        pass  # versiones de SciPy sin valores críticos tabulados: se usa Shapiro-Wilk
-    if 3 <= len(x) <= 5000:
-        w, p = stats.shapiro(x)
-        res.update({"shapiro_W": r(w), "shapiro_p": r(p), "normal_shapiro": bool(p >= ALFA)})
-    normal = res.get("normal_AD", res.get("normal_shapiro"))
-    res["conclusion"] = ("No hay datos suficientes para evaluar normalidad" if normal is None
-                         else "Los datos son consistentes con una distribución normal" if normal
-                         else "Los datos NO parecen normales (considera transformar o métodos no paramétricos)")
+    if not finitos.all():
+        # Blanks, text and infinite values are dropped, as columna() does for the command line.
+        res["valores_ignorados"] = int((~finitos).sum())
+        x = x[finitos]
+    if len(x) < 3:
+        res.update({"veredicto": None, "conclusion": "No hay datos suficientes para evaluar normalidad (se necesitan al menos 3 valores)"})
+        return res
+    if np.ptp(x) == 0:
+        res.update({"veredicto": None, "conclusion": "Todos los valores son iguales: no hay variación y no se puede evaluar normalidad"})
+        return res
+    a2, p_ad = anderson_darling_normal(x)
+    solo_ad = len(x) > 5000
+    # Shapiro-Wilk p value (Royston 1995, AS R94) is only valid up to n = 5000.
+    w, p_sw = stats.shapiro(x) if not solo_ad else (None, None)
+    if not all(math.isfinite(v) for v in (a2, p_ad) + (() if solo_ad else (w, p_sw))):
+        # Only reachable with values so large that the arithmetic overflows. A test that did not
+        # run gives no verdict: never report "no normal" without a p value.
+        res.update({"veredicto": None, "conclusion": "No se pudo calcular la prueba de normalidad: "
+                    "revisa que los datos no tengan valores fuera de escala"})
+        return res
+    # p values are shown with r_p so the rounded value never contradicts the decision at ALFA.
+    res.update({"anderson_darling_A2": r(a2), "anderson_darling_p": r_p(p_ad), "normal_AD": bool(p_ad >= ALFA)})
+    if not solo_ad:
+        res.update({"shapiro_W": r(w), "shapiro_p": r_p(p_sw), "normal_shapiro": bool(p_sw >= ALFA)})
+    veredictos = {res["normal_AD"], res.get("normal_shapiro", res["normal_AD"])}
+    if veredictos == {True}:
+        res["veredicto"] = "normal"
+        res["conclusion"] = "Los datos son consistentes con una distribución normal"
+    elif veredictos == {False}:
+        res["veredicto"] = "no normal"
+        res["conclusion"] = "Los datos NO parecen normales (considera transformar o métodos no paramétricos)"
+    else:
+        res["veredicto"] = "no concluyente"
+        res["conclusion"] = ("Resultado NO CONCLUYENTE: Anderson-Darling y Shapiro-Wilk no coinciden. "
+                             "No asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, "
+                             "y confirma con un método no paramétrico o una transformación")
+    if solo_ad:
+        res["regla"] = (f"α = {ALFA}; con n > 5000 Shapiro-Wilk no aplica (su valor p solo es válido hasta n = 5000), "
+                        "así que el veredicto sale solo de Anderson-Darling")
+    else:
+        res["regla"] = f"α = {ALFA}; si las dos pruebas no coinciden, el resultado es no concluyente"
     return res
 
 
@@ -655,6 +744,59 @@ def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estanda
     return rutas
 
 
+def cmd_pareto(a):
+    df = leer(a.archivo)
+    for nombre in filter(None, (a.categoria, a.cantidad)):
+        if nombre not in df.columns:
+            sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
+    categoria = df[a.categoria]
+    # Un vacío convierte los códigos enteros en decimales (101 pasa a 101.0): se restauran.
+    if pd.api.types.is_float_dtype(categoria) and (categoria.dropna() % 1 == 0).all():
+        categoria = categoria.astype("Int64")
+    categoria = categoria.astype("string").str.strip().replace("", pd.NA)
+    cantidad = pd.to_numeric(df[a.cantidad], errors="coerce") if a.cantidad else pd.Series(1, index=df.index)
+    validas = categoria.notna() & cantidad.notna()
+    ignoradas = int((~validas).sum())
+    if ignoradas:
+        print(f"Aviso: {ignoradas} filas sin categoría o sin cantidad numérica se ignoraron.", file=sys.stderr)
+    if (cantidad[validas] < 0).any():
+        sys.exit("Error: la cantidad no puede ser negativa")
+    # Orden de mayor a menor; los empates quedan en orden alfabético.
+    totales = cantidad[validas].groupby(categoria[validas]).sum().sort_index().sort_values(
+        ascending=False, kind="stable")
+    total = totales.sum()
+    if not total > 0:
+        sys.exit("Error: no hay datos para el Pareto (el total es 0)")
+    pct = 100 * totales / total
+    acumulado = 100 * totales.cumsum() / total
+    # Incluye la categoría con la que se alcanza el 80 %.
+    hasta_80 = int((acumulado < 80 - 1e-9).sum()) + 1
+    numero = lambda v: int(v) if float(v).is_integer() else r(v)
+    res = {"total": numero(total), "filas_ignoradas": ignoradas,
+           "tabla": [{"categoria": str(k), "conteo": numero(v), "pct": r(pct[k], 2),
+                      "pct_acumulado": r(acumulado[k], 2)} for k, v in totales.items()],
+           "categorias_hasta_80pct": [str(k) for k in totales.index[:hasta_80]]}
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(10, 6))
+        posiciones = np.arange(len(totales))
+        ax.bar(posiciones, totales.values)
+        ax.set_xticks(posiciones, [str(k) for k in totales.index], rotation=45, ha="right")
+        ax.set_ylim(0, total)  # misma escala que el eje de porcentaje
+        ax.set_ylabel(a.cantidad or "Conteo")
+        ax.set_title(f"Pareto: {a.categoria}")
+        derecho = ax.twinx()
+        derecho.plot(posiciones, acumulado.values, "o-", c="r")
+        derecho.axhline(80, ls="--", c="gray")
+        derecho.set_ylim(0, 100)
+        derecho.set_ylabel("% acumulado")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120); plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
 # ----------------------------------------------------------------------- CLI
 def main():
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
@@ -701,6 +843,11 @@ def main():
     s.add_argument("--y", required=True); s.add_argument("--factores", nargs="+", required=True)
     s.add_argument("--orden", type=int, help="Orden máximo de interacción en el modelo (por defecto, todas)")
     s.add_argument("--graficas", help="Carpeta donde guardar las gráficas PNG")
+
+    s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
+    s.add_argument("--categoria", required=True)
+    s.add_argument("--cantidad", help="Columna con la cantidad (si no, se cuentan filas)")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
 
     a = ap.parse_args()
     salida(a.fn(a), a.json)
