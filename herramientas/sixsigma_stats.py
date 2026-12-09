@@ -429,6 +429,59 @@ def cmd_regresion(a):
     return res
 
 
+def cmd_pareto(a):
+    df = leer(a.archivo)
+    for nombre in filter(None, (a.categoria, a.cantidad)):
+        if nombre not in df.columns:
+            sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
+    categoria = df[a.categoria]
+    # Un vacío convierte los códigos enteros en decimales (101 pasa a 101.0): se restauran.
+    if pd.api.types.is_float_dtype(categoria) and (categoria.dropna() % 1 == 0).all():
+        categoria = categoria.astype("Int64")
+    categoria = categoria.astype("string").str.strip().replace("", pd.NA)
+    cantidad = pd.to_numeric(df[a.cantidad], errors="coerce") if a.cantidad else pd.Series(1, index=df.index)
+    validas = categoria.notna() & cantidad.notna()
+    ignoradas = int((~validas).sum())
+    if ignoradas:
+        print(f"Aviso: {ignoradas} filas sin categoría o sin cantidad numérica se ignoraron.", file=sys.stderr)
+    if (cantidad[validas] < 0).any():
+        sys.exit("Error: la cantidad no puede ser negativa")
+    # Orden de mayor a menor; los empates quedan en orden alfabético.
+    totales = cantidad[validas].groupby(categoria[validas]).sum().sort_index().sort_values(
+        ascending=False, kind="stable")
+    total = totales.sum()
+    if not total > 0:
+        sys.exit("Error: no hay datos para el Pareto (el total es 0)")
+    pct = 100 * totales / total
+    acumulado = 100 * totales.cumsum() / total
+    # Incluye la categoría con la que se alcanza el 80 %.
+    hasta_80 = int((acumulado < 80 - 1e-9).sum()) + 1
+    numero = lambda v: int(v) if float(v).is_integer() else r(v)
+    res = {"total": numero(total), "filas_ignoradas": ignoradas,
+           "tabla": [{"categoria": str(k), "conteo": numero(v), "pct": r(pct[k], 2),
+                      "pct_acumulado": r(acumulado[k], 2)} for k, v in totales.items()],
+           "categorias_hasta_80pct": [str(k) for k in totales.index[:hasta_80]]}
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(10, 6))
+        posiciones = np.arange(len(totales))
+        ax.bar(posiciones, totales.values)
+        ax.set_xticks(posiciones, [str(k) for k in totales.index], rotation=45, ha="right")
+        ax.set_ylim(0, total)  # misma escala que el eje de porcentaje
+        ax.set_ylabel(a.cantidad or "Conteo")
+        ax.set_title(f"Pareto: {a.categoria}")
+        derecho = ax.twinx()
+        derecho.plot(posiciones, acumulado.values, "o-", c="r")
+        derecho.axhline(80, ls="--", c="gray")
+        derecho.set_ylim(0, 100)
+        derecho.set_ylabel("% acumulado")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120); plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
 # ----------------------------------------------------------------------- CLI
 def main():
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
@@ -465,6 +518,11 @@ def main():
     s.add_argument("--fila", required=True); s.add_argument("--columna", required=True)
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
     s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
+
+    s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
+    s.add_argument("--categoria", required=True)
+    s.add_argument("--cantidad", help="Columna con la cantidad (si no, se cuentan filas)")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
 
     a = ap.parse_args()
     salida(a.fn(a), a.json)
