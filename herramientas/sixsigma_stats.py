@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
 import sys
 from functools import lru_cache
 import unicodedata
@@ -33,41 +32,78 @@ def leer(ruta: str) -> pd.DataFrame:
         encabezado = f.readline()
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
-    df = pd.read_csv(p, sep=sep, decimal="," if sep == ";" else ".", encoding="utf-8-sig")
     if sep == ";":
-        df = df.apply(_coma_decimal)
-    return df
+        df = pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig")
+        return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
+    return pd.read_csv(p, sep=sep, encoding="utf-8-sig")
 
 
-_NUMERO_CON_COMA = r"[-+]?\d*,\d+(?:[eE][-+]?\d+)?"
+# Cells ignored while reading numbers and warnings about the file, reported in the output of every
+# command that reads a file (issue #45): the agent reads the --json output, not stderr.
+_IGNORADAS: dict[tuple, dict] = {}
+_AVISOS_LECTURA: list[str] = []
+MAX_DETALLE_IGNORADAS = 50
+
+_MILES_CON_PUNTO = r"[-+]?\d{1,3}(?:\.\d{3})+(?:,\d+)?"
 
 
-def _coma_decimal(s: pd.Series) -> pd.Series:
-    """In a ';' CSV, pandas leaves a column as text when one cell is text (for example "n/d"), and then
-    its numbers keep the decimal comma ("10,1"). Where most cells look like numbers, the comma becomes a
-    dot so the numeric cells can be read. The text cells stay as they are, so they can be reported.
+def _columna_europea(s: pd.Series, nombre: str) -> pd.Series:
+    """Column of a ';' CSV, read as text. Decimal commas become dots when most cells are numbers, and
+    text cells (for example "n/d") stay as they are so they can be reported. A cell such as "1.200"
+    may use the dot as a thousands separator, and is read as 1.2: it is warned about, not guessed.
     Limit: a group column that mixes labels such as "1,5" with text labels would have "1,5" renamed "1.5"."""
-    if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_datetime64_any_dtype(s):
-        return s
     celdas = s.dropna().astype(str).str.strip()
-    con_coma = celdas.str.fullmatch(_NUMERO_CON_COMA)
-    if len(celdas) == 0 or not con_coma.any():
+    if len(celdas) == 0:
         return s
-    numericas = pd.to_numeric(celdas.str.replace(",", ".", regex=False), errors="coerce").notna()
-    if numericas.mean() <= 0.5:
+    normal = celdas.str.replace(",", ".", regex=False)
+    numerica = pd.to_numeric(normal, errors="coerce").notna()
+    if numerica.mean() <= 0.5:
         return s  # a text column such as a group name: leave it alone
-    return s.map(lambda v: v.strip().replace(",", ".") if isinstance(v, str) and re.fullmatch(_NUMERO_CON_COMA, v.strip()) else v)
+    miles = celdas[celdas.str.fullmatch(_MILES_CON_PUNTO)]
+    if len(miles):
+        filas = ", ".join(str(int(i) + 2) for i in miles.index[:5])
+        _AVISOS_LECTURA.append(
+            f"{len(miles)} celdas de '{nombre}' parecen usar punto como separador de miles (filas {filas}"
+            f"{', ...' if len(miles) > 5 else ''}). Con coma decimal el punto se lee como decimal, así que "
+            "'1.200' se lee como 1.2. Revisa esas celdas con quien captó los datos.")
+    limpia = s.map(lambda v: v.strip().replace(",", ".") if isinstance(v, str) else v)
+    es_numero = pd.to_numeric(limpia, errors="coerce").notna()
+    if (es_numero | s.isna()).all():
+        return pd.to_numeric(limpia)
+    return s.where(~es_numero, limpia)  # numeric cells get the dot, text cells stay as they were
 
 
 def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
     """Numbers of a column. Text and blanks become NaN. The text "inf" or "-inf" becomes infinity,
     which is not a measurement and breaks every statistic: it is dropped like a blank, with a warning
-    (unless the caller already warns about every ignored value)."""
+    (unless the caller already warns about every ignored value). Every ignored cell is kept in
+    _IGNORADAS with its file row and its value, for the output of the command."""
     n = pd.to_numeric(s, errors="coerce")
     infinitos = int(np.isinf(n).sum())
     if infinitos and avisar:
         print(f"Aviso: {infinitos} valores infinitos en '{s.name}' se ignoraron.", file=sys.stderr)
+    malos = (n.isna() | np.isinf(n)).to_numpy()
+    for idx, valor in zip(s.index[malos], s[malos]):
+        fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx  # row 1 of the file is the header
+        _IGNORADAS[(s.name, fila)] = {"columna": str(s.name), "fila": fila,
+                                      "valor": None if pd.isna(valor) else str(valor)}
     return n.where(np.isfinite(n))
+
+
+def informe_lectura(res: dict) -> dict:
+    """Adds to a result what was ignored or doubtful while reading the file."""
+    filas = sorted(_IGNORADAS.values(), key=lambda d: (str(d["columna"]), str(d["fila"])))
+    res["filas_ignoradas"] = {
+        "cantidad": len(filas),
+        "detalle": filas[:MAX_DETALLE_IGNORADAS],
+        "nota": "fila es el número de fila del archivo (la fila 1 es el encabezado); valor vacío (null) es una celda en blanco. "
+                "Revisa estas filas antes de interpretar el resultado.",
+    }
+    if len(filas) > MAX_DETALLE_IGNORADAS:
+        res["filas_ignoradas"]["detalle_truncado"] = f"se muestran las primeras {MAX_DETALLE_IGNORADAS}"
+    if _AVISOS_LECTURA:
+        res["avisos_lectura"] = list(_AVISOS_LECTURA)
+    return res
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
@@ -2252,7 +2288,14 @@ def main():
     s.add_argument("--grafica", help="Ruta PNG de salida")
 
     a = ap.parse_args()
-    salida(a.fn(a), a.json)
+    _IGNORADAS.clear()
+    _AVISOS_LECTURA.clear()
+    res = a.fn(a)
+    if getattr(a, "archivo", None) and isinstance(res, dict):
+        informe_lectura(res)
+        for aviso in _AVISOS_LECTURA:
+            print(f"Aviso: {aviso}", file=sys.stderr)
+    salida(res, a.json)
 
 
 if __name__ == "__main__":
