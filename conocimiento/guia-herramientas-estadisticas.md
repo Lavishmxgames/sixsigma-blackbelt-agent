@@ -76,10 +76,10 @@ Comandos `doe-diseno` y `doe` de `herramientas/sixsigma_stats.py`.
 | Antes de fijar parámetros del piloto (I4) | Saber qué combinación de niveles llevar al piloto |
 | Cuando una prueba de un solo factor no explica la Y | Revisar si el efecto de un factor depende del nivel de otro |
 
-* Primero `doe-diseno`: genera la hoja de corridas en orden aleatorio (`--semilla` para repetirlo). Se corre en ese orden y se anota la Y.
+* Primero `doe-diseno`: genera la hoja de corridas en orden aleatorio (el script muestra la `semilla` usada y con `--semilla` se repite el mismo orden). Se guarda en `.csv` o `.xlsx`. Se corre en ese orden y se anota la Y.
 * Factores en -1 (bajo) y +1 (alto); 0 para puntos centrales. Si la hoja trae valores reales (150 y 200 °C), el script los codifica solo.
 * Con réplicas o puntos centrales hay ANOVA con valores p. Sin réplicas y con el modelo completo no hay error; el script usa el método de Lenth.
-* Puntos centrales (3 a 5) prueban la curvatura sin repetir todo el diseño. Solo sirven si todos los factores son numéricos.
+* Puntos centrales (3 a 5) prueban la curvatura sin repetir todo el diseño. Solo sirven si todos los factores son numéricos. Los factores de texto (proveedor A y B) todavía no se admiten: codifícalos como -1 y +1.
 * Quita los términos de orden alto que no aporten con `--orden 2` y vuelve a correr: ganan gl de error.
 * El diseño debe estar completo y balanceado. Si falta una corrida, se repite; el script no estima con huecos.
 * Más de 7 factores o pocas corridas posibles: diseño fraccionado, que este script todavía no genera.
