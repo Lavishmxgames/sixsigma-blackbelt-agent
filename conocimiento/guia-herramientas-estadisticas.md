@@ -27,6 +27,11 @@
 | Defectuosos (proporción) | variable | p |
 | Defectos por unidad | variable | u |
 
+## Pareto
+
+* Prioriza categorías (defectos, quejas, causas) por conteo o por una cantidad, como piezas o costo: comando `pareto`.
+* El script lista las categorías hasta alcanzar el 80 % acumulado. Es una guía para priorizar, no prueba una causa raíz.
+
 ## Recordatorios
 
 * Primero estabilidad, luego capacidad.

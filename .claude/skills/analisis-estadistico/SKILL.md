@@ -51,6 +51,7 @@ $P pareada      datos.csv --antes Antes --despues Despues
 $P anova        datos.csv --col Y --grupo Maquina
 $P chi2         datos.csv --fila Turno --columna Resultado
 $P regresion    datos.csv --y Y --x X1 X2
+$P pareto       datos.csv --categoria Defecto [--cantidad Piezas] [--grafica pareto.png]
 ```
 
 Agrega `--json` para salida estructurada.
