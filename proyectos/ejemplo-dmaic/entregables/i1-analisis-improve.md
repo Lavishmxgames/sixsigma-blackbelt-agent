@@ -66,7 +66,7 @@ Proyecto: scrap por peso de la tapa TR-38, línea 3. Caso inventado para prácti
 | Cp / Cpk | 1.7846 / 1.7706 |
 | Pp / Ppk | 1.8831 / 1.8683 |
 | PPM esperado (largo plazo) | 0.0 |
-| Normalidad | Anderson-Darling A² = 0.2212 (crítico 0.732), Shapiro-Wilk p = 0.9661: consistente con normal |
+| Normalidad | Anderson-Darling A² = 0.2212 (p = 0.8151), Shapiro-Wilk p = 0.9661; veredicto del script: normal |
 
 * En M3 el Ppk después del piloto (1.8683) supera la meta del charter de 1.33
 * El piloto es de 30 piezas en una máquina; la capacidad de toda la línea se confirma en Control
