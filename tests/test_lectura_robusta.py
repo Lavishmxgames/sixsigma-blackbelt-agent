@@ -78,6 +78,23 @@ class LecturaRobusta(unittest.TestCase):
         self.assertAlmostEqual(json.loads(p.stdout)["F"], 13.5, places=4)
         self.assertIn("infinitos", p.stderr)
 
+    def test_notacion_cientifica_e_infinitos_mezclados(self):
+        # "1,5e3" is 1500, "-inf" and "Infinity" are dropped. Valid values 10.1 10.3 9.8 10.2 10.0 9.9 10.4 and 1500
+        # would give a huge mean, so only check that 1500 is read: n = 8 and the mean is (70.7 + 1500) / 8 = 196.3375.
+        filas = [v.replace(".", ",") for v in VALORES] + ["1,5e3", "-inf", "Infinity"]
+        res, _ = self.correr("x;y\n" + "\n".join(f"{v};{i}" for i, v in enumerate(filas)) + "\n")
+        self.assertEqual(res["n"], 8)
+        self.assertAlmostEqual(res["media"], 196.3375, places=3)
+
+    def test_gage_rr_avisa_de_celdas_ignoradas(self):
+        # 2 parts x 2 operators x 2 repetitions, one cell is "n/d": the study is no longer balanced.
+        ruta = Path(self.dir.name) / "gage.csv"
+        ruta.write_text("p,o,m\n1,A,1\n1,A,1.1\n1,B,1\n1,B,n/d\n2,A,2\n2,A,2.1\n2,B,2\n2,B,2.1\n", encoding="utf-8")
+        p = subprocess.run([sys.executable, str(SCRIPT), "gage-rr", str(ruta), "--parte", "p", "--operador", "o",
+                            "--medicion", "m", "--json"], capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Se ignoraron 1 mediciones", p.stderr)
+
     def test_columna_de_texto_no_se_toca(self):
         # A group column with names such as "1,5" must stay text, not become the number 1.5.
         ruta = Path(self.dir.name) / "grupos.csv"

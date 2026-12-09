@@ -45,7 +45,8 @@ _NUMERO_CON_COMA = r"[-+]?\d*,\d+(?:[eE][-+]?\d+)?"
 def _coma_decimal(s: pd.Series) -> pd.Series:
     """In a ';' CSV, pandas leaves a column as text when one cell is text (for example "n/d"), and then
     its numbers keep the decimal comma ("10,1"). Where most cells look like numbers, the comma becomes a
-    dot so the numeric cells can be read. The text cells stay as they are, so they can be reported."""
+    dot so the numeric cells can be read. The text cells stay as they are, so they can be reported.
+    Limit: a group column that mixes labels such as "1,5" with text labels would have "1,5" renamed "1.5"."""
     if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_datetime64_any_dtype(s):
         return s
     celdas = s.dropna().astype(str).str.strip()
@@ -952,11 +953,15 @@ def cmd_carta_xbar_s(a):
 def cmd_gage_rr(a):
     df = leer(a.archivo)[[a.parte, a.operador, a.medicion]].dropna()
     df[a.medicion] = numerico(df[a.medicion])
+    antes = len(df)
     df = df.dropna()
+    ignoradas = antes - len(df)
     p, o = df[a.parte].nunique(), df[a.operador].nunique()
     reps = df.groupby([a.parte, a.operador]).size()
     if reps.nunique() != 1 or reps.iloc[0] < 2:
-        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2).")
+        extra = (f" Se ignoraron {ignoradas} mediciones no numéricas o infinitas, y eso pudo desbalancear el estudio."
+                 if ignoradas else "")
+        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)." + extra)
     rep = int(reps.iloc[0])
     y = df[a.medicion]
     gm = y.mean()
@@ -1759,8 +1764,7 @@ def cmd_doe(a):
     for c in [*factores, a.y]:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
-    y = pd.to_numeric(df[a.y], errors="coerce")
-    y = y.where(np.isfinite(y))  # "inf" is not a measurement: it is dropped like a blank
+    y = numerico(df[a.y], avisar=False)  # "inf" is dropped like a blank, with the warning below
     faltantes = int(y.isna().sum())
     if faltantes:
         print(f"Aviso: {faltantes} {'corrida' if faltantes == 1 else 'corridas'} con respuesta vacía, no numérica o infinita en '{a.y}' {'se ignoró' if faltantes == 1 else 'se ignoraron'}.",
@@ -2047,11 +2051,8 @@ def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: b
     for c in (conteo, tamano):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
-    datos = pd.DataFrame({"c": pd.to_numeric(df[conteo], errors="coerce"),
-                          "n": pd.to_numeric(df[tamano], errors="coerce")})
-    # The text "inf" or "-inf" becomes infinity, which is not a count or a size: it is dropped like a
-    # blank, with the same warning, as columna() does (PR #38).
-    datos = datos.where(np.isfinite(datos))
+    # "inf" or "-inf" is not a count or a size: it is dropped like a blank, with the warning below.
+    datos = pd.DataFrame({"c": numerico(df[conteo], avisar=False), "n": numerico(df[tamano], avisar=False)})
     datos.index = datos.index + 1
     faltantes = int(datos.isna().any(axis=1).sum())
     if faltantes:
