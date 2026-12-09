@@ -332,7 +332,8 @@ def fuera_observados(x: pd.Series, lie: float | None, lse: float | None) -> int:
 ALFA_COLAS = 0.01   # stricter than ALFA: it runs on every analysis and must only speak when it is clear
 A2_AJUSTE_POBRE = 1.035  # D'Agostino and Stephens (1986), Goodness-of-Fit Techniques, table 4.7: 1 % point of the
 # modified A² (A² (1 + 0.75/n + 2.25/n²)) for the normal with estimated parameters (the same constants as
-# scipy.stats.anderson). The Weibull point is 1.038 (table 4.17); gamma depends on the shape and 1.035 is used as
+# scipy.stats.anderson; table numbers not checked against the book: the p value formulas of prueba_normalidad cite table 4.9
+# for the same case). The Weibull point is 1.038 (table 4.17, also unchecked); gamma depends on the shape and 1.035 is used as
 # an approximation. It is a warning, not a test: in simulation it fires on about 1 % of well fitted data sets.
 
 
