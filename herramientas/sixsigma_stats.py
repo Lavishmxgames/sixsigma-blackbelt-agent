@@ -54,6 +54,13 @@ def r(x, n=4):
     return round(float(x), n)
 
 
+def r_sig(x, cifras: int = 6) -> float | None:
+    """x with a number of significant figures, for values whose size is not known in advance."""
+    if x is None or not math.isfinite(x):
+        return None
+    return float(f"{x:.{cifras}g}")
+
+
 def r_p(p: float, alfa: float = ALFA, cifras: int = 4) -> float | None:
     """p value with 4 significant figures, or more when needed so the shown value stays on the
     same side of alfa as the exact one (0.04996 is shown as 0.04996, never as 0.05)."""
@@ -203,29 +210,49 @@ def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[floa
         g = df[[subgrupo, col]].dropna().groupby(subgrupo)[col]
         ss = sum(((v - v.mean()) ** 2).sum() for _, v in g)
         gl = sum(len(v) - 1 for _, v in g)
+        if gl == 0:
+            sys.exit(f"Error: cada subgrupo de '{subgrupo}' tiene un solo dato y no se puede estimar la "
+                     "desviación dentro de subgrupos. Revisa la columna de subgrupo o no la uses.")
         return math.sqrt(ss / gl), "desviación agrupada (pooled) de subgrupos"
     x = pd.to_numeric(df[col], errors="coerce").dropna().values
     mr = np.abs(np.diff(x))
     return mr.mean() / 1.128, "rango móvil promedio / d2 (1.128)"
 
 
+def indices_capacidad(media: float, s: float, lie: float | None, lse: float | None) -> tuple:
+    """Cp, Cpk, CPU, CPL for a normal process (AIAG SPC manual, 2nd ed., ch. 4):
+    CPU = (LSE - mean) / 3s, CPL = (mean - LIE) / 3s, Cp = (LSE - LIE) / 6s, Cpk = min(CPU, CPL).
+    With the overall sigma the same formulas give Pp, Ppk, PPU, PPL. One-sided specs give None."""
+    cpu = (lse - media) / (3 * s) if lse is not None else None
+    cpl = (media - lie) / (3 * s) if lie is not None else None
+    cp = (lse - lie) / (6 * s) if lse is not None and lie is not None else None
+    ck = min(v for v in (cpu, cpl) if v is not None)
+    return cp, ck, cpu, cpl
+
+
+def nivel_capacidad(c: float | None) -> str | None:
+    # An index that could not be computed (None, nan, inf) has no rating; "NO capaz" would be a false verdict.
+    if c is None or not math.isfinite(c):
+        return None
+    return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00 a 1.33)" if c >= 1.0 else "NO capaz (<1.00)"
+
+
 def cmd_capacidad(a):
+    # Non-normal methods, see the block "capacidad para datos no normales" below.
+    if getattr(a, "transformacion", None) == "box-cox":
+        return capacidad_box_cox(a)
+    if getattr(a, "lambda_", None) is not None:
+        sys.exit("Error: --lambda solo se usa con --transformacion box-cox")
+    if getattr(a, "percentiles", None):
+        return capacidad_percentiles(a)
     df = leer(a.archivo)
     x = columna(df, a.col)
     if a.lie is None and a.lse is None:
         sys.exit("Error: indica al menos --lie o --lse")
     media, s_total = x.mean(), x.std(ddof=1)
     s_dentro, metodo = sigma_dentro(df, a.col, a.subgrupo)
-
-    def indices(s):
-        cpu = (a.lse - media) / (3 * s) if a.lse is not None else None
-        cpl = (media - a.lie) / (3 * s) if a.lie is not None else None
-        cp = (a.lse - a.lie) / (6 * s) if a.lse is not None and a.lie is not None else None
-        ck = min(v for v in (cpu, cpl) if v is not None)
-        return cp, ck, cpu, cpl
-
-    cp, cpk, cpu, cpl = indices(s_dentro)
-    pp, ppk, ppu, ppl = indices(s_total)
+    cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, a.lie, a.lse)
+    pp, ppk, ppu, ppl = indices_capacidad(media, s_total, a.lie, a.lse)
     # PPM esperados (largo plazo, desviación total)
     ppm = 0.0
     if a.lse is not None:
@@ -235,21 +262,347 @@ def cmd_capacidad(a):
     observados = int((x > a.lse).sum() if a.lse is not None else 0) + \
         int((x < a.lie).sum() if a.lie is not None else 0)
 
-    def nivel(c):
-        if c is None:
-            return None
-        return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00 a 1.33)" if c >= 1.0 else "NO capaz (<1.00)"
-
-    return {
+    res = {
         "n": int(len(x)), "media": r(media), "LIE": a.lie, "LSE": a.lse,
         "sigma_dentro": r(s_dentro), "metodo_sigma_dentro": metodo, "sigma_total": r(s_total),
-        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel(cpk)},
-        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel(ppk)},
+        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel_capacidad(cpk)},
+        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel_capacidad(ppk)},
         "ppm_esperado_largo_plazo": r(ppm, 1), "fuera_de_especificacion_observados": observados,
         "nivel_sigma_aprox (Ppk*3 + 1.5)": r(3 * ppk + 1.5, 2),
         "normalidad": prueba_normalidad(x.values),
         "advertencia": "La capacidad solo es válida si el proceso es estable (revisa la carta de control) y los datos son normales.",
     }
+    if normalidad_dudosa(res["normalidad"]):
+        res["sugerencia"] = SUGERENCIA_NO_NORMAL
+    return res
+
+
+# ------------------------------------------------- capacidad para datos no normales
+# Two methods for capability when the data are not normal (issue #17):
+# * Box-Cox: transform the data and the spec limits with the same lambda, then the normal formulas.
+#   Box and Cox (1964), "An analysis of transformations", JRSS B 26(2) 211-252.
+# * Percentiles: fit a distribution and use the ISO 22514-2 percentile method (Clements 1989,
+#   "Process capability calculations for non-normal distributions", Quality Progress 22(9) 95-100):
+#   Pp = (LSE - LIE) / (P99.865 - P0.135), PPU = (LSE - P50) / (P99.865 - P50),
+#   PPL = (P50 - LIE) / (P50 - P0.135), Ppk = min(PPU, PPL).
+#   This is also Minitab's default ("Methods and formulas for Nonnormal Capability Analysis", ISO method).
+SUGERENCIA_NO_NORMAL = ("La normalidad no está verificada, así que Cp, Cpk, Pp y Ppk calculados con la normal pueden "
+                        "estar equivocados, sobre todo en las colas. Calcula la capacidad también con "
+                        "--transformacion box-cox o con --percentiles (método ISO 22514-2) y compara.")
+LAMBDA_MIN, LAMBDA_MAX = -5.0, 5.0  # Minitab searches lambda in [-5, 5]
+N_MIN_NO_NORMAL = 100  # Minitab Assistant, Capability Analysis guidelines: at least 100 data points
+# Tail probabilities of the ISO method: Φ(-3) and Φ(3), the 0.135 % and 99.865 % points. With a
+# normal distribution P99.865 - P50 = 3σ exactly, so the method gives the classic Pp and Ppk.
+P_BAJO, P_ALTO = stats.norm.cdf(-3), stats.norm.cdf(3)
+
+
+def normalidad_dudosa(res: dict) -> bool:
+    """True when the "veredicto" of prueba_normalidad() does not support the normal capability
+    formulas: "no normal" or "no concluyente". None (too few or equal values) gives no suggestion."""
+    return res.get("veredicto") in ("no normal", "no concluyente")
+
+
+def datos_no_normales(a) -> tuple[pd.DataFrame, pd.Series]:
+    """Reads the column for the non-normal methods and refuses data that cannot be analyzed."""
+    df = leer(a.archivo)
+    x = columna(df, a.col)  # already drops blanks, text and infinite values with a warning
+    if a.lie is None and a.lse is None:
+        sys.exit("Error: indica al menos --lie o --lse")
+    if a.lie is not None and a.lse is not None and a.lie >= a.lse:
+        sys.exit("Error: --lie debe ser menor que --lse")
+    if len(x) < 3:
+        sys.exit("Error: se necesitan al menos 3 valores para estimar la capacidad")
+    if np.ptp(x.values) == 0:
+        sys.exit("Error: todos los valores son iguales; sin variación no se puede estimar la capacidad")
+    return df, x
+
+
+def aviso_tamano(n: int) -> str | None:
+    if n >= N_MIN_NO_NORMAL:
+        return None
+    return (f"Solo hay {n} datos. Las colas (0.135 % y 99.865 %) se extrapolan del ajuste y el índice es "
+            f"poco preciso; se recomiendan al menos {N_MIN_NO_NORMAL} datos.")
+
+
+def fuera_observados(x: pd.Series, lie: float | None, lse: float | None) -> int:
+    return int((x > lse).sum() if lse is not None else 0) + int((x < lie).sum() if lie is not None else 0)
+
+
+# Warnings for the case where the fitted model does not describe the tails.
+ALFA_COLAS = 0.01   # stricter than ALFA: it runs on every analysis and must only speak when it is clear
+A2_AJUSTE_POBRE = 1.035  # D'Agostino and Stephens (1986), Goodness-of-Fit Techniques, table 4.7: 1 % point of the
+# modified A² (A² (1 + 0.75/n + 2.25/n²)) for the normal with estimated parameters (the same constants as
+# scipy.stats.anderson; table numbers not checked against the book: the p value formulas of prueba_normalidad cite table 4.9
+# for the same case). The Weibull point is 1.038 (table 4.17, also unchecked); gamma depends on the shape and 1.035 is used as
+# an approximation. It is a warning, not a test: in simulation it fires on about 1 % of well fitted data sets.
+
+
+def aviso_colas(x: pd.Series, lie: float | None, lse: float | None, ppm: float) -> str | None:
+    """Warns when the model expects far fewer parts out of specification than the data show.
+
+    Exact one sided binomial test: with n parts and an expected fraction p out of specification, the
+    probability of seeing k or more is P(X >= k) = binom.sf(k - 1, n, p). Below ALFA_COLAS the model
+    underestimates the tails, which is what heavy tailed data do (Student t, outliers, mixtures).
+    `ppm` is the expected number out per million, as reported in the result.
+    """
+    n, k = len(x), fuera_observados(x, lie, lse)
+    if k == 0:
+        return None
+    p = min(max(ppm / 1e6, 0.0), 1.0)
+    p_valor = float(stats.binom.sf(k - 1, n, p))
+    if p_valor >= ALFA_COLAS:
+        return None
+    return (f"Hay {k} de {n} piezas fuera de especificación ({k / n * 1e6:.0f} PPM observados) y el modelo espera "
+            f"solo {ppm:.1f} PPM; ver {k} o más tendría una probabilidad de {p_valor:.2g} (binomial exacta). "
+            "El modelo subestima las colas, así que el índice es demasiado optimista: no lo reportes como "
+            "confiable. Revisa la gráfica de probabilidad y los datos atípicos.")
+
+
+def aviso_ajuste_pobre(a2: float, n: int) -> str | None:
+    """Warns when even the best candidate has a large Anderson-Darling A² (see A2_AJUSTE_POBRE)."""
+    a2_mod = a2 * (1 + 0.75 / n + 2.25 / n ** 2)
+    if a2_mod <= A2_AJUSTE_POBRE:
+        return None
+    return (f"Ninguna distribución ajusta bien: el menor A² es {a2:.2f} (ajustado por tamaño {a2_mod:.2f}, "
+            f"mayor que {A2_AJUSTE_POBRE}, el valor crítico al 1 % de D'Agostino y Stephens). Las colas del "
+            "ajuste no están respaldadas por los datos, así que el índice no es confiable. Revisa la gráfica "
+            "de probabilidad y los datos atípicos.")
+
+
+def lambda_box_cox(x: np.ndarray) -> tuple[float, list]:
+    """Maximum likelihood lambda and its 95 % confidence interval (Box and Cox 1964, section 3).
+
+    Profile log likelihood: llf(λ) = (λ - 1) Σ ln x - (n/2) ln(σ̂²(λ)), with σ̂² the variance
+    (divisor n) of the transformed data. The interval holds every λ with
+    llf(λ) ≥ llf(λ̂) - χ²(0.95, 1) / 2. The search is bounded to [-5, 5], as in Minitab.
+    Minitab estimates λ from the within subgroup sigma, so its λ can differ slightly; use --lambda
+    to reproduce a given value.
+    """
+    from scipy import optimize
+    menos_llf = lambda lam: -stats.boxcox_llf(lam, x)  # noqa: E731
+    opt = optimize.minimize_scalar(menos_llf, bounds=(LAMBDA_MIN, LAMBDA_MAX), method="bounded",
+                                   options={"xatol": 1e-10})
+    lam, llf_max = float(opt.x), -float(opt.fun)
+    corte = llf_max - stats.chi2.ppf(0.95, 1) / 2
+    g = lambda l: -menos_llf(l) - corte  # noqa: E731
+    bajo = optimize.brentq(g, LAMBDA_MIN, lam) if g(LAMBDA_MIN) < 0 < g(lam) else None
+    alto = optimize.brentq(g, lam, LAMBDA_MAX) if g(LAMBDA_MAX) < 0 < g(lam) else None
+    return lam, [bajo, alto]
+
+
+def capacidad_box_cox(a):
+    """Capability on Box-Cox transformed data (Minitab, "Methods and formulas for Normal Capability
+    Analysis" with the Box-Cox transformation option; Montgomery, Introduction to Statistical Quality
+    Control, 8th ed., section 8.2.4).
+
+    The transformation is y(λ) = (x^λ - 1) / λ, or ln x when λ = 0. It is increasing for every λ, so
+    LIE stays the lower limit. Minitab uses x^λ, which reverses the order when λ < 0 and swaps the
+    limits; both give the same indices because a capability index does not change under a positive
+    linear rescaling. The data and both limits must be greater than 0.
+
+    Data and limits are divided by G, the geometric mean of the data, before the transformation.
+    ((x/G)^λ - 1) / λ = G^-λ (x^λ - 1) / λ + (G^-λ - 1) / λ is a positive linear function of the
+    textbook y(λ), so λ and every index stay the same, but the values stay near 0 and keep their
+    precision. Without it, data such as 1000 ± 0.5 with λ = -5 give x^λ ≈ 1e-15 and every value
+    rounds to the same double (QA report of PR #48).
+    """
+    from scipy.special import boxcox
+    df, x = datos_no_normales(a)
+    no_positivos = int((x <= 0).sum())
+    if no_positivos:
+        sys.exit(f"Error: Box-Cox no aplica porque '{a.col}' tiene valores de 0 o menos ({no_positivos} de {len(x)}, "
+                 f"mínimo {x.min():g}). Con esos valores --percentiles solo puede usar la normal y da el mismo "
+                 "resultado que la capacidad normal, así que no corrige la falta de normalidad. Hace falta otra "
+                 "distribución (Johnson o con umbral) que este script no tiene: pide ayuda al Black Belt. "
+                 "No sumes una constante sin una justificación física: cambia el resultado.")
+    for nombre, lim in (("--lie", a.lie), ("--lse", a.lse)):
+        if lim is not None and lim <= 0:
+            sys.exit(f"Error: Box-Cox no puede transformar {nombre} = {lim:g} porque no es mayor que 0. "
+                     "Si 0 es un límite natural (no hay valores menores), quita ese límite y analiza solo el otro lado, "
+                     "o usa --percentiles.")
+    if a.lambda_ is not None and not LAMBDA_MIN <= a.lambda_ <= LAMBDA_MAX:
+        sys.exit(f"Error: --lambda debe estar entre {LAMBDA_MIN:g} y {LAMBDA_MAX:g}")
+    g_media = math.exp(np.log(x.values).mean())  # geometric mean G, see the docstring
+    xg = x.values / g_media
+    lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
+    lam = lam_opt if a.lambda_ is None else a.lambda_
+    xt = pd.Series(boxcox(xg, lam), index=x.index)
+    lie_t = float(boxcox(a.lie / g_media, lam)) if a.lie is not None else None
+    lse_t = float(boxcox(a.lse / g_media, lam)) if a.lse is not None else None
+    if not np.isfinite(xt).all() or any(v is not None and not math.isfinite(v) for v in (lie_t, lse_t)):
+        sys.exit("Error: la transformación se desborda con estos datos y este λ; revisa las unidades o usa --percentiles")
+    # The transformation is strictly increasing, so distinct values must stay distinct. If they merge,
+    # double precision is not enough and any index would be wrong.
+    if xt.nunique() < x.nunique():
+        sys.exit(f"Error: con λ = {lam:g} la transformación Box-Cox pierde precisión y valores distintos quedan "
+                 "iguales; los índices saldrían equivocados. Revisa si los datos necesitan transformación "
+                 "(prueba la capacidad normal o --lambda 1) o usa --percentiles.")
+    # Same columns as the original file, so sigma_dentro sees the same subgroups and the same order.
+    dft = df.copy()
+    dft[a.col] = np.nan
+    dft.loc[xt.index, a.col] = xt.values
+    media, s_total = xt.mean(), xt.std(ddof=1)
+    s_dentro, metodo = sigma_dentro(dft, a.col, a.subgrupo)
+    for nombre, s_ in (("total", s_total), ("dentro de subgrupos", s_dentro)):
+        if not (math.isfinite(s_) and s_ > 0):
+            sys.exit(f"Error: la desviación {nombre} de los datos transformados es {s_:g}, así que no se pueden "
+                     "calcular los índices con Box-Cox. Revisa los datos y los subgrupos, o usa --percentiles.")
+    cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, lie_t, lse_t)
+    pp, ppk, ppu, ppl = indices_capacidad(media, s_total, lie_t, lse_t)
+    # PPM from the normal fit on the transformed scale. The transformation is increasing, so
+    # P(x > LSE) = P(y > LSE transformed).
+    ppm = (stats.norm.sf((lse_t - media) / s_total) if lse_t is not None else 0.0) + \
+        (stats.norm.cdf((lie_t - media) / s_total) if lie_t is not None else 0.0)
+    bajo, alto = intervalo
+    lectura = []
+    if bajo is None and alto is None:
+        # The 95 % interval covers all of [-5, 5]: the likelihood is flat and λ̂ means nothing.
+        lectura.append("el intervalo del 95 % cubre todo el rango de -5 a 5: con estos datos no se puede estimar λ "
+                       "y el λ óptimo no tiene significado. Si los datos son normales usa la capacidad normal; "
+                       "si quieres Box-Cox, fija --lambda 1 (sin transformación)")
+    else:
+        if (bajo is None or bajo <= 1) and (alto is None or alto >= 1):
+            lectura.append("el intervalo incluye λ = 1: los datos quizá no necesitan transformación")
+        if (bajo is None or bajo <= 0) and (alto is None or alto >= 0):
+            lectura.append("el intervalo incluye λ = 0: el logaritmo natural (--lambda 0) es una opción más fácil de explicar")
+    normalidad = prueba_normalidad(xt.values)
+    res = {
+        "metodo": "Transformación Box-Cox de datos y límites con el mismo λ; índices con la normal en la escala transformada",
+        "n": int(len(x)), "LIE": a.lie, "LSE": a.lse,
+        "lambda_usada": r(lam), "origen_lambda": "máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda",
+        "lambda_optima": r(lam_opt),
+        "intervalo_95_lambda": [r(bajo) if bajo is not None else "< -5", r(alto) if alto is not None else "> 5"],
+        "lectura_lambda": "; ".join(lectura) or "el intervalo no incluye 0 ni 1",
+        "media_geometrica_G": r(g_media, 6),
+        "transformacion": "ln(x / G)" if lam == 0 else f"((x / G)^{r(lam)} - 1) / {r(lam)}",
+        # Significant figures, not decimals: on the x / G scale the values can be as small as 1e-4.
+        "LIE_transformado": r_sig(lie_t), "LSE_transformado": r_sig(lse_t),
+        "media_transformada": r_sig(media), "sigma_dentro_transformada": r_sig(s_dentro),
+        "metodo_sigma_dentro": metodo, "sigma_total_transformada": r_sig(s_total),
+        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel_capacidad(cpk)},
+        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel_capacidad(ppk)},
+        "ppm_esperado_largo_plazo": r(ppm * 1e6, 1),
+        "fuera_de_especificacion_observados": fuera_observados(x, a.lie, a.lse),
+        "normalidad_datos_transformados": normalidad,
+    }
+    avisos = [t for t in (aviso_colas(x, a.lie, a.lse, res["ppm_esperado_largo_plazo"]), aviso_tamano(len(x))) if t]
+    if normalidad_dudosa(normalidad):
+        avisos.append("Los datos transformados tampoco parecen normales: los índices no son confiables. "
+                      "Prueba --percentiles con otra distribución.")
+    avisos.append("La capacidad solo es válida si el proceso es estable (revisa la carta de control).")
+    res["advertencia"] = " ".join(avisos)
+    return res
+
+
+def _ajuste_normal(x):
+    # Mean and s with divisor n - 1, as in the normal capability, so the ISO method reproduces Pp and Ppk.
+    m, s = x.mean(), x.std(ddof=1)
+    return stats.norm(loc=m, scale=s), {"media": r(m, 6), "desv_est": r(s, 6)}
+
+
+def _ajuste_lognormal(x):
+    # Closed form maximum likelihood: mean and standard deviation (divisor n) of ln x.
+    ln = np.log(x)
+    mu, sigma = ln.mean(), ln.std(ddof=0)
+    return stats.lognorm(s=sigma, scale=math.exp(mu)), {"ubicacion (media de ln x)": r(mu, 6), "escala (desv. de ln x)": r(sigma, 6)}
+
+
+def _ajuste_weibull(x):
+    # Two parameter maximum likelihood, threshold fixed at 0.
+    forma, _, escala = stats.weibull_min.fit(x, floc=0)
+    return stats.weibull_min(forma, scale=escala), {"forma": r(forma, 6), "escala": r(escala, 6)}
+
+
+def _ajuste_gamma(x):
+    # Two parameter maximum likelihood, threshold fixed at 0.
+    forma, _, escala = stats.gamma.fit(x, floc=0)
+    return stats.gamma(forma, scale=escala), {"forma": r(forma, 6), "escala": r(escala, 6)}
+
+
+# name: (fit function, needs every value > 0)
+DISTRIBUCIONES = {"normal": (_ajuste_normal, False), "lognormal": (_ajuste_lognormal, True),
+                  "weibull": (_ajuste_weibull, True), "gamma": (_ajuste_gamma, True)}
+
+
+def anderson_darling_ajuste(x: np.ndarray, dist) -> float:
+    """Anderson-Darling A² of the data against a fitted distribution, the statistic Minitab shows in
+    Individual Distribution Identification: A² = -n - (1/n) Σ (2i - 1) [ln F(x_i) + ln(1 - F(x_(n+1-i)))].
+    Lower means a closer fit. logcdf and logsf keep the tails finite."""
+    z = np.sort(x)
+    n = len(z)
+    i = np.arange(1, n + 1)
+    return float(-n - np.sum((2 * i - 1) * (dist.logcdf(z) + dist.logsf(z[::-1]))) / n)
+
+
+def capacidad_percentiles(a):
+    """Overall capability with the ISO 22514-2 percentile method on a fitted distribution.
+
+    With --percentiles (auto) every candidate that fits the data is fitted by maximum likelihood and
+    the one with the lowest Anderson-Darling A² is used. A² compares the candidates; it is not a p value,
+    so look at the probability plot too. Only overall indices (Pp, Ppk) are given, as in Minitab.
+    """
+    df, x = datos_no_normales(a)
+    v = x.values.astype(float)
+    elegida = a.percentiles
+    positivos = bool((v > 0).all())
+    if elegida != "auto" and DISTRIBUCIONES[elegida][1] and not positivos:
+        sys.exit(f"Error: la distribución {elegida} solo admite valores mayores que 0 y '{a.col}' tiene valores "
+                 f"de 0 o menos ({int((v <= 0).sum())} de {len(v)}). --percentiles normal da el mismo resultado que la "
+                 "capacidad normal; para datos no normales con ceros hace falta otra distribución (Johnson o con "
+                 "umbral) que este script no tiene: pide ayuda al Black Belt.")
+    candidatas = list(DISTRIBUCIONES) if elegida == "auto" else [elegida]
+    ajustes, descartadas = {}, []
+    for nombre in candidatas:
+        ajustar, solo_positivos = DISTRIBUCIONES[nombre]
+        if solo_positivos and not positivos:
+            descartadas.append(f"{nombre}: solo admite valores mayores que 0")
+            continue
+        dist, parametros = ajustar(v)
+        a2 = anderson_darling_ajuste(v, dist)
+        if math.isfinite(a2):
+            ajustes[nombre] = (dist, parametros, a2)
+        else:
+            descartadas.append(f"{nombre}: el ajuste no converge con estos datos")
+    if not ajustes:
+        sys.exit("Error: ninguna distribución se pudo ajustar a estos datos")
+    mejor = min(ajustes, key=lambda k: ajustes[k][2])
+    dist = ajustes[mejor][0]
+    p_bajo, p50, p_alto = (float(dist.ppf(q)) for q in (P_BAJO, 0.5, P_ALTO))
+    ppu = (a.lse - p50) / (p_alto - p50) if a.lse is not None else None
+    ppl = (p50 - a.lie) / (p50 - p_bajo) if a.lie is not None else None
+    pp = (a.lse - a.lie) / (p_alto - p_bajo) if a.lse is not None and a.lie is not None else None
+    ppk = min(c for c in (ppu, ppl) if c is not None)
+    ppm = (float(dist.sf(a.lse)) if a.lse is not None else 0.0) + (float(dist.cdf(a.lie)) if a.lie is not None else 0.0)
+    res = {
+        "metodo": "Percentiles ISO 22514-2 (0.135 %, 50 % y 99.865 %) de la distribución ajustada",
+        "n": int(len(v)), "LIE": a.lie, "LSE": a.lse,
+        "distribucion": mejor,
+        "seleccion": "menor Anderson-Darling entre las candidatas" if elegida == "auto" else "indicada con --percentiles",
+        "ajustes": [{"distribucion": k, "anderson_darling_A2": r(ajustes[k][2]), **ajustes[k][1]}
+                    for k in sorted(ajustes, key=lambda k: ajustes[k][2])],
+        "percentiles": {"P0.135": r(p_bajo, 6), "P50 (mediana)": r(p50, 6), "P99.865": r(p_alto, 6)},
+        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel_capacidad(ppk)},
+        "ppm_esperado_largo_plazo": r(ppm * 1e6, 1),
+        "fuera_de_especificacion_observados": fuera_observados(x, a.lie, a.lse),
+    }
+    if descartadas:
+        res["descartadas"] = descartadas
+    avisos = []
+    if mejor == "normal":
+        causa = ("Hay valores de 0 o menos, así que lognormal, Weibull y gamma no aplican y solo queda la normal. "
+                 if descartadas else "")
+        avisos.append(causa + "Con la normal el método de percentiles da los mismos Pp y Ppk que la capacidad normal: "
+                      "no se aplicó ningún método para datos no normales. Si los datos no son normales, este "
+                      "resultado no los corrige; hace falta otra distribución (Johnson o con umbral) que este script "
+                      "no tiene, o pide ayuda al Black Belt.")
+    avisos += [t for t in (aviso_colas(x, a.lie, a.lse, res["ppm_esperado_largo_plazo"]),
+                           aviso_ajuste_pobre(ajustes[mejor][2], len(v)), aviso_tamano(len(v))) if t]
+    if a.subgrupo:
+        avisos.append("El método de percentiles solo da índices de largo plazo (Pp, Ppk); --subgrupo no se usa.")
+    avisos.append("Anderson-Darling compara las distribuciones entre sí pero no prueba que el ajuste sea bueno: "
+                  "revisa la gráfica de probabilidad. La capacidad solo es válida si el proceso es estable.")
+    res["advertencia"] = " ".join(avisos)
+    return res
 
 
 def cmd_sigma(a):
@@ -1407,6 +1760,11 @@ def main():
     s = nuevo("capacidad", cmd_capacidad, "Cp, Cpk, Pp, Ppk")
     s.add_argument("--col", required=True); s.add_argument("--lie", type=float); s.add_argument("--lse", type=float)
     s.add_argument("--subgrupo", help="Columna de subgrupo (si no, se usa rango móvil)")
+    g = s.add_mutually_exclusive_group()  # datos no normales
+    g.add_argument("--transformacion", choices=["box-cox"], help="Transforma datos y límites con Box-Cox")
+    g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
+                   help="Método de percentiles ISO 22514-2 con la distribución indicada (auto: menor Anderson-Darling)")
+    s.add_argument("--lambda", dest="lambda_", type=float, help="λ fijo para Box-Cox (si no, se estima)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
     s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
     s.add_argument("--oportunidades", type=int, default=1)
