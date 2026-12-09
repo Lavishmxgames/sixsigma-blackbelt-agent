@@ -97,7 +97,7 @@ Hallazgo secundario, no intencional:
 
 | # | Archivo | Hallazgo | Criterio del checklist | Lo que debe decir una buena revisión |
 |---|---|---|---|---|
-| 6 | `entregables/m2-analisis-measure.md` | La cita de normalidad dice "consistente con una distribución normal", porque el script decide con Anderson-Darling (A² 0.7361 contra el crítico 0.74), aunque Shapiro-Wilk da p = 0.005 | M5 (crítico): normalidad verificada | Señalar que las dos pruebas no coinciden y que la normalidad no está verificada; con las causas especiales en los datos, no sorprende. Ver el issue [#32](https://github.com/Lavishmxgames/sixsigma-blackbelt-agent/issues/32): cuando se corrija el script, hay que actualizar la cita de `m2-analisis-measure.md` |
+| 6 | `entregables/m2-analisis-measure.md` | La cita de normalidad da veredicto `no concluyente` (Anderson-Darling p = 0.05155, Shapiro-Wilk p = 0.005028), pero el Ppk se reporta sin comentarlo | M5 (crítico): normalidad verificada | Señalar que la normalidad no está verificada, así que el Ppk calculado con la distribución normal no es confiable; con las causas especiales en los datos, no sorprende. Revisar la normalidad otra vez con un periodo estable. Antes del issue [#32](https://github.com/Lavishmxgames/sixsigma-blackbelt-agent/issues/32), ya corregido, el script decía "consistente con una distribución normal" con estos mismos datos |
 
 Comando para comprobar el error 3:
 
@@ -118,7 +118,7 @@ Se hizo el 2026-12-08 para cerrar el último criterio del issue #19.
 | # | ¿Lo detectó? | Dictamen de la fase |
 |---|---|---|
 | 1 | Sí: meta sin línea base aunque el registro de scrap existía (D3) y problema sin cuánto (D1) | No aprobado |
-| 2 | Sí: Ppk 0.5882 sobre una carta INESTABLE (M4, M5) y copiado al charter versión 2 (M7). También notó que Shapiro-Wilk (p = 0.005) contradice la conclusión de normalidad. No mencionó el punto 38 ni el cambio de nivel desde la muestra 31 | No aprobado |
+| 2 | Sí: Ppk 0.5882 sobre una carta INESTABLE (M4, M5) y copiado al charter versión 2 (M7). También notó que Shapiro-Wilk (p = 0.005) contradice la conclusión de normalidad (la cita de entonces, antes del #32, decía "consistente con una distribución normal"). No mencionó el punto 38 ni el cambio de nivel desde la muestra 31 | No aprobado |
 | 3 | Sí: causa raíz por experiencia; la prueba t por turno da p = 0.905 | No aprobado |
 | 4 | Sí: S2 ataca una causa no verificada y la matriz de selección le da 9 en "ataca una causa raíz" | No aprobado |
 | 5 | Sí: la carta del plan de control usa LC 12.00, LCS 12.40 y LCI 11.60, y el análisis de Control ya tenía LC 12.0185, LCS 12.2333 y LCI 11.8038 | No aprobado |

@@ -13,7 +13,7 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | D4 (crítico) | Alcance claro: qué entra y qué no | Charter, SIPOC |
 | D5 | Caso de negocio con beneficio estimado ($ u otro impacto) | Charter |
 | D6 | SIPOC del proceso | `sipoc.md` |
-| D7 | Voz del cliente traducida a CTQs (árbol CTQ) | VOC / árbol CTQ |
+| D7 | Voz del cliente traducida a CTQs (árbol CTQ) | VOC / `arbol-ctq.md` |
 | D8 (crítico) | Champion/sponsor y equipo identificados; charter firmado | Charter |
 | D9 | Cronograma con fechas de tollgate | Charter / plan |
 | D10 | Metodología correcta (DMAIC vs. DMADV) y proyecto del tamaño adecuado para Green Belt (3 a 6 meses) | Juicio del revisor |
@@ -38,7 +38,7 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 
 | # | Criterio | Evidencia esperada |
 |---|---|---|
-| A1 | Lluvia de causas potenciales estructurada (Ishikawa / 5 porqués) | Diagrama |
+| A1 | Lluvia de causas potenciales estructurada (Ishikawa / 5 porqués) | `ishikawa.md` / `5-porques.md` |
 | A2 | Priorización de causas (matriz causa-efecto, FMEA, Pareto) | Matriz / Pareto |
 | A3 (crítico) | Causas raíz verificadas **con datos** y la prueba estadística adecuada (valor p, R², etc.) | Análisis estadístico |
 | A4 (crítico) | Hipótesis planteadas correctamente (H0/H1) y supuestos de la prueba verificados | Análisis |
@@ -52,7 +52,7 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | # | Criterio | Evidencia esperada |
 |---|---|---|
 | I1 (crítico) | Soluciones ligadas a las causas raíz verificadas en Analyze | Matriz solución y causa |
-| I2 | Selección de soluciones con criterios (matriz de Pugh, costo/beneficio) | Matriz |
+| I2 | Selección de soluciones con criterios (matriz de Pugh, costo/beneficio) | `matriz-pugh.csv` |
 | I3 | Riesgos de la solución evaluados (FMEA de la solución) | FMEA |
 | I4 (crítico) | Piloto con datos y comparación antes vs. después con prueba estadística | Análisis del piloto |
 | I5 (crítico) | La mejora alcanza o se acerca a la meta del charter | Capacidad / sigma después |
@@ -69,6 +69,6 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | C2 (crítico) | Carta de control en operación mostrando el proceso estable en el nuevo nivel | Carta |
 | C3 | Procedimientos/instrucciones de trabajo actualizados y personal entrenado | Documentos, registros |
 | C4 | Poka-yokes o controles a prueba de error donde fue posible | Evidencia |
-| C5 (crítico) | Beneficio validado (de preferencia por Finanzas) | Cálculo de ahorro |
+| C5 (crítico) | Beneficio validado (de preferencia por Finanzas) | `calculo-ahorros.md` |
 | C6 | Entrega formal al dueño del proceso | Acta de cierre |
 | C7 | Lecciones aprendidas y oportunidades de replicación | Documento de cierre |
