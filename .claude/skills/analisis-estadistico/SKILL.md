@@ -9,8 +9,24 @@ Todos los cálculos se hacen con `herramientas/sixsigma_stats.py`. **Nunca repor
 
 ## Preparación (una vez)
 
+Primero detecta el sistema operativo y usa la ruta de Python que le corresponde. En el resto del skill, `<python>` es esa ruta.
+
+| Sistema | `<python>` |
+|---|---|
+| Linux y macOS | `.venv/bin/python` |
+| Windows | `.venv\Scripts\python.exe` (en Git Bash, `.venv/Scripts/python.exe`) |
+
+Si no existe `.venv`, créalo:
+
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r herramientas/requirements.txt
+# Linux y macOS
+python3 -m venv .venv && .venv/bin/python -m pip install -r herramientas/requirements.txt
+```
+
+```powershell
+# Windows (PowerShell)
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r herramientas\requirements.txt
 ```
 
 ## Pasos
@@ -20,8 +36,9 @@ python3 -m venv .venv && .venv/bin/pip install -r herramientas/requirements.txt
 3. **Verifica supuestos** primero: normalidad para capacidad y pruebas paramétricas, estabilidad (carta de control) antes de capacidad.
 4. **Corre el comando** que corresponda:
 
-```bash
-P=".venv/bin/python herramientas/sixsigma_stats.py"
+En los ejemplos, sustituye `$P` por `<python> herramientas/sixsigma_stats.py`.
+
+```text
 $P resumen      datos.csv --col Y
 $P normalidad   datos.csv --col Y
 $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]

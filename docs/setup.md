@@ -6,9 +6,19 @@ Español: [setup.es.md](setup.es.md)
 
 * Git and Python 3.11 or later
 * On Ubuntu or Debian, also `sudo apt install python3-venv`
+* On Windows, Git for Windows (it brings Git Bash), and optionally the GitHub CLI
 * VS Code with the Claude Code extension, or Claude Code in the terminal, signed in with a Claude account
 
+## Sign in to GitHub
+
+The repository is private. Accept the invitation and sign in before cloning, in one of these ways:
+
+* GitHub CLI: run `gh auth login` and choose GitHub.com, HTTPS and the web browser
+* Git Credential Manager, included in Git for Windows: it opens the browser the first time you clone
+
 ## Clone and install
+
+### Linux and macOS
 
 ```bash
 git clone https://github.com/Lavishmxgames/sixsigma-blackbelt-agent.git
@@ -19,7 +29,30 @@ git config core.hooksPath .githooks
 scripts/check-local.sh
 ```
 
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/Lavishmxgames/sixsigma-blackbelt-agent.git
+cd sixsigma-blackbelt-agent
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r herramientas\requirements.txt
+git config core.hooksPath .githooks
+& "C:\Program Files\Git\bin\bash.exe" scripts/check-local.sh
+```
+
+* If `py` is not found, install Python with `winget install --id Python.Python.3.12 -e --source winget` and open a new terminal
+* The last command runs the tests and the document checks in Git Bash. Adjust the path if Git is installed elsewhere
+* There is no need to activate the virtual environment
+
+### Both systems
+
 * Claude Code can run these steps for you: ask it "Prepara mi entorno según docs/setup.md"
+
+## Common errors
+
+* `Authentication failed`: sign in again with `gh auth login`, then run `gh auth setup-git`
+* `Repository not found`: accept the invitation and check with `gh auth status` that you use the invited account
+* `Permission denied (publickey)`: you are using the SSH address. Clone with the HTTPS address above, or run `git remote set-url origin https://github.com/Lavishmxgames/sixsigma-blackbelt-agent.git`
 
 ## First steps with the agent
 
