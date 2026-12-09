@@ -1,6 +1,6 @@
 ---
 name: analisis-estadistico
-description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Gage R&R por ANOVA, pruebas t, ANOVA, chi-cuadrada, correlación y regresión) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
+description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Gage R&R por ANOVA, pruebas t, ANOVA, chi-cuadrada, correlación, regresión y DOE factorial 2^k) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
 ---
 
 # Análisis estadístico
@@ -34,6 +34,8 @@ $P pareada      datos.csv --antes Antes --despues Despues
 $P anova        datos.csv --col Y --grupo Maquina
 $P chi2         datos.csv --fila Turno --columna Resultado
 $P regresion    datos.csv --y Y --x X1 X2
+$P doe-diseno   --factores Temp Presion Tiempo --salida datos/doe.csv [--replicas 2] [--centros 3] [--semilla 7]
+$P doe          datos/doe.csv --y Y --factores Temp Presion Tiempo [--orden 2] [--graficas entregables/analisis/doe]
 ```
 
 Agrega `--json` para salida estructurada.
@@ -47,5 +49,6 @@ Agrega `--json` para salida estructurada.
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
 * **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
+* **DOE 2^k:** un término es significativo con p < 0.05 en la ANOVA o, sin réplicas ni gl de error, si |efecto| > ME de Lenth. Si una interacción es significativa, interpreta sus factores con la gráfica de interacción y no por separado. Curvatura significativa con puntos centrales: el modelo lineal no basta y conviene una superficie de respuesta.
 
-Si el análisis que se necesita no está en el script (p. ej. DOE factorial, Gage atributos, cartas Xbar-R o p/u), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
+Si el análisis que se necesita no está en el script (p. ej. DOE fraccionado, superficie de respuesta, Gage atributos, cartas Xbar-R o p/u), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
