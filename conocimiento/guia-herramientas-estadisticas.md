@@ -28,8 +28,8 @@
 | Continuo | 1 | I-MR |
 | Continuo | 2 a 9 | Xbar-R |
 | Continuo | ≥ 10 | Xbar-S |
-| Defectuosos (proporción) | variable | p |
-| Defectos por unidad | variable | u |
+| Defectuosos (proporción) | variable | p (`carta-p`) |
+| Defectos por unidad | variable | u (`carta-u`) |
 
 ## MSA por atributos (Kappa)
 

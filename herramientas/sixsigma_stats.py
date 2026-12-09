@@ -1015,6 +1015,137 @@ def cmd_pareto(a):
     return res
 
 
+# --------------------------------------------------- cartas p y u (atributos)
+# One row per sample, in time order. Each point gets its own limits from its own size:
+#   p chart: pbar = sum(d_i) / sum(n_i), limits pbar +- 3 sqrt(pbar (1 - pbar) / n_i)
+#   u chart: ubar = sum(c_i) / sum(n_i), limits ubar +- 3 sqrt(ubar / n_i)
+# A negative lower limit is set to 0, and on the p chart an upper limit above 1 is set to 1,
+# since a proportion can never be outside [0, 1]: the qcc R package (limits.p uses pmax(0, .) and
+# pmin(1, .)) and Minitab do the same. The cap never changes a signal, because no point can pass 1.
+# Sources: Montgomery, Introduction to Statistical Quality
+# Control, 7th ed. (2013), sections 7.2.1, 7.2.2 (variable sample size) and 7.3.1;
+# NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.3.1 and 6.3.3.2;
+# Minitab, P chart and U chart, methods and formulas.
+def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: bool) -> pd.DataFrame:
+    """Counts and sizes per sample, with the data row number (1 based) kept as the sample label."""
+    for c in (conteo, tamano):
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    datos = pd.DataFrame({"c": pd.to_numeric(df[conteo], errors="coerce"),
+                          "n": pd.to_numeric(df[tamano], errors="coerce")})
+    # The text "inf" or "-inf" becomes infinity, which is not a count or a size: it is dropped like a
+    # blank, with the same warning, as columna() does (PR #38).
+    datos = datos.where(np.isfinite(datos))
+    datos.index = datos.index + 1
+    faltantes = int(datos.isna().any(axis=1).sum())
+    if faltantes:
+        print(f"Aviso: {faltantes} filas con un valor vacío, no numérico o infinito en '{conteo}' o '{tamano}' "
+              "se ignoraron.", file=sys.stderr)
+    datos = datos.dropna()
+    if len(datos) < 2:
+        sys.exit("Error: se necesitan al menos 2 muestras para calcular límites de control.")
+    malas = list(datos.index[datos["n"] <= 0])
+    if malas:
+        sys.exit(f"Error: '{tamano}' debe ser mayor que 0. Revisa las filas de datos {malas}.")
+    malas = list(datos.index[(datos["c"] < 0) | (datos["c"] != datos["c"].round())])
+    if malas:
+        sys.exit(f"Error: '{conteo}' debe ser un conteo entero de 0 o más. Revisa las filas de datos {malas}.")
+    if tamano_entero:
+        malas = list(datos.index[datos["n"] != datos["n"].round()])
+        if malas:
+            sys.exit(f"Error: '{tamano}' debe ser un número entero de piezas. Revisa las filas de datos {malas}.")
+    return datos
+
+
+def carta_atributos(a, tipo: str) -> dict:
+    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2."""
+    if tipo == "p":
+        conteo, tamano = a.defectuosos, a.tamano
+    else:
+        conteo, tamano = a.defectos, a.unidades
+    datos = datos_atributos(leer(a.archivo), conteo, tamano, tamano_entero=(tipo == "p"))
+    c, n = datos["c"].to_numpy(dtype=float), datos["n"].to_numpy(dtype=float)
+    if tipo == "p":
+        malas = list(datos.index[c > n])
+        if malas:
+            sys.exit(f"Error: hay más defectuosos que piezas inspeccionadas en las filas de datos {malas}.")
+    if not (np.isfinite(c.sum()) and np.isfinite(n.sum())):
+        # Finite values so large that their sum overflows: no valid chart can come out of them.
+        sys.exit(f"Error: los valores de '{conteo}' o '{tamano}' son demasiado grandes para sumarlos. "
+                 "Revisa que los datos no tengan valores fuera de escala.")
+    lc = float(c.sum() / n.sum())
+    if lc == 0:
+        sys.exit(f"Error: no hay ningún {'defectuoso' if tipo == 'p' else 'defecto'} en los datos, así que "
+                 "la línea central es 0 y no se pueden calcular límites. Junta más muestras o muestras más grandes.")
+    if tipo == "p" and lc == 1:
+        sys.exit("Error: todas las piezas son defectuosas, así que p promedio es 1 y no se pueden calcular "
+                 "límites. Revisa los datos o la definición de defectuoso.")
+    sigma = np.sqrt(lc * (1 - lc) / n) if tipo == "p" else np.sqrt(lc / n)
+    tope = 1.0 if tipo == "p" else math.inf  # a proportion cannot pass 1, see the sources above
+    lcs, lci = np.minimum(tope, lc + 3 * sigma), np.maximum(0.0, lc - 3 * sigma)
+    valores = c / n
+    muestras = [int(m) for m in datos.index]
+
+    def tam(x):
+        return int(x) if float(x).is_integer() else r(x, 6)
+
+    fuera = [{"muestra": muestras[i], "n": tam(n[i]), tipo: r(valores[i], 6),
+              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)}
+             for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
+    corridas = [muestras[i] for i in corridas_mismo_lado(valores, lc)]
+    tamanos = sorted(set(n.tolist()))
+    if len(tamanos) == 1:
+        carta = {"LC": r(lc, 6), "LCS": r(lcs[0], 6), "LCI": r(lci[0], 6)}
+        tamano_txt = tam(tamanos[0])
+    else:
+        carta = {"LC": r(lc, 6), "limites_por_tamano": [
+            {"n": tam(t), "LCS": r(min(tope, lc + 3 * s), 6), "LCI": r(max(0.0, lc - 3 * s), 6)}
+            for t in tamanos
+            for s in [math.sqrt(lc * (1 - lc) / t) if tipo == "p" else math.sqrt(lc / t)]]}
+        tamano_txt = f"variable ({tam(tamanos[0])} a {tam(tamanos[-1])})"
+    avisos = []
+    if len(valores) < 20:
+        avisos.append(f"Solo hay {len(valores)} muestras; se recomiendan 20 a 25 o más para fijar límites confiables.")
+    estable = not fuera and not corridas
+    res = {"tipo": tipo, "muestras": len(valores),
+           ("tamano_muestra" if tipo == "p" else "unidades_por_muestra"): tamano_txt,
+           ("total_inspeccionado" if tipo == "p" else "total_unidades"): tam(n.sum()),
+           ("total_defectuosos" if tipo == "p" else "total_defectos"): int(c.sum()),
+           f"carta_{tipo}": carta,
+           "regla1_puntos_fuera_de_limites": fuera or "ninguno",
+           "regla2_9_seguidos_mismo_lado_termina_en_muestra": corridas or "ninguno"}
+    if avisos:
+        res["avisos"] = avisos
+    res["conclusion"] = ("Proceso estable (sin señales de causas especiales)" if estable
+                         else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad")
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.ticker import MaxNLocator
+        fig, ax = plt.subplots(figsize=(10, 4))
+        i = np.array(muestras)  # same labels as the text output
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.plot(i, valores, "o-", ms=3)
+        ax.axhline(lc, c="g")
+        for lim_ in (lcs, lci):
+            ax.plot(i, lim_, ls="--", c="r", drawstyle="steps-mid")
+        ax.set_title(f"Carta {tipo}: {conteo} / {tamano}")
+        ax.set_xlabel("Muestra (fila de datos, en orden del archivo)")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
+def cmd_carta_p(a):
+    return carta_atributos(a, "p")
+
+
+def cmd_carta_u(a):
+    return carta_atributos(a, "u")
+
+
 # ----------------------------------------------------------------------- CLI
 def main():
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
@@ -1060,6 +1191,14 @@ def main():
     s.add_argument("--fila", required=True); s.add_argument("--columna", required=True)
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
     s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
+    s = nuevo("carta-p", cmd_carta_p, "Carta de control p (proporción de defectuosos, tamaño variable)")
+    s.add_argument("--defectuosos", required=True, help="Columna con el número de piezas defectuosas por muestra")
+    s.add_argument("--tamano", required=True, help="Columna con el número de piezas inspeccionadas por muestra")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
+    s = nuevo("carta-u", cmd_carta_u, "Carta de control u (defectos por unidad, tamaño variable)")
+    s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
+    s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
 
     s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
     s.add_argument("--categoria", required=True)
