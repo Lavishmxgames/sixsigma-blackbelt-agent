@@ -340,6 +340,321 @@ def cmd_regresion(a):
     return res
 
 
+# --------------------------------------------- DOE factorial completo 2^k
+# Two level full factorial designs: generation of the run sheet and analysis of the results.
+# References:
+# * Effects, coefficients and sums of squares of a 2^k design: effect = contrast / (n 2^(k-1)),
+#   coefficient = effect / 2, SS = contrast^2 / (n 2^k) = N_f * coefficient^2 (Montgomery, Design
+#   and Analysis of Experiments, 8th ed., sec. 6.2 to 6.4, eq. 6.22 and 6.23).
+# * Center points: the model keeps the intercept at the mean of the factorial runs and adds a
+#   center point indicator; SS_curvature = n_F n_C (ybar_F - ybar_C)^2 / (n_F + n_C) with 1 df
+#   (Montgomery, sec. 6.8; Minitab, Analyze Factorial Design, "Curvature" row).
+# * Pure error and lack of fit: SS_PE pools the variation inside each repeated design point
+#   (Montgomery, sec. 11.4.1; NIST/SEMATECH e-Handbook 4.4.4.3).
+# * Unreplicated designs without error df: Lenth's pseudo standard error, s0 = 1.5 median|c|,
+#   PSE = 1.5 median{|c| : |c| < 2.5 s0}, ME = t(0.975, m/3) PSE and
+#   SME = t((1 + 0.95^(1/m)) / 2, m/3) PSE (Lenth, Technometrics 31(4), 1989, pp. 469-473;
+#   Montgomery, sec. 6.5). Minitab uses the same PSE in its Pareto chart of effects.
+# * Worked examples used in the tests: NIST/SEMATECH e-Handbook of Statistical Methods,
+#   sec. 5.4.7.1 (ceramic strength 2^5) and sec. 5.5.9 (defective springs 2^3, Box and Bisgaard
+#   1987), https://www.itl.nist.gov/div898/handbook/pri/section4/pri471.htm and
+#   https://www.itl.nist.gov/div898/handbook/pri/section5/pri59.htm; Montgomery, Example 6.1
+#   (plasma etch 2^3 with 2 replicates).
+DOE_K_MAX = 7  # 128 runs per replicate; beyond this a fractional design is the usual choice
+DOE_TOL = 1e-9
+
+
+def _doe_terminos(factores: list[str], orden: int) -> list[tuple[int, ...]]:
+    """Main effects and interactions up to `orden`, in the usual order (A, B, AB, ...)."""
+    from itertools import combinations
+    return [c for o in range(1, orden + 1) for c in combinations(range(len(factores)), o)]
+
+
+def _doe_nombre(factores: list[str], termino: tuple[int, ...]) -> str:
+    return "*".join(factores[i] for i in termino)
+
+
+def _doe_validar_k(k: int) -> None:
+    if k < 2:
+        sys.exit("Error: un DOE factorial necesita al menos 2 factores. Con 1 factor usa 'prueba-t' o 'anova'.")
+    if k > DOE_K_MAX:
+        sys.exit(f"Error: {k} factores dan {2 ** k} corridas por réplica. El máximo es {DOE_K_MAX} factores; "
+                 "con más factores usa un diseño fraccionado o un tamizado previo.")
+
+
+def cmd_doe_diseno(a):
+    factores = a.factores
+    _doe_validar_k(len(factores))
+    if len(set(factores)) != len(factores) or a.y in factores:
+        sys.exit("Error: los nombres de los factores y de la respuesta deben ser distintos.")
+    if a.replicas < 1 or a.centros < 0:
+        sys.exit("Error: --replicas debe ser ≥ 1 y --centros ≥ 0.")
+    salida_csv = Path(a.salida)
+    if salida_csv.exists():
+        sys.exit(f"Error: '{salida_csv}' ya existe. Elige otro nombre para no borrar datos capturados.")
+    k = len(factores)
+    # Standard (Yates) order: the first factor alternates fastest.
+    base = [[1 if (i >> j) & 1 else -1 for j in range(k)] for i in range(2 ** k)]
+    filas = [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
+    df = pd.DataFrame(filas, columns=factores)
+    df.insert(0, "OrdenEstandar", np.arange(1, len(df) + 1))
+    rng = np.random.default_rng(a.semilla)
+    df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
+    df[a.y] = np.nan
+    df = df.sort_values("OrdenCorrida")
+    salida_csv.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(salida_csv, index=False)
+    return {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
+            "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": a.semilla, "archivo": str(salida_csv),
+            "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
+                             "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+
+
+def _doe_codificar(df: pd.DataFrame, factores: list[str]) -> tuple[pd.DataFrame, dict]:
+    """Codes each factor to -1, 0, +1 with (x - middle) / half range. Already coded columns stay the same."""
+    codigos, conversion = pd.DataFrame(index=df.index), {}
+    for f in factores:
+        x = pd.to_numeric(df[f], errors="coerce")
+        if x.isna().any():
+            sys.exit(f"Error: el factor '{f}' tiene celdas vacías o no numéricas. Usa -1 y +1 (y 0 para puntos "
+                     "centrales) o los valores numéricos de los niveles.")
+        bajo, alto = float(x.min()), float(x.max())
+        if alto - bajo <= DOE_TOL:
+            sys.exit(f"Error: el factor '{f}' tiene un solo nivel; un factor del DOE necesita dos.")
+        c = (x - (bajo + alto) / 2) / ((alto - bajo) / 2)
+        redondo = c.round()
+        if not (np.abs(c - redondo) < 1e-6).all():
+            sys.exit(f"Error: el factor '{f}' tiene niveles que no son bajo, alto o el punto medio exacto "
+                     f"({sorted(x.unique().tolist())}). Un DOE de 2 niveles solo admite esos tres valores.")
+        codigos[f] = redondo.astype(int)
+        if not (math.isclose(bajo, -1) and math.isclose(alto, 1)):
+            conversion[f] = {"-1": bajo, "+1": alto}
+    return codigos, conversion
+
+
+def _doe_lenth(efectos: np.ndarray, alfa: float) -> dict:
+    m = len(efectos)
+    c = np.abs(efectos)
+    s0 = 1.5 * np.median(c)
+    pse = 1.5 * np.median(c[c < 2.5 * s0]) if (c < 2.5 * s0).any() else 0.0
+    if pse <= 0:
+        return {"PSE": 0.0, "ME": None, "SME": None}
+    d = m / 3
+    me = stats.t.ppf(1 - alfa / 2, d) * pse
+    sme = stats.t.ppf((1 + (1 - alfa) ** (1 / m)) / 2, d) * pse
+    return {"PSE": pse, "ME": me, "SME": sme, "gl": d}
+
+
+def cmd_doe(a):
+    import statsmodels.api as sm
+    factores = a.factores
+    k = len(factores)
+    _doe_validar_k(k)
+    df = leer(a.archivo)
+    for c in [*factores, a.y]:
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    y = pd.to_numeric(df[a.y], errors="coerce")
+    faltantes = int(y.isna().sum())
+    if faltantes:
+        print(f"Aviso: {faltantes} corridas sin respuesta en '{a.y}' se ignoraron.", file=sys.stderr)
+    df = df.loc[y.notna()]
+    y = y.loc[y.notna()].astype(float)
+    if len(df) == 0:
+        sys.exit(f"Error: la columna '{a.y}' no tiene respuestas numéricas.")
+    x, conversion = _doe_codificar(df, factores)
+
+    centro = (x == 0).all(axis=1)
+    factorial = (x != 0).all(axis=1)
+    if not (centro | factorial).all():
+        sys.exit("Error: hay corridas con unos factores en 0 y otros en ±1. Solo se admiten puntos factoriales "
+                 "(todos en ±1) y puntos centrales (todos en 0).")
+    xf = x.loc[factorial]
+    celdas = xf.groupby(factores).size()
+    if len(celdas) < 2 ** k:
+        sys.exit(f"Error: faltan combinaciones del diseño: hay {len(celdas)} de {2 ** k}. Revisa las corridas "
+                 "perdidas o sin respuesta; un factorial completo necesita todas.")
+    if celdas.nunique() != 1:
+        detalle = ", ".join(f"{dict(zip(factores, comb))}: {n}" for comb, n in celdas.items() if n != celdas.max())
+        sys.exit(f"Error: el diseño no está balanceado (réplicas distintas por combinación). Combinaciones con "
+                 f"menos réplicas: {detalle}. Repite las corridas que faltan o analiza solo las réplicas completas.")
+    replicas = int(celdas.iloc[0])
+    n_f, n_c = int(factorial.sum()), int(centro.sum())
+
+    orden = a.orden if a.orden is not None else k
+    if not 1 <= orden <= k:
+        sys.exit(f"Error: --orden debe estar entre 1 y {k}.")
+    terminos = _doe_terminos(factores, orden)
+    nombres = [_doe_nombre(factores, t) for t in terminos]
+    X = pd.DataFrame({nm: x[[factores[i] for i in t]].prod(axis=1).astype(float) for nm, t in zip(nombres, terminos)},
+                     index=x.index)
+    if n_c:
+        X["PtCentral"] = centro.astype(float)
+    X.insert(0, "Constante", 1.0)
+    n, p = len(y), X.shape[1]
+    gl_e = n - p
+    ss_t = float(((y - y.mean()) ** 2).sum())
+    if ss_t <= DOE_TOL * max(1.0, float((y ** 2).sum())):
+        sys.exit(f"Error: la respuesta '{a.y}' no varía entre corridas; no hay efectos que estimar.")
+
+    modelo = sm.OLS(y, X).fit()
+    coef = modelo.params
+    efectos = {nm: 2 * float(coef[nm]) for nm in nombres}
+    ss = {nm: n_f * float(coef[nm]) ** 2 for nm in nombres}  # orthogonal columns, Montgomery eq. 6.23
+    ss_curv = None
+    if n_c:
+        yf, yc = y.loc[factorial].mean(), y.loc[centro].mean()
+        ss_curv = n_f * n_c * (yf - yc) ** 2 / (n_f + n_c)
+    ss_e = float((modelo.resid ** 2).sum())
+    ms_e = ss_e / gl_e if gl_e > 0 else None
+
+    res = {"tipo": f"DOE factorial completo 2^{k}", "respuesta": a.y,
+           "diseno": {"factores": factores, "replicas": replicas, "corridas_factoriales": n_f,
+                      "puntos_centrales": n_c, "orden_maximo_del_modelo": orden}}
+    if conversion:
+        res["codificacion"] = conversion
+    tabla = []
+    for nm in nombres:
+        # "+ 0.0" turns a rounded -0.0 into 0.0
+        fila = {"termino": nm, "efecto": r(efectos[nm]) + 0.0, "coef": r(coef[nm]) + 0.0, "SS": r(ss[nm]) + 0.0}
+        tabla.append(fila)
+
+    if ms_e is not None and ms_e > DOE_TOL * ss_t:
+        se = math.sqrt(ms_e / n_f)  # standard error of a coefficient
+        for fila, nm in zip(tabla, nombres):
+            f_val = ss[nm] / ms_e
+            pv = float(stats.f.sf(f_val, 1, gl_e))
+            fila.update({"t": r(coef[nm] / se), "F": r(f_val), "p": r(pv, 6), "significativo": bool(pv < ALFA)})
+        anova = {"error": {"gl": gl_e, "SS": r(ss_e), "MS": r(ms_e)}, "total": {"gl": n - 1, "SS": r(ss_t)}}
+        if ss_curv is not None:
+            p_curv = float(stats.f.sf(ss_curv / ms_e, 1, gl_e))
+            anova["curvatura"] = {"gl": 1, "SS": r(ss_curv), "F": r(ss_curv / ms_e), "p": r(p_curv, 6),
+                                  "conclusion": "Hay curvatura: el modelo lineal no basta en el centro; considera "
+                                                "una superficie de respuesta" if p_curv < ALFA
+                                  else "Sin evidencia de curvatura en el centro del diseño"}
+        # Pure error: replicated design points (factorial cells and the center group).
+        grupos = y.groupby([x[f] for f in factores])
+        ss_pe = float(sum(((g - g.mean()) ** 2).sum() for _, g in grupos))
+        gl_pe = int(sum(len(g) - 1 for _, g in grupos))
+        gl_lof = gl_e - gl_pe
+        if gl_pe > 0 and gl_lof > 0 and ss_pe > 0:
+            ss_lof = ss_e - ss_pe
+            p_lof = float(stats.f.sf((ss_lof / gl_lof) / (ss_pe / gl_pe), gl_lof, gl_pe))
+            anova["falta_de_ajuste"] = {"gl": gl_lof, "SS": r(ss_lof), "p": r(p_lof, 6)}
+            anova["error_puro"] = {"gl": gl_pe, "SS": r(ss_pe)}
+        res["metodo_significancia"] = f"ANOVA con {gl_e} gl de error, F = MS término / MS error"
+        res["anova"] = anova
+        res["S"] = r(math.sqrt(ms_e))
+        res["R2"] = r(1 - ss_e / ss_t)
+        res["R2_ajustado"] = r(1 - ms_e / (ss_t / (n - 1)))
+        res["normalidad_residuos"] = (prueba_normalidad(modelo.resid.values)["conclusion"] if gl_e >= 3
+                                      else "Pocos grados de libertad de error para evaluar normalidad")
+        umbral, etiqueta = stats.t.ppf(1 - ALFA / 2, gl_e), "t crítico"
+        estandarizados = {nm: coef[nm] / se for nm in nombres}
+    else:
+        if ms_e is not None:
+            print("Aviso: el modelo ajusta los datos sin error (residuos en cero); se usa el método de Lenth.",
+                  file=sys.stderr)
+        lenth = _doe_lenth(np.array([efectos[nm] for nm in nombres]), ALFA)
+        if lenth["ME"] is None:
+            sys.exit("Error: el pseudo error estándar de Lenth es 0 (la mayoría de los efectos valen 0). "
+                     "Revisa los datos; no se puede juzgar la significancia.")
+        for fila, nm in zip(tabla, nombres):
+            fila.update({"t_Lenth": r(efectos[nm] / lenth["PSE"]),
+                         "significativo": bool(abs(efectos[nm]) > lenth["ME"])})
+        res["metodo_significancia"] = ("Sin réplicas ni gl de error: método de Lenth (PSE). Un efecto es "
+                                       "significativo si |efecto| > ME; si además supera SME, la evidencia es fuerte.")
+        res["lenth"] = {"PSE": r(lenth["PSE"]), "gl": r(lenth["gl"], 2), "ME": r(lenth["ME"]), "SME": r(lenth["SME"])}
+        if n_c:
+            res["curvatura"] = ("No se puede probar con un solo punto central y el modelo completo; "
+                                "agrega puntos centrales o usa --orden menor.")
+        umbral, etiqueta = lenth["ME"] / lenth["PSE"], "ME de Lenth / PSE"
+        estandarizados = {nm: efectos[nm] / lenth["PSE"] for nm in nombres}
+
+    res["efectos"] = tabla
+    significativos = [f["termino"] for f in tabla if f["significativo"]]
+    res["terminos_significativos"] = significativos or "ninguno"
+    res["ecuacion_codificada"] = f"{a.y} = {r(coef['Constante'])}" + "".join(
+        f" {'+' if r(coef[nm]) >= 0 else '-'} {r(abs(coef[nm]))}·{nm}" for nm in nombres)
+    res["nota"] = ("Interpreta primero las interacciones significativas con su gráfica: si A*B es significativa, "
+                   "el efecto de A depende del nivel de B. Quita los términos de orden alto que no aporten "
+                   "(por ejemplo --orden 2) y vuelve a correr para tener más gl de error.")
+    if a.graficas:
+        res["graficas"] = _doe_graficas(Path(a.graficas), factores, x.loc[factorial], y.loc[factorial],
+                                        y.loc[centro] if n_c else None, nombres, efectos, estandarizados,
+                                        umbral, etiqueta, a.y)
+    return res
+
+
+def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estandarizados, umbral, etiqueta, ny):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    carpeta.mkdir(parents=True, exist_ok=True)
+    rutas = {}
+    k = len(factores)
+    media = yf.mean()
+    lo, hi = float(yf.min()), float(yf.max())
+
+    # Main effects: mean response at each level of each factor.
+    fig, ejes = plt.subplots(1, k, figsize=(2.6 * k + 1, 3.4), sharey=True)
+    for ax, f in zip(ejes, factores):
+        m = yf.groupby(xf[f]).mean()
+        ax.plot([-1, 1], [m[-1], m[1]], "o-")
+        ax.axhline(media, ls="--", c="gray", lw=0.8)
+        if yc is not None:
+            ax.plot([0], [yc.mean()], "s", c="r", ms=5)
+        ax.set_xticks([-1, 1]); ax.set_title(f); ax.set_xlim(-1.4, 1.4)
+    ejes[0].set_ylabel(f"Media de {ny}")
+    fig.suptitle("Gráfica de efectos principales"); fig.tight_layout()
+    rutas["efectos_principales"] = str(carpeta / "doe_efectos_principales.png")
+    fig.savefig(rutas["efectos_principales"], dpi=120); plt.close(fig)
+
+    # Interactions: one panel per pair, lines for each level of the second factor.
+    pares = [(i, j) for i in range(k) for j in range(i + 1, k)]
+    cols = min(3, len(pares)); filas = math.ceil(len(pares) / cols)
+    fig, ejes = plt.subplots(filas, cols, figsize=(3.6 * cols, 3.2 * filas), squeeze=False)
+    for ax, (i, j) in zip(ejes.flat, pares):
+        m = yf.groupby([xf[factores[i]], xf[factores[j]]]).mean()
+        for nivel, estilo in ((-1, "o-"), (1, "s--")):
+            ax.plot([-1, 1], [m[(-1, nivel)], m[(1, nivel)]], estilo, label=f"{factores[j]} = {nivel:+d}")
+        ax.set_xticks([-1, 1]); ax.set_xlabel(factores[i]); ax.set_title(f"{factores[i]}*{factores[j]}")
+        ax.set_ylim(lo - 0.05 * (hi - lo), hi + 0.05 * (hi - lo)); ax.legend(fontsize=7)
+    for ax in list(ejes.flat)[len(pares):]:
+        ax.axis("off")
+    fig.suptitle(f"Gráfica de interacciones (media de {ny})"); fig.tight_layout()
+    rutas["interacciones"] = str(carpeta / "doe_interacciones.png")
+    fig.savefig(rutas["interacciones"], dpi=120); plt.close(fig)
+
+    # Pareto of standardized effects with the reference line.
+    orden = sorted(nombres, key=lambda nm: abs(estandarizados[nm]))
+    fig, ax = plt.subplots(figsize=(7, 0.35 * len(nombres) + 1.5))
+    ax.barh(orden, [abs(estandarizados[nm]) for nm in orden],
+            color=["tab:red" if abs(estandarizados[nm]) > umbral else "tab:blue" for nm in orden])
+    ax.axvline(umbral, ls="--", c="k", label=f"{etiqueta} = {umbral:.3g}")
+    ax.set_xlabel("|efecto estandarizado|"); ax.set_title(f"Pareto de efectos estandarizados (α = {ALFA})")
+    ax.legend(); fig.tight_layout()
+    rutas["pareto"] = str(carpeta / "doe_pareto_efectos.png")
+    fig.savefig(rutas["pareto"], dpi=120); plt.close(fig)
+
+    # Normal probability plot of the effects (Daniel's plot).
+    e = np.array([efectos[nm] for nm in nombres])
+    idx = np.argsort(e)
+    m = len(e)
+    z = stats.norm.ppf((np.arange(1, m + 1) - 0.5) / m)
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    ax.plot(e[idx], z, "o")
+    for pos, i in enumerate(idx):
+        if abs(estandarizados[nombres[i]]) > umbral:
+            ax.annotate(nombres[i], (e[i], z[pos]), xytext=(4, 2), textcoords="offset points", fontsize=8, c="tab:red")
+    ax.axvline(0, c="gray", lw=0.8)
+    ax.set_xlabel("Efecto"); ax.set_ylabel("Cuantil normal"); ax.set_title("Gráfica normal de efectos")
+    fig.tight_layout()
+    rutas["normal_efectos"] = str(carpeta / "doe_normal_efectos.png")
+    fig.savefig(rutas["normal_efectos"], dpi=120); plt.close(fig)
+    return rutas
+
+
 # ----------------------------------------------------------------------- CLI
 def main():
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
@@ -376,6 +691,16 @@ def main():
     s.add_argument("--fila", required=True); s.add_argument("--columna", required=True)
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
     s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
+
+    # DOE 2^k
+    s = nuevo("doe-diseno", cmd_doe_diseno, "Genera la hoja de corridas de un factorial 2^k", archivo=False)
+    s.add_argument("--factores", nargs="+", required=True); s.add_argument("--salida", required=True)
+    s.add_argument("--replicas", type=int, default=1); s.add_argument("--centros", type=int, default=0)
+    s.add_argument("--semilla", type=int); s.add_argument("--y", default="Y")
+    s = nuevo("doe", cmd_doe, "Analiza un factorial 2^k: efectos, ANOVA, Lenth y gráficas")
+    s.add_argument("--y", required=True); s.add_argument("--factores", nargs="+", required=True)
+    s.add_argument("--orden", type=int, help="Orden máximo de interacción en el modelo (por defecto, todas)")
+    s.add_argument("--graficas", help="Carpeta donde guardar las gráficas PNG")
 
     a = ap.parse_args()
     salida(a.fn(a), a.json)
