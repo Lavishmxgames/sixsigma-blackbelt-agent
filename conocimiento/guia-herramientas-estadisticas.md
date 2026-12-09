@@ -17,6 +17,23 @@
 | Improve | Lluvia de soluciones, Pugh, DOE, FMEA de la solución, piloto + antes/después |
 | Control | Plan de control, cartas de control (I-MR, Xbar-R, p, u), poka-yoke, procedimientos |
 
+## Capacidad con datos no normales
+
+Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar muy lejos de la realidad, sobre todo en las colas. Es común en tiempos, planitud, rugosidad y otras Y que no pueden bajar de 0.
+
+| Método | Cuándo | Opción de `capacidad` |
+|---|---|---|
+| Transformación Box-Cox | Datos mayores que 0, y los datos transformados sí son normales | `--transformacion box-cox` |
+| Percentiles (ISO 22514-2) | Una distribución ajusta bien (lognormal, Weibull, gamma) | `--percentiles` |
+
+* Box-Cox transforma los datos y los límites con el mismo λ y luego usa las fórmulas normales. Si el intervalo de λ incluye 0, el logaritmo (`--lambda 0`) es más fácil de explicar.
+* El método de percentiles cambia 6σ por la distancia entre los percentiles 0.135 % y 99.865 % de la distribución ajustada, y la media por la mediana. Solo da Pp y Ppk.
+* Los dos métodos no dan el mismo índice, porque miden en escalas distintas. Reporta el método y compara también las PPM esperadas.
+* Se recomiendan al menos 100 datos: con menos, las colas se extrapolan y el índice es poco preciso.
+* Si el intervalo de λ llega a los dos extremos (de -5 a 5), los datos no permiten estimar λ: usa la capacidad normal o `--lambda 1`.
+* Con valores de 0 o menos ninguno de los dos métodos corrige la falta de normalidad: Box-Cox no aplica y `--percentiles` solo puede usar la normal, que da el mismo Pp y Ppk que la capacidad normal. Hace falta otra distribución (Johnson o con umbral) que el script no tiene: pide ayuda al Black Belt. No sumes una constante a los datos sin una justificación física: cambia el resultado.
+* Si el campo `advertencia` dice que hay más piezas fuera de especificación de las que el modelo espera, o que ninguna distribución ajusta bien, las colas son más pesadas que el modelo y el índice es optimista: no lo reportes como confiable.
+
 ## Cartas de control
 
 * Xbar-R y Xbar-S necesitan subgrupos racionales: piezas hechas casi al mismo tiempo y en las mismas condiciones, para que la variación dentro del subgrupo sea solo la común.
@@ -68,4 +85,49 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 * Verifica normalidad antes de pruebas paramétricas y de capacidad normal; si no es normal, considera transformación o pruebas no paramétricas.
 * Normalidad con dos pruebas, Anderson-Darling y Shapiro-Wilk. Si no coinciden, el resultado es no concluyente: no asumas normalidad, revisa la gráfica de probabilidad y los datos atípicos, y confirma con un método no paramétrico o una transformación. Con más de 5000 datos solo corre Anderson-Darling, porque el valor p de Shapiro-Wilk solo es válido hasta n = 5000.
 * p < α → se rechaza H0. "No rechazar" no es lo mismo que "probar que son iguales".
-* Revisa el tamaño de muestra: con pocos datos, no encontrar diferencia no dice mucho.
+* Revisa el tamaño de muestra con `tamano-muestra`: con pocos datos, no encontrar diferencia no dice mucho.
+
+## DOE factorial 2^k (Improve)
+
+Comandos `doe-diseno` y `doe` de `herramientas/sixsigma_stats.py`.
+
+| Cuándo | Para qué |
+|---|---|
+| Improve, después de verificar las X vitales en Analyze | Encontrar los niveles de 2 a 7 factores que mejoran la Y y ver si interactúan (criterio I7) |
+| Antes de fijar parámetros del piloto (I4) | Saber qué combinación de niveles llevar al piloto |
+| Cuando una prueba de un solo factor no explica la Y | Revisar si el efecto de un factor depende del nivel de otro |
+
+* Primero `doe-diseno`: genera la hoja de corridas en orden aleatorio (el script muestra la `semilla` usada y con `--semilla` se repite el mismo orden). Se guarda en `.csv` o `.xlsx`. Se corre en ese orden y se anota la Y.
+* Factores en -1 (bajo) y +1 (alto); 0 para puntos centrales. Si la hoja trae valores reales (150 y 200 °C), el script los codifica solo.
+* Con réplicas o puntos centrales hay ANOVA con valores p. Sin réplicas y con el modelo completo no hay error; el script usa el método de Lenth.
+* Puntos centrales (3 a 5) prueban la curvatura sin repetir todo el diseño. Solo sirven si todos los factores son numéricos. Los factores de texto (proveedor A y B) todavía no se admiten: codifícalos como -1 y +1.
+* Quita los términos de orden alto que no aporten con `--orden 2` y vuelve a correr: ganan gl de error.
+* El diseño debe estar completo y balanceado. Si falta una corrida, se repite; el script no estima con huecos.
+* Más de 7 factores o pocas corridas posibles: diseño fraccionado, que este script todavía no genera.
+
+## Tamaño de muestra y potencia
+
+Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
+
+| Cuándo | Para qué |
+|---|---|
+| Measure, plan de datos (M1) | Decidir cuántos datos juntar para estimar la media de la línea base (`margen`) o para comparar estratos después |
+| Analyze, antes de una prueba de hipótesis | Saber si los datos alcanzan para detectar la diferencia que importa |
+| Analyze, después de "no se rechaza H0" | Calcular la potencia lograda con el n que se usó (`--n`). Si es baja, la conclusión es "no sabemos", no "no hay diferencia" |
+| Improve, diseño del piloto (I4) | Fijar cuántas piezas o días medir antes y después |
+
+| Prueba que se hará | `--prueba` | Datos que pide |
+|---|---|---|
+| t 1 muestra vs. objetivo | `t1` | `--diferencia`, `--sigma` |
+| t pareada (antes y después en la misma pieza) | `pareada` | `--diferencia`, `--sigma` de las diferencias |
+| t 2 muestras | `t2` | `--diferencia`, `--sigma` (n por grupo) |
+| ANOVA de 1 factor | `anova` | `--grupos`, `--diferencia` entre la media más alta y la más baja, `--sigma` |
+| 1 proporción | `prop1` | `--p0` referencia, `--p1` valor a detectar |
+| 2 proporciones | `prop2` | `--p1`, `--p2` |
+| Estimar una media con margen de error | `margen` | `--sigma`, `--margen` |
+
+* Valores usuales: α = 0.05 y potencia 0.80. Usa `--unilateral` solo si la dirección se decidió antes de ver los datos.
+* La diferencia a detectar es la mínima que tiene valor para el negocio. La sigma sale de un piloto o de datos históricos, nunca se inventa.
+* Las pruebas t y ANOVA usan la potencia exacta (t y F no centrales). Las proporciones usan la aproximación normal; con n·p < 5 el script avisa.
+* La prueba de 1 proporción de Minitab es exacta (binomial) por defecto y con n chico tiene menos potencia que la aproximación normal del script, igual que la fórmula de potencia de Minitab. Ejemplos: de 0.5 a 0.65 el script da 85 y la binomial exacta necesita 90; de 0.10 a 0.30 da 24 y necesita 29. Con n chico, suma unos datos o confirma con un método exacto.
+* Cada prueba usa solo sus opciones: si das una que no le aplica (por ejemplo `--unilateral` con `anova` o `margen`, `--potencia` con `margen`, `--grupos` con una t), el script se detiene con un error en vez de ignorarla.

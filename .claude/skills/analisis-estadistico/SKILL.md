@@ -1,6 +1,6 @@
 ---
 name: analisis-estadistico
-description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Xbar-R y Xbar-S, p y u, Gage R&R por ANOVA, concordancia por atributos con Kappa, pruebas t, ANOVA, chi-cuadrada, correlación y regresión) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
+description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Xbar-R y Xbar-S, p y u, Gage R&R por ANOVA, concordancia por atributos con Kappa, pruebas t, ANOVA, chi-cuadrada, correlación, regresión y DOE factorial 2^k) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
 ---
 
 # Análisis estadístico
@@ -34,6 +34,11 @@ py -3 -m venv .venv
 1. **Elige la herramienta** según el tipo de Y y de X: `conocimiento/guia-herramientas-estadisticas.md`.
 2. **Revisa los datos** (`proyectos/<proyecto>/datos/`, CSV o Excel): columnas, unidades, faltantes, valores raros. Pregunta antes de eliminar datos atípicos.
 3. **Verifica supuestos** primero: normalidad para capacidad y pruebas paramétricas, estabilidad (carta de control) antes de capacidad.
+   * Si la normalidad no está verificada, `capacidad` lo dice en el campo `sugerencia`. Calcula la capacidad también con `--transformacion box-cox` o con `--percentiles` y reporta el método usado. Cómo elegir: `conocimiento/guia-herramientas-estadisticas.md`, sección "Capacidad con datos no normales".
+   * Box-Cox necesita datos y límites mayores que 0; si no, el script se detiene y lo explica. Revisa que los datos transformados sí sean normales (`normalidad_datos_transformados`).
+   * `--percentiles` sin nombre ajusta normal, lognormal, Weibull y gamma y usa la de menor Anderson-Darling; para forzar una, escribe su nombre. Solo da Pp y Ppk.
+   * Con valores de 0 o menos solo queda la normal: `--percentiles` da lo mismo que la capacidad normal y el script lo dice. No lo presentes como un método para datos no normales.
+   * Lee siempre `advertencia`: avisa si hay más piezas fuera de especificación de las que el modelo espera o si ninguna distribución ajusta bien. Con `lectura_lambda` que dice que λ no se puede estimar, no uses Box-Cox.
 4. **Corre el comando** que corresponda:
 
 En los ejemplos, sustituye `$P` por `<python> herramientas/sixsigma_stats.py`.
@@ -42,6 +47,7 @@ En los ejemplos, sustituye `$P` por `<python> herramientas/sixsigma_stats.py`.
 $P resumen      datos.csv --col Y
 $P normalidad   datos.csv --col Y
 $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]
+$P capacidad    datos.csv --col Y --lse 15 --transformacion box-cox [--lambda 0] | --percentiles [lognormal|weibull|gamma|normal]
 $P sigma        --defectos 37 --unidades 1200 --oportunidades 1
 $P carta-p      muestras.csv --defectuosos Defectuosos --tamano Inspeccionadas [--grafica salida.png]
 $P carta-u      muestras.csv --defectos Defectos --unidades Unidades [--grafica salida.png]
@@ -56,6 +62,12 @@ $P pareada      datos.csv --antes Antes --despues Despues
 $P anova        datos.csv --col Y --grupo Maquina
 $P chi2         datos.csv --fila Turno --columna Resultado
 $P regresion    datos.csv --y Y --x X1 X2
+$P tamano-muestra --prueba t2 --diferencia 0.5 --sigma 1 [--n 30]       # t1, pareada, t2, anova
+$P tamano-muestra --prueba prop2 --p1 0.10 --p2 0.05                    # prop1 usa --p0 y --p1
+$P tamano-muestra --prueba anova --grupos 3 --diferencia 2 --sigma 1.5
+$P tamano-muestra --prueba margen --sigma 1.2 --margen 0.5             # estimar una media
+$P doe-diseno   --factores Temp Presion Tiempo --salida datos/doe.csv [--replicas 2] [--centros 3] [--semilla 7]
+$P doe          datos/doe.csv --y Y --factores Temp Presion Tiempo [--orden 2] [--graficas entregables/analisis/doe]
 $P pareto       datos.csv --categoria Defecto [--cantidad Piezas] [--grafica pareto.png]
 ```
 
@@ -67,12 +79,14 @@ Agrega `--json` para salida estructurada.
 
 ## Criterios de referencia
 
+* **Tamaño de muestra:** potencia ≥ 0.80 (0.90 si el error es caro). La diferencia a detectar la define el negocio, no la estadística, y la sigma sale de un piloto o de datos históricos. Si una prueba no encuentra diferencia, corre `tamano-muestra` con `--n` para ver la potencia lograda antes de concluir "no hay efecto".
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
 * **Kappa** (MSA por atributos): ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable. Si cualquier evaluador queda debajo de 0.7 (contra el estándar o consigo mismo), el sistema es NO ACEPTABLE aunque el global sea bueno. Ver cómo leerlo en `conocimiento/guia-herramientas-estadisticas.md`.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
 * **Cartas Xbar-R y Xbar-S:** el archivo va en orden de tiempo, una fila por medición y una columna que identifica el subgrupo. Cada subgrupo es un bloque de filas seguidas con la misma etiqueta: si una etiqueta reaparece más adelante (por ejemplo lotes que reinician cada día), el script se detiene y hay que hacer las etiquetas únicas, por ejemplo con la fecha. Lee primero la carta R o S: si tiene señales, los límites de la Xbar no son confiables. Xbar-R exige subgrupos del mismo tamaño; con tamaños distintos usa Xbar-S, que da límites por tamaño.
 * **Normalidad:** el script corre Anderson-Darling (valor p de D'Agostino y Stephens, igual que Minitab) y Shapiro-Wilk con α = 0.05. El campo `veredicto` es `normal` si las dos pruebas no rechazan, `no normal` si las dos rechazan y `no concluyente` si no coinciden. Con `no concluyente` no asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, y confirma con un método no paramétrico o una transformación antes de reportar capacidad. Con más de 5000 datos Shapiro-Wilk no aplica y el veredicto sale solo de Anderson-Darling; el campo `regla` lo dice.
 * **Nivel sigma** se reporta a corto plazo (con el desplazamiento de 1.5σ); dilo explícitamente.
+* **DOE 2^k:** los nombres `Constante` y `PtCentral` están reservados y los factores deben ser numéricos (codifica un proveedor A y B como -1 y +1). Un término es significativo con p < 0.05 en la ANOVA o, sin réplicas ni gl de error, si |efecto| > ME de Lenth. Si una interacción es significativa, interpreta sus factores con la gráfica de interacción y no por separado. Curvatura significativa con puntos centrales: el modelo lineal no basta y conviene una superficie de respuesta.
 * **Cartas p y u:** una fila por muestra, en orden de tiempo. La p usa piezas defectuosas y piezas inspeccionadas; la u usa defectos y unidades de inspección (pueden ser fraccionarias, como m²). Si el tamaño cambia, cada punto tiene sus propios límites: compáralo con los suyos, no con los de otra muestra. Un límite inferior de 0 no puede mostrar una mejora.
 
-Si el análisis que se necesita no está en el script (p. ej. DOE factorial), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.
+Si el análisis que se necesita no está en el script (p. ej. DOE fraccionado o superficie de respuesta), avísalo, haz el análisis con Python en un script nuevo dentro de `herramientas/` y documenta el método.

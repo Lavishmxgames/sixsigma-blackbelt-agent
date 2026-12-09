@@ -54,6 +54,13 @@ def r(x, n=4):
     return round(float(x), n)
 
 
+def r_sig(x, cifras: int = 6) -> float | None:
+    """x with a number of significant figures, for values whose size is not known in advance."""
+    if x is None or not math.isfinite(x):
+        return None
+    return float(f"{x:.{cifras}g}")
+
+
 def r_p(p: float, alfa: float = ALFA, cifras: int = 4) -> float | None:
     """p value with 4 significant figures, or more when needed so the shown value stays on the
     same side of alfa as the exact one (0.04996 is shown as 0.04996, never as 0.05)."""
@@ -203,29 +210,49 @@ def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[floa
         g = df[[subgrupo, col]].dropna().groupby(subgrupo)[col]
         ss = sum(((v - v.mean()) ** 2).sum() for _, v in g)
         gl = sum(len(v) - 1 for _, v in g)
+        if gl == 0:
+            sys.exit(f"Error: cada subgrupo de '{subgrupo}' tiene un solo dato y no se puede estimar la "
+                     "desviación dentro de subgrupos. Revisa la columna de subgrupo o no la uses.")
         return math.sqrt(ss / gl), "desviación agrupada (pooled) de subgrupos"
     x = pd.to_numeric(df[col], errors="coerce").dropna().values
     mr = np.abs(np.diff(x))
     return mr.mean() / 1.128, "rango móvil promedio / d2 (1.128)"
 
 
+def indices_capacidad(media: float, s: float, lie: float | None, lse: float | None) -> tuple:
+    """Cp, Cpk, CPU, CPL for a normal process (AIAG SPC manual, 2nd ed., ch. 4):
+    CPU = (LSE - mean) / 3s, CPL = (mean - LIE) / 3s, Cp = (LSE - LIE) / 6s, Cpk = min(CPU, CPL).
+    With the overall sigma the same formulas give Pp, Ppk, PPU, PPL. One-sided specs give None."""
+    cpu = (lse - media) / (3 * s) if lse is not None else None
+    cpl = (media - lie) / (3 * s) if lie is not None else None
+    cp = (lse - lie) / (6 * s) if lse is not None and lie is not None else None
+    ck = min(v for v in (cpu, cpl) if v is not None)
+    return cp, ck, cpu, cpl
+
+
+def nivel_capacidad(c: float | None) -> str | None:
+    # An index that could not be computed (None, nan, inf) has no rating; "NO capaz" would be a false verdict.
+    if c is None or not math.isfinite(c):
+        return None
+    return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00 a 1.33)" if c >= 1.0 else "NO capaz (<1.00)"
+
+
 def cmd_capacidad(a):
+    # Non-normal methods, see the block "capacidad para datos no normales" below.
+    if getattr(a, "transformacion", None) == "box-cox":
+        return capacidad_box_cox(a)
+    if getattr(a, "lambda_", None) is not None:
+        sys.exit("Error: --lambda solo se usa con --transformacion box-cox")
+    if getattr(a, "percentiles", None):
+        return capacidad_percentiles(a)
     df = leer(a.archivo)
     x = columna(df, a.col)
     if a.lie is None and a.lse is None:
         sys.exit("Error: indica al menos --lie o --lse")
     media, s_total = x.mean(), x.std(ddof=1)
     s_dentro, metodo = sigma_dentro(df, a.col, a.subgrupo)
-
-    def indices(s):
-        cpu = (a.lse - media) / (3 * s) if a.lse is not None else None
-        cpl = (media - a.lie) / (3 * s) if a.lie is not None else None
-        cp = (a.lse - a.lie) / (6 * s) if a.lse is not None and a.lie is not None else None
-        ck = min(v for v in (cpu, cpl) if v is not None)
-        return cp, ck, cpu, cpl
-
-    cp, cpk, cpu, cpl = indices(s_dentro)
-    pp, ppk, ppu, ppl = indices(s_total)
+    cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, a.lie, a.lse)
+    pp, ppk, ppu, ppl = indices_capacidad(media, s_total, a.lie, a.lse)
     # PPM esperados (largo plazo, desviación total)
     ppm = 0.0
     if a.lse is not None:
@@ -235,21 +262,347 @@ def cmd_capacidad(a):
     observados = int((x > a.lse).sum() if a.lse is not None else 0) + \
         int((x < a.lie).sum() if a.lie is not None else 0)
 
-    def nivel(c):
-        if c is None:
-            return None
-        return "capaz (≥1.33)" if c >= 1.33 else "marginal (1.00 a 1.33)" if c >= 1.0 else "NO capaz (<1.00)"
-
-    return {
+    res = {
         "n": int(len(x)), "media": r(media), "LIE": a.lie, "LSE": a.lse,
         "sigma_dentro": r(s_dentro), "metodo_sigma_dentro": metodo, "sigma_total": r(s_total),
-        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel(cpk)},
-        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel(ppk)},
+        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel_capacidad(cpk)},
+        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel_capacidad(ppk)},
         "ppm_esperado_largo_plazo": r(ppm, 1), "fuera_de_especificacion_observados": observados,
         "nivel_sigma_aprox (Ppk*3 + 1.5)": r(3 * ppk + 1.5, 2),
         "normalidad": prueba_normalidad(x.values),
         "advertencia": "La capacidad solo es válida si el proceso es estable (revisa la carta de control) y los datos son normales.",
     }
+    if normalidad_dudosa(res["normalidad"]):
+        res["sugerencia"] = SUGERENCIA_NO_NORMAL
+    return res
+
+
+# ------------------------------------------------- capacidad para datos no normales
+# Two methods for capability when the data are not normal (issue #17):
+# * Box-Cox: transform the data and the spec limits with the same lambda, then the normal formulas.
+#   Box and Cox (1964), "An analysis of transformations", JRSS B 26(2) 211-252.
+# * Percentiles: fit a distribution and use the ISO 22514-2 percentile method (Clements 1989,
+#   "Process capability calculations for non-normal distributions", Quality Progress 22(9) 95-100):
+#   Pp = (LSE - LIE) / (P99.865 - P0.135), PPU = (LSE - P50) / (P99.865 - P50),
+#   PPL = (P50 - LIE) / (P50 - P0.135), Ppk = min(PPU, PPL).
+#   This is also Minitab's default ("Methods and formulas for Nonnormal Capability Analysis", ISO method).
+SUGERENCIA_NO_NORMAL = ("La normalidad no está verificada, así que Cp, Cpk, Pp y Ppk calculados con la normal pueden "
+                        "estar equivocados, sobre todo en las colas. Calcula la capacidad también con "
+                        "--transformacion box-cox o con --percentiles (método ISO 22514-2) y compara.")
+LAMBDA_MIN, LAMBDA_MAX = -5.0, 5.0  # Minitab searches lambda in [-5, 5]
+N_MIN_NO_NORMAL = 100  # Minitab Assistant, Capability Analysis guidelines: at least 100 data points
+# Tail probabilities of the ISO method: Φ(-3) and Φ(3), the 0.135 % and 99.865 % points. With a
+# normal distribution P99.865 - P50 = 3σ exactly, so the method gives the classic Pp and Ppk.
+P_BAJO, P_ALTO = stats.norm.cdf(-3), stats.norm.cdf(3)
+
+
+def normalidad_dudosa(res: dict) -> bool:
+    """True when the "veredicto" of prueba_normalidad() does not support the normal capability
+    formulas: "no normal" or "no concluyente". None (too few or equal values) gives no suggestion."""
+    return res.get("veredicto") in ("no normal", "no concluyente")
+
+
+def datos_no_normales(a) -> tuple[pd.DataFrame, pd.Series]:
+    """Reads the column for the non-normal methods and refuses data that cannot be analyzed."""
+    df = leer(a.archivo)
+    x = columna(df, a.col)  # already drops blanks, text and infinite values with a warning
+    if a.lie is None and a.lse is None:
+        sys.exit("Error: indica al menos --lie o --lse")
+    if a.lie is not None and a.lse is not None and a.lie >= a.lse:
+        sys.exit("Error: --lie debe ser menor que --lse")
+    if len(x) < 3:
+        sys.exit("Error: se necesitan al menos 3 valores para estimar la capacidad")
+    if np.ptp(x.values) == 0:
+        sys.exit("Error: todos los valores son iguales; sin variación no se puede estimar la capacidad")
+    return df, x
+
+
+def aviso_tamano(n: int) -> str | None:
+    if n >= N_MIN_NO_NORMAL:
+        return None
+    return (f"Solo hay {n} datos. Las colas (0.135 % y 99.865 %) se extrapolan del ajuste y el índice es "
+            f"poco preciso; se recomiendan al menos {N_MIN_NO_NORMAL} datos.")
+
+
+def fuera_observados(x: pd.Series, lie: float | None, lse: float | None) -> int:
+    return int((x > lse).sum() if lse is not None else 0) + int((x < lie).sum() if lie is not None else 0)
+
+
+# Warnings for the case where the fitted model does not describe the tails.
+ALFA_COLAS = 0.01   # stricter than ALFA: it runs on every analysis and must only speak when it is clear
+A2_AJUSTE_POBRE = 1.035  # D'Agostino and Stephens (1986), Goodness-of-Fit Techniques, table 4.7: 1 % point of the
+# modified A² (A² (1 + 0.75/n + 2.25/n²)) for the normal with estimated parameters (the same constants as
+# scipy.stats.anderson; table numbers not checked against the book: the p value formulas of prueba_normalidad cite table 4.9
+# for the same case). The Weibull point is 1.038 (table 4.17, also unchecked); gamma depends on the shape and 1.035 is used as
+# an approximation. It is a warning, not a test: in simulation it fires on about 1 % of well fitted data sets.
+
+
+def aviso_colas(x: pd.Series, lie: float | None, lse: float | None, ppm: float) -> str | None:
+    """Warns when the model expects far fewer parts out of specification than the data show.
+
+    Exact one sided binomial test: with n parts and an expected fraction p out of specification, the
+    probability of seeing k or more is P(X >= k) = binom.sf(k - 1, n, p). Below ALFA_COLAS the model
+    underestimates the tails, which is what heavy tailed data do (Student t, outliers, mixtures).
+    `ppm` is the expected number out per million, as reported in the result.
+    """
+    n, k = len(x), fuera_observados(x, lie, lse)
+    if k == 0:
+        return None
+    p = min(max(ppm / 1e6, 0.0), 1.0)
+    p_valor = float(stats.binom.sf(k - 1, n, p))
+    if p_valor >= ALFA_COLAS:
+        return None
+    return (f"Hay {k} de {n} piezas fuera de especificación ({k / n * 1e6:.0f} PPM observados) y el modelo espera "
+            f"solo {ppm:.1f} PPM; ver {k} o más tendría una probabilidad de {p_valor:.2g} (binomial exacta). "
+            "El modelo subestima las colas, así que el índice es demasiado optimista: no lo reportes como "
+            "confiable. Revisa la gráfica de probabilidad y los datos atípicos.")
+
+
+def aviso_ajuste_pobre(a2: float, n: int) -> str | None:
+    """Warns when even the best candidate has a large Anderson-Darling A² (see A2_AJUSTE_POBRE)."""
+    a2_mod = a2 * (1 + 0.75 / n + 2.25 / n ** 2)
+    if a2_mod <= A2_AJUSTE_POBRE:
+        return None
+    return (f"Ninguna distribución ajusta bien: el menor A² es {a2:.2f} (ajustado por tamaño {a2_mod:.2f}, "
+            f"mayor que {A2_AJUSTE_POBRE}, el valor crítico al 1 % de D'Agostino y Stephens). Las colas del "
+            "ajuste no están respaldadas por los datos, así que el índice no es confiable. Revisa la gráfica "
+            "de probabilidad y los datos atípicos.")
+
+
+def lambda_box_cox(x: np.ndarray) -> tuple[float, list]:
+    """Maximum likelihood lambda and its 95 % confidence interval (Box and Cox 1964, section 3).
+
+    Profile log likelihood: llf(λ) = (λ - 1) Σ ln x - (n/2) ln(σ̂²(λ)), with σ̂² the variance
+    (divisor n) of the transformed data. The interval holds every λ with
+    llf(λ) ≥ llf(λ̂) - χ²(0.95, 1) / 2. The search is bounded to [-5, 5], as in Minitab.
+    Minitab estimates λ from the within subgroup sigma, so its λ can differ slightly; use --lambda
+    to reproduce a given value.
+    """
+    from scipy import optimize
+    menos_llf = lambda lam: -stats.boxcox_llf(lam, x)  # noqa: E731
+    opt = optimize.minimize_scalar(menos_llf, bounds=(LAMBDA_MIN, LAMBDA_MAX), method="bounded",
+                                   options={"xatol": 1e-10})
+    lam, llf_max = float(opt.x), -float(opt.fun)
+    corte = llf_max - stats.chi2.ppf(0.95, 1) / 2
+    g = lambda l: -menos_llf(l) - corte  # noqa: E731
+    bajo = optimize.brentq(g, LAMBDA_MIN, lam) if g(LAMBDA_MIN) < 0 < g(lam) else None
+    alto = optimize.brentq(g, lam, LAMBDA_MAX) if g(LAMBDA_MAX) < 0 < g(lam) else None
+    return lam, [bajo, alto]
+
+
+def capacidad_box_cox(a):
+    """Capability on Box-Cox transformed data (Minitab, "Methods and formulas for Normal Capability
+    Analysis" with the Box-Cox transformation option; Montgomery, Introduction to Statistical Quality
+    Control, 8th ed., section 8.2.4).
+
+    The transformation is y(λ) = (x^λ - 1) / λ, or ln x when λ = 0. It is increasing for every λ, so
+    LIE stays the lower limit. Minitab uses x^λ, which reverses the order when λ < 0 and swaps the
+    limits; both give the same indices because a capability index does not change under a positive
+    linear rescaling. The data and both limits must be greater than 0.
+
+    Data and limits are divided by G, the geometric mean of the data, before the transformation.
+    ((x/G)^λ - 1) / λ = G^-λ (x^λ - 1) / λ + (G^-λ - 1) / λ is a positive linear function of the
+    textbook y(λ), so λ and every index stay the same, but the values stay near 0 and keep their
+    precision. Without it, data such as 1000 ± 0.5 with λ = -5 give x^λ ≈ 1e-15 and every value
+    rounds to the same double (QA report of PR #48).
+    """
+    from scipy.special import boxcox
+    df, x = datos_no_normales(a)
+    no_positivos = int((x <= 0).sum())
+    if no_positivos:
+        sys.exit(f"Error: Box-Cox no aplica porque '{a.col}' tiene valores de 0 o menos ({no_positivos} de {len(x)}, "
+                 f"mínimo {x.min():g}). Con esos valores --percentiles solo puede usar la normal y da el mismo "
+                 "resultado que la capacidad normal, así que no corrige la falta de normalidad. Hace falta otra "
+                 "distribución (Johnson o con umbral) que este script no tiene: pide ayuda al Black Belt. "
+                 "No sumes una constante sin una justificación física: cambia el resultado.")
+    for nombre, lim in (("--lie", a.lie), ("--lse", a.lse)):
+        if lim is not None and lim <= 0:
+            sys.exit(f"Error: Box-Cox no puede transformar {nombre} = {lim:g} porque no es mayor que 0. "
+                     "Si 0 es un límite natural (no hay valores menores), quita ese límite y analiza solo el otro lado, "
+                     "o usa --percentiles.")
+    if a.lambda_ is not None and not LAMBDA_MIN <= a.lambda_ <= LAMBDA_MAX:
+        sys.exit(f"Error: --lambda debe estar entre {LAMBDA_MIN:g} y {LAMBDA_MAX:g}")
+    g_media = math.exp(np.log(x.values).mean())  # geometric mean G, see the docstring
+    xg = x.values / g_media
+    lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
+    lam = lam_opt if a.lambda_ is None else a.lambda_
+    xt = pd.Series(boxcox(xg, lam), index=x.index)
+    lie_t = float(boxcox(a.lie / g_media, lam)) if a.lie is not None else None
+    lse_t = float(boxcox(a.lse / g_media, lam)) if a.lse is not None else None
+    if not np.isfinite(xt).all() or any(v is not None and not math.isfinite(v) for v in (lie_t, lse_t)):
+        sys.exit("Error: la transformación se desborda con estos datos y este λ; revisa las unidades o usa --percentiles")
+    # The transformation is strictly increasing, so distinct values must stay distinct. If they merge,
+    # double precision is not enough and any index would be wrong.
+    if xt.nunique() < x.nunique():
+        sys.exit(f"Error: con λ = {lam:g} la transformación Box-Cox pierde precisión y valores distintos quedan "
+                 "iguales; los índices saldrían equivocados. Revisa si los datos necesitan transformación "
+                 "(prueba la capacidad normal o --lambda 1) o usa --percentiles.")
+    # Same columns as the original file, so sigma_dentro sees the same subgroups and the same order.
+    dft = df.copy()
+    dft[a.col] = np.nan
+    dft.loc[xt.index, a.col] = xt.values
+    media, s_total = xt.mean(), xt.std(ddof=1)
+    s_dentro, metodo = sigma_dentro(dft, a.col, a.subgrupo)
+    for nombre, s_ in (("total", s_total), ("dentro de subgrupos", s_dentro)):
+        if not (math.isfinite(s_) and s_ > 0):
+            sys.exit(f"Error: la desviación {nombre} de los datos transformados es {s_:g}, así que no se pueden "
+                     "calcular los índices con Box-Cox. Revisa los datos y los subgrupos, o usa --percentiles.")
+    cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, lie_t, lse_t)
+    pp, ppk, ppu, ppl = indices_capacidad(media, s_total, lie_t, lse_t)
+    # PPM from the normal fit on the transformed scale. The transformation is increasing, so
+    # P(x > LSE) = P(y > LSE transformed).
+    ppm = (stats.norm.sf((lse_t - media) / s_total) if lse_t is not None else 0.0) + \
+        (stats.norm.cdf((lie_t - media) / s_total) if lie_t is not None else 0.0)
+    bajo, alto = intervalo
+    lectura = []
+    if bajo is None and alto is None:
+        # The 95 % interval covers all of [-5, 5]: the likelihood is flat and λ̂ means nothing.
+        lectura.append("el intervalo del 95 % cubre todo el rango de -5 a 5: con estos datos no se puede estimar λ "
+                       "y el λ óptimo no tiene significado. Si los datos son normales usa la capacidad normal; "
+                       "si quieres Box-Cox, fija --lambda 1 (sin transformación)")
+    else:
+        if (bajo is None or bajo <= 1) and (alto is None or alto >= 1):
+            lectura.append("el intervalo incluye λ = 1: los datos quizá no necesitan transformación")
+        if (bajo is None or bajo <= 0) and (alto is None or alto >= 0):
+            lectura.append("el intervalo incluye λ = 0: el logaritmo natural (--lambda 0) es una opción más fácil de explicar")
+    normalidad = prueba_normalidad(xt.values)
+    res = {
+        "metodo": "Transformación Box-Cox de datos y límites con el mismo λ; índices con la normal en la escala transformada",
+        "n": int(len(x)), "LIE": a.lie, "LSE": a.lse,
+        "lambda_usada": r(lam), "origen_lambda": "máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda",
+        "lambda_optima": r(lam_opt),
+        "intervalo_95_lambda": [r(bajo) if bajo is not None else "< -5", r(alto) if alto is not None else "> 5"],
+        "lectura_lambda": "; ".join(lectura) or "el intervalo no incluye 0 ni 1",
+        "media_geometrica_G": r(g_media, 6),
+        "transformacion": "ln(x / G)" if lam == 0 else f"((x / G)^{r(lam)} - 1) / {r(lam)}",
+        # Significant figures, not decimals: on the x / G scale the values can be as small as 1e-4.
+        "LIE_transformado": r_sig(lie_t), "LSE_transformado": r_sig(lse_t),
+        "media_transformada": r_sig(media), "sigma_dentro_transformada": r_sig(s_dentro),
+        "metodo_sigma_dentro": metodo, "sigma_total_transformada": r_sig(s_total),
+        "corto_plazo": {"Cp": r(cp), "Cpk": r(cpk), "CPU": r(cpu), "CPL": r(cpl), "evaluacion": nivel_capacidad(cpk)},
+        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel_capacidad(ppk)},
+        "ppm_esperado_largo_plazo": r(ppm * 1e6, 1),
+        "fuera_de_especificacion_observados": fuera_observados(x, a.lie, a.lse),
+        "normalidad_datos_transformados": normalidad,
+    }
+    avisos = [t for t in (aviso_colas(x, a.lie, a.lse, res["ppm_esperado_largo_plazo"]), aviso_tamano(len(x))) if t]
+    if normalidad_dudosa(normalidad):
+        avisos.append("Los datos transformados tampoco parecen normales: los índices no son confiables. "
+                      "Prueba --percentiles con otra distribución.")
+    avisos.append("La capacidad solo es válida si el proceso es estable (revisa la carta de control).")
+    res["advertencia"] = " ".join(avisos)
+    return res
+
+
+def _ajuste_normal(x):
+    # Mean and s with divisor n - 1, as in the normal capability, so the ISO method reproduces Pp and Ppk.
+    m, s = x.mean(), x.std(ddof=1)
+    return stats.norm(loc=m, scale=s), {"media": r(m, 6), "desv_est": r(s, 6)}
+
+
+def _ajuste_lognormal(x):
+    # Closed form maximum likelihood: mean and standard deviation (divisor n) of ln x.
+    ln = np.log(x)
+    mu, sigma = ln.mean(), ln.std(ddof=0)
+    return stats.lognorm(s=sigma, scale=math.exp(mu)), {"ubicacion (media de ln x)": r(mu, 6), "escala (desv. de ln x)": r(sigma, 6)}
+
+
+def _ajuste_weibull(x):
+    # Two parameter maximum likelihood, threshold fixed at 0.
+    forma, _, escala = stats.weibull_min.fit(x, floc=0)
+    return stats.weibull_min(forma, scale=escala), {"forma": r(forma, 6), "escala": r(escala, 6)}
+
+
+def _ajuste_gamma(x):
+    # Two parameter maximum likelihood, threshold fixed at 0.
+    forma, _, escala = stats.gamma.fit(x, floc=0)
+    return stats.gamma(forma, scale=escala), {"forma": r(forma, 6), "escala": r(escala, 6)}
+
+
+# name: (fit function, needs every value > 0)
+DISTRIBUCIONES = {"normal": (_ajuste_normal, False), "lognormal": (_ajuste_lognormal, True),
+                  "weibull": (_ajuste_weibull, True), "gamma": (_ajuste_gamma, True)}
+
+
+def anderson_darling_ajuste(x: np.ndarray, dist) -> float:
+    """Anderson-Darling A² of the data against a fitted distribution, the statistic Minitab shows in
+    Individual Distribution Identification: A² = -n - (1/n) Σ (2i - 1) [ln F(x_i) + ln(1 - F(x_(n+1-i)))].
+    Lower means a closer fit. logcdf and logsf keep the tails finite."""
+    z = np.sort(x)
+    n = len(z)
+    i = np.arange(1, n + 1)
+    return float(-n - np.sum((2 * i - 1) * (dist.logcdf(z) + dist.logsf(z[::-1]))) / n)
+
+
+def capacidad_percentiles(a):
+    """Overall capability with the ISO 22514-2 percentile method on a fitted distribution.
+
+    With --percentiles (auto) every candidate that fits the data is fitted by maximum likelihood and
+    the one with the lowest Anderson-Darling A² is used. A² compares the candidates; it is not a p value,
+    so look at the probability plot too. Only overall indices (Pp, Ppk) are given, as in Minitab.
+    """
+    df, x = datos_no_normales(a)
+    v = x.values.astype(float)
+    elegida = a.percentiles
+    positivos = bool((v > 0).all())
+    if elegida != "auto" and DISTRIBUCIONES[elegida][1] and not positivos:
+        sys.exit(f"Error: la distribución {elegida} solo admite valores mayores que 0 y '{a.col}' tiene valores "
+                 f"de 0 o menos ({int((v <= 0).sum())} de {len(v)}). --percentiles normal da el mismo resultado que la "
+                 "capacidad normal; para datos no normales con ceros hace falta otra distribución (Johnson o con "
+                 "umbral) que este script no tiene: pide ayuda al Black Belt.")
+    candidatas = list(DISTRIBUCIONES) if elegida == "auto" else [elegida]
+    ajustes, descartadas = {}, []
+    for nombre in candidatas:
+        ajustar, solo_positivos = DISTRIBUCIONES[nombre]
+        if solo_positivos and not positivos:
+            descartadas.append(f"{nombre}: solo admite valores mayores que 0")
+            continue
+        dist, parametros = ajustar(v)
+        a2 = anderson_darling_ajuste(v, dist)
+        if math.isfinite(a2):
+            ajustes[nombre] = (dist, parametros, a2)
+        else:
+            descartadas.append(f"{nombre}: el ajuste no converge con estos datos")
+    if not ajustes:
+        sys.exit("Error: ninguna distribución se pudo ajustar a estos datos")
+    mejor = min(ajustes, key=lambda k: ajustes[k][2])
+    dist = ajustes[mejor][0]
+    p_bajo, p50, p_alto = (float(dist.ppf(q)) for q in (P_BAJO, 0.5, P_ALTO))
+    ppu = (a.lse - p50) / (p_alto - p50) if a.lse is not None else None
+    ppl = (p50 - a.lie) / (p50 - p_bajo) if a.lie is not None else None
+    pp = (a.lse - a.lie) / (p_alto - p_bajo) if a.lse is not None and a.lie is not None else None
+    ppk = min(c for c in (ppu, ppl) if c is not None)
+    ppm = (float(dist.sf(a.lse)) if a.lse is not None else 0.0) + (float(dist.cdf(a.lie)) if a.lie is not None else 0.0)
+    res = {
+        "metodo": "Percentiles ISO 22514-2 (0.135 %, 50 % y 99.865 %) de la distribución ajustada",
+        "n": int(len(v)), "LIE": a.lie, "LSE": a.lse,
+        "distribucion": mejor,
+        "seleccion": "menor Anderson-Darling entre las candidatas" if elegida == "auto" else "indicada con --percentiles",
+        "ajustes": [{"distribucion": k, "anderson_darling_A2": r(ajustes[k][2]), **ajustes[k][1]}
+                    for k in sorted(ajustes, key=lambda k: ajustes[k][2])],
+        "percentiles": {"P0.135": r(p_bajo, 6), "P50 (mediana)": r(p50, 6), "P99.865": r(p_alto, 6)},
+        "largo_plazo": {"Pp": r(pp), "Ppk": r(ppk), "PPU": r(ppu), "PPL": r(ppl), "evaluacion": nivel_capacidad(ppk)},
+        "ppm_esperado_largo_plazo": r(ppm * 1e6, 1),
+        "fuera_de_especificacion_observados": fuera_observados(x, a.lie, a.lse),
+    }
+    if descartadas:
+        res["descartadas"] = descartadas
+    avisos = []
+    if mejor == "normal":
+        causa = ("Hay valores de 0 o menos, así que lognormal, Weibull y gamma no aplican y solo queda la normal. "
+                 if descartadas else "")
+        avisos.append(causa + "Con la normal el método de percentiles da los mismos Pp y Ppk que la capacidad normal: "
+                      "no se aplicó ningún método para datos no normales. Si los datos no son normales, este "
+                      "resultado no los corrige; hace falta otra distribución (Johnson o con umbral) que este script "
+                      "no tiene, o pide ayuda al Black Belt.")
+    avisos += [t for t in (aviso_colas(x, a.lie, a.lse, res["ppm_esperado_largo_plazo"]),
+                           aviso_ajuste_pobre(ajustes[mejor][2], len(v)), aviso_tamano(len(v))) if t]
+    if a.subgrupo:
+        avisos.append("El método de percentiles solo da índices de largo plazo (Pp, Ppk); --subgrupo no se usa.")
+    avisos.append("Anderson-Darling compara las distribuciones entre sí pero no prueba que el ajuste sea bueno: "
+                  "revisa la gráfica de probabilidad. La capacidad solo es válida si el proceso es estable.")
+    res["advertencia"] = " ".join(avisos)
+    return res
 
 
 def cmd_sigma(a):
@@ -956,6 +1309,249 @@ def cmd_anova(a):
             "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6)}
 
 
+# ------------------------------------------------- tamaño de muestra y potencia
+# Power of each test as a function of n, the smallest n that reaches the target power, and the
+# achieved power for an existing n. Equal n per group, sigma known from a pilot or history.
+# References:
+# * t tests: exact power with the noncentral t, ncp = delta / (sigma * sqrt(1/n)) for one sample or
+#   paired, and delta / (sigma * sqrt(2/n)) per group for two samples (Montgomery, Design and
+#   Analysis of Experiments, 8th ed., sec. 2.4; Cohen 1988, ch. 2; Minitab, Methods and formulas
+#   for Power and Sample Size for 1-Sample t and 2-Sample t).
+# * One proportion and two proportions: normal approximation, pooled p under H0 for two samples
+#   (Montgomery and Runger, Applied Statistics and Probability for Engineers, sec. 9-5 and 10-6;
+#   Minitab, Methods and formulas for Power and Sample Size for 1 Proportion and 2 Proportions, which
+#   use the same normal approximation). Minitab's 1 proportion hypothesis test is exact (binomial) by
+#   default and has less power with small n, see conocimiento/guia-herramientas-estadisticas.md.
+# * One way ANOVA: noncentral F with lambda = n * D^2 / (2 * sigma^2), D the largest difference
+#   between two means, the least favorable case (Montgomery, DOE, sec. 3.7.1, Phi^2 = n D^2 / (2 a
+#   sigma^2) and lambda = a * Phi^2; Minitab, Power and Sample Size for One-Way ANOVA).
+# * Estimating a mean within a margin E: smallest n with t(1 - alpha/2, n - 1) * sigma / sqrt(n) <= E
+#   (Minitab, Sample Size for Estimation, mean with sigma as a planning value).
+N_MAXIMO = 10_000_000
+
+PRUEBAS_MUESTRA = {
+    "t1": "t de 1 muestra", "pareada": "t pareada (sigma = desviación de las diferencias)",
+    "t2": "t de 2 muestras (n igual por grupo)", "prop1": "1 proporción (aproximación normal)",
+    "prop2": "2 proporciones (aproximación normal)", "anova": "ANOVA de 1 factor (n igual por grupo)",
+    "margen": "estimar una media con un margen de error",
+}
+# Options each test uses. Any other option given stops with an error, so it is never silently ignored.
+# --alfa and --n apply to every test. ANOVA's F test has no direction, and the margin is two sided.
+OPCIONES_MUESTRA = {
+    "t1": ("diferencia", "sigma", "potencia", "unilateral"),
+    "pareada": ("diferencia", "sigma", "potencia", "unilateral"),
+    "t2": ("diferencia", "sigma", "potencia", "unilateral"),
+    "prop1": ("p0", "p1", "potencia", "unilateral"),
+    "prop2": ("p1", "p2", "potencia", "unilateral"),
+    "anova": ("diferencia", "sigma", "grupos", "potencia"),
+    "margen": ("sigma", "margen"),
+}
+POTENCIA_DEFECTO = 0.80
+
+
+def _potencia_t(delta: float, sigma: float, n: int, alfa: float, unilateral: bool, dos_muestras: bool) -> float:
+    gl = 2 * n - 2 if dos_muestras else n - 1
+    ncp = delta / (sigma * math.sqrt((2 if dos_muestras else 1) / n))
+    if unilateral:
+        return _finita(stats.nct.sf(stats.t.ppf(1 - alfa, gl), gl, ncp))
+    tc = stats.t.ppf(1 - alfa / 2, gl)
+    # Opposite tail P(T(ncp) < -tc) computed as P(T(-ncp) > tc), the same value by the symmetry of the
+    # noncentral t. SciPy's nct.cdf returns NaN deep in that tail (ncp above about 4.9 with alpha <= 0.01),
+    # nct.sf with -ncp stays finite.
+    lejos = stats.nct.sf(tc, gl, -ncp)
+    return _finita(stats.nct.sf(tc, gl, ncp) + lejos)
+
+
+def _finita(p) -> float:
+    p = float(p)
+    if not math.isfinite(p):
+        sys.exit("Error: el cálculo de potencia no convergió con estos valores. Revisa la diferencia y la desviación.")
+    return p
+
+
+def _potencia_prop(s0: float, s1: float, d: float, alfa: float, unilateral: bool) -> float:
+    # s0: standard error under H0, s1: under H1, d: |true difference|. Both tails when two sided.
+    if unilateral:
+        return float(stats.norm.cdf((d - stats.norm.ppf(1 - alfa) * s0) / s1))
+    z = stats.norm.ppf(1 - alfa / 2)
+    return float(stats.norm.cdf((d - z * s0) / s1) + stats.norm.cdf((-d - z * s0) / s1))
+
+
+def _potencia_prop1(p0: float, p1: float, n: int, alfa: float, unilateral: bool) -> float:
+    return _potencia_prop(math.sqrt(p0 * (1 - p0) / n), math.sqrt(p1 * (1 - p1) / n), abs(p1 - p0), alfa, unilateral)
+
+
+def _potencia_prop2(p1: float, p2: float, n: int, alfa: float, unilateral: bool) -> float:
+    pm = (p1 + p2) / 2
+    s0 = math.sqrt(2 * pm * (1 - pm) / n)
+    s1 = math.sqrt((p1 * (1 - p1) + p2 * (1 - p2)) / n)
+    return _potencia_prop(s0, s1, abs(p1 - p2), alfa, unilateral)
+
+
+def _potencia_anova(diferencia: float, sigma: float, k: int, n: int, alfa: float) -> float:
+    gl1, gl2 = k - 1, k * (n - 1)
+    lam = n * diferencia ** 2 / (2 * sigma ** 2)
+    return _finita(stats.ncf.sf(stats.f.ppf(1 - alfa, gl1, gl2), gl1, gl2, lam))
+
+
+def _margen_t(sigma: float, n: int, alfa: float) -> float:
+    return float(stats.t.ppf(1 - alfa / 2, n - 1) * sigma / math.sqrt(n))
+
+
+NO_ALCANZABLE = "Se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación."
+
+
+def _menor_n(cumple, n_min: int) -> int | None:
+    """Smallest integer n >= n_min where cumple(n) is true, or None above N_MAXIMO. cumple must be monotone."""
+    if cumple(n_min):
+        return n_min
+    bajo, alto = n_min, n_min * 2
+    while not cumple(alto):
+        if alto >= N_MAXIMO:
+            return None
+        bajo, alto = alto, min(alto * 2, N_MAXIMO)
+    while alto - bajo > 1:
+        medio = (bajo + alto) // 2
+        bajo, alto = (bajo, medio) if cumple(medio) else (medio, alto)
+    return alto
+
+
+def _validar_muestra(a) -> None:
+    def falta(*nombres):
+        faltan = [f"--{x}" for x in nombres if getattr(a, x) is None]
+        if faltan:
+            sys.exit(f"Error: la prueba '{a.prueba}' necesita {', '.join(faltan)}.")
+
+    usadas = OPCIONES_MUESTRA[a.prueba]
+    sobran = [f"--{x}" for x in ("diferencia", "sigma", "p0", "p1", "p2", "grupos", "margen", "potencia")
+              if x not in usadas and getattr(a, x) is not None]
+    if a.unilateral and "unilateral" not in usadas:
+        sobran.append("--unilateral")
+    if sobran:
+        sys.exit(f"Error: {', '.join(sobran)} no aplica a la prueba '{a.prueba}'. Quítalo para que no parezca "
+                 f"que se usó; esta prueba usa {', '.join('--' + x for x in usadas)}.")
+    for nombre in ("diferencia", "sigma", "p0", "p1", "p2", "margen", "alfa", "potencia"):
+        v = getattr(a, nombre)
+        if v is not None and not math.isfinite(v):
+            sys.exit(f"Error: --{nombre} debe ser un número finito, no {v}.")
+    if a.potencia is None:
+        a.potencia = POTENCIA_DEFECTO
+    if not 0 < a.alfa < 1:
+        sys.exit("Error: --alfa debe estar entre 0 y 1 (por ejemplo 0.05).")
+    if not 0 < a.potencia < 1:
+        sys.exit("Error: --potencia debe estar entre 0 y 1 (por ejemplo 0.80).")
+    if a.prueba != "margen" and a.potencia <= a.alfa:
+        sys.exit("Error: --potencia debe ser mayor que --alfa; lo usual es 0.80 o 0.90.")
+    if a.n is not None and a.n < 2:
+        sys.exit("Error: --n debe ser al menos 2.")
+    if a.prueba in ("t1", "pareada", "t2", "anova"):
+        falta("diferencia", "sigma")
+    elif a.prueba == "prop1":
+        falta("p0", "p1")
+    elif a.prueba == "prop2":
+        falta("p1", "p2")
+    else:
+        falta("margen", "sigma")
+    if a.diferencia is not None and a.diferencia <= 0:
+        sys.exit("Error: --diferencia debe ser mayor que 0 (es la diferencia mínima que importa detectar).")
+    if a.sigma is not None and a.sigma <= 0:
+        sys.exit("Error: --sigma debe ser mayor que 0 (usa la desviación estándar de un piloto o de datos históricos).")
+    if a.margen is not None and a.margen <= 0:
+        sys.exit("Error: --margen debe ser mayor que 0.")
+    for nombre in ("p0", "p1", "p2"):
+        v = getattr(a, nombre)
+        if v is not None and not 0 < v < 1:
+            sys.exit(f"Error: --{nombre} debe ser una proporción entre 0 y 1 (sin incluirlos), por ejemplo 0.05.")
+    if a.prueba == "prop1" and a.p0 == a.p1:
+        sys.exit("Error: --p0 y --p1 son iguales; no hay diferencia que detectar.")
+    if a.prueba == "prop2" and a.p1 == a.p2:
+        sys.exit("Error: --p1 y --p2 son iguales; no hay diferencia que detectar.")
+    if a.prueba == "anova" and (a.grupos is None or a.grupos < 2):
+        sys.exit("Error: la prueba 'anova' necesita --grupos con 2 o más niveles.")
+
+
+def cmd_tamano_muestra(a):
+    _validar_muestra(a)
+    alfa, objetivo = a.alfa, a.potencia
+    res: dict = {"tipo": f"tamaño de muestra y potencia: {PRUEBAS_MUESTRA[a.prueba]}", "alfa": alfa}
+
+    if a.prueba == "margen":
+        cumple = lambda n: _margen_t(a.sigma, n, alfa) <= a.margen
+        n_req = _menor_n(cumple, 2)
+        if n_req is None and a.n is None:
+            sys.exit("Error: se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación.")
+        res.update({"confianza": r(1 - alfa, 4), "sigma": a.sigma, "margen_deseado": a.margen, "n_requerido": n_req})
+        texto = []
+        if a.n is not None:
+            res["con_n_actual"] = {"n": a.n, "margen_logrado": r(_margen_t(a.sigma, a.n, alfa)),
+                                   "suficiente": bool(cumple(a.n))}
+            texto.append(f"Con n = {a.n}, el margen logrado es ±{_margen_t(a.sigma, a.n, alfa):.4g}.")
+        if n_req is None:
+            res["nota_n_requerido"] = NO_ALCANZABLE
+            texto.append(NO_ALCANZABLE)
+        else:
+            res["margen_logrado_con_n_requerido"] = r(_margen_t(a.sigma, n_req, alfa))
+            texto.append(f"Con {n_req} datos, el intervalo de confianza del {100 * (1 - alfa):g} % para la media "
+                         f"queda dentro de ±{a.margen} si la desviación real es cercana a {a.sigma}.")
+        res["interpretacion"] = " ".join(texto)
+        return res
+
+    lado = "unilateral" if a.unilateral else "bilateral"
+    if a.prueba in ("t1", "pareada", "t2"):
+        dos = a.prueba == "t2"
+        potencia = lambda n: _potencia_t(a.diferencia, a.sigma, n, alfa, a.unilateral, dos)
+        res.update({"hipotesis": lado, "diferencia_a_detectar": a.diferencia, "sigma": a.sigma,
+                    "d_de_Cohen (diferencia/sigma)": r(a.diferencia / a.sigma)})
+        que = f"una diferencia de {a.diferencia}"
+    elif a.prueba == "anova":
+        potencia = lambda n: _potencia_anova(a.diferencia, a.sigma, a.grupos, n, alfa)
+        res.update({"hipotesis": "bilateral (F)", "grupos": a.grupos, "diferencia_maxima_entre_medias": a.diferencia,
+                    "sigma": a.sigma})
+        que = f"una diferencia de {a.diferencia} entre la media más alta y la más baja"
+    elif a.prueba == "prop1":
+        potencia = lambda n: _potencia_prop1(a.p0, a.p1, n, alfa, a.unilateral)
+        res.update({"hipotesis": lado, "p0 (referencia)": a.p0, "p1 (a detectar)": a.p1})
+        que = f"un cambio de proporción de {a.p0} a {a.p1}"
+    else:
+        potencia = lambda n: _potencia_prop2(a.p1, a.p2, n, alfa, a.unilateral)
+        res.update({"hipotesis": lado, "p1": a.p1, "p2": a.p2})
+        que = f"una diferencia entre {a.p1} y {a.p2}"
+
+    por_grupo = a.prueba in ("t2", "prop2", "anova")
+    grupos = a.grupos if a.prueba == "anova" else 2 if por_grupo else 1
+    etiqueta = "n_por_grupo" if por_grupo else "n"
+    # The achieved power with --n is computed first, so it is reported even when n required is out of reach.
+    p_actual = potencia(a.n) if a.n is not None else None
+    n_req = _menor_n(lambda n: potencia(n) >= objetivo, 2)
+    if n_req is None and a.n is None:
+        sys.exit("Error: se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación.")
+    res.update({"potencia_objetivo": objetivo, f"{etiqueta}_requerido": n_req})
+    if n_req is None:
+        res["nota_n_requerido"] = NO_ALCANZABLE
+    else:
+        res["potencia_lograda_con_n_requerido"] = r(potencia(n_req))
+        if por_grupo:
+            res["n_total_requerido"] = n_req * grupos
+    if a.n is not None:
+        res["con_n_actual"] = {etiqueta: a.n, "potencia_lograda": r(p_actual),
+                               "suficiente": bool(p_actual >= objetivo)}
+    if a.prueba in ("prop1", "prop2"):
+        ps = [v for v in (a.p0, a.p1, a.p2) if v is not None]
+        n_ref = n_req if n_req is not None else a.n
+        if n_ref * min(min(ps), 1 - max(ps)) < 5:
+            res["advertencia"] = ("n·p < 5: la aproximación normal es pobre con proporciones tan extremas; "
+                                  "confirma con un método exacto (binomial).")
+    sufijo = " por grupo" if por_grupo else ""
+    texto = [NO_ALCANZABLE if n_req is None else
+             f"Se necesitan {n_req} datos{sufijo} para detectar {que} con potencia {objetivo} y α = {alfa}."]
+    if a.n is not None:
+        texto.insert(0, f"Con n = {a.n}{sufijo}, la potencia para detectar {que} es {p_actual:.2f}." + (
+            "" if p_actual >= objetivo else
+            f" Es menor que {objetivo}: si la prueba no encuentra diferencia, puede ser solo falta de muestra."))
+    res["interpretacion"] = " ".join(texto)
+    return res
+
+
 def cmd_chi2(a):
     df = leer(a.archivo)
     tabla = pd.crosstab(df[a.fila], df[a.columna])
@@ -982,6 +1578,372 @@ def cmd_regresion(a):
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
         res["correlacion_pearson"] = {"r": r(rr), "p": r(pr, 6)}
     return res
+
+
+# --------------------------------------------- DOE factorial completo 2^k
+# Two level full factorial designs: generation of the run sheet and analysis of the results.
+# References:
+# * Effects, coefficients and sums of squares of a 2^k design: effect = contrast / (n 2^(k-1)),
+#   coefficient = effect / 2, SS = contrast^2 / (n 2^k) = N_f * coefficient^2 (Montgomery, Design
+#   and Analysis of Experiments, 8th ed., sec. 6.2 to 6.4, eq. 6.22 and 6.23).
+# * Center points: the model keeps the intercept at the mean of the factorial runs and adds a
+#   center point indicator; SS_curvature = n_F n_C (ybar_F - ybar_C)^2 / (n_F + n_C) with 1 df
+#   (Montgomery, sec. 6.8; Minitab, Analyze Factorial Design, "Curvature" row).
+# * Pure error and lack of fit: SS_PE pools the variation inside each repeated design point
+#   (Montgomery, sec. 11.4.1; NIST/SEMATECH e-Handbook 4.4.4.3).
+# * Unreplicated designs without error df: Lenth's pseudo standard error, s0 = 1.5 median|c|,
+#   PSE = 1.5 median{|c| : |c| < 2.5 s0}, ME = t(0.975, m/3) PSE and
+#   SME = t((1 + 0.95^(1/m)) / 2, m/3) PSE (Lenth, Technometrics 31(4), 1989, pp. 469-473;
+#   Montgomery, sec. 6.5). Minitab uses the same PSE in its Pareto chart of effects.
+# * Worked examples used in the tests: NIST/SEMATECH e-Handbook of Statistical Methods,
+#   sec. 5.4.7.1 (ceramic strength 2^5) and sec. 5.5.9 (defective springs 2^3, Box and Bisgaard
+#   1987), https://www.itl.nist.gov/div898/handbook/pri/section4/pri471.htm and
+#   https://www.itl.nist.gov/div898/handbook/pri/section5/pri59.htm; Montgomery, Example 6.1
+#   (plasma etch 2^3 with 2 replicates).
+DOE_K_MAX = 7  # 128 runs per replicate; beyond this a fractional design is the usual choice
+DOE_TOL = 1e-9
+
+
+def _doe_terminos(factores: list[str], orden: int) -> list[tuple[int, ...]]:
+    """Main effects and interactions up to `orden`, in the usual order (A, B, AB, ...)."""
+    from itertools import combinations
+    return [c for o in range(1, orden + 1) for c in combinations(range(len(factores)), o)]
+
+
+def _doe_nombre(factores: list[str], termino: tuple[int, ...]) -> str:
+    return "*".join(factores[i] for i in termino)
+
+
+DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida")
+
+
+def _doe_sig(x, cifras: int = 4) -> float | None:
+    """Rounds to 4 decimals, or to 4 significant figures when the value is below 1: a 3e-7 effect
+    stays 3e-7 instead of rounding to 0.0, and 94402.5625 keeps its decimals."""
+    if x is None or not math.isfinite(x):
+        return None
+    x = float(x)
+    if x == 0:
+        return 0.0
+    decimales = max(cifras, cifras - 1 - math.floor(math.log10(abs(x))))
+    return round(x, decimales) + 0.0  # "+ 0.0" turns -0.0 into 0.0
+
+
+def _doe_validar_nombres(factores: list[str], y: str) -> None:
+    if len(set(factores)) != len(factores):
+        sys.exit("Error: hay factores repetidos en --factores; cada factor debe aparecer una sola vez.")
+    if y in factores:
+        sys.exit(f"Error: la respuesta '{y}' no puede ser también un factor.")
+    for nombre in (*factores, y):
+        if nombre in DOE_RESERVADOS or "*" in nombre:
+            sys.exit(f"Error: el nombre '{nombre}' no se puede usar. Los nombres reservados son "
+                     f"{', '.join(DOE_RESERVADOS)} y no puede llevar '*'. Elige otro nombre.")
+
+
+def _doe_validar_k(k: int) -> None:
+    if k < 2:
+        sys.exit("Error: un DOE factorial necesita al menos 2 factores. Con 1 factor usa 'prueba-t' o 'anova'.")
+    if k > DOE_K_MAX:
+        sys.exit(f"Error: {k} factores dan {2 ** k} corridas por réplica. El máximo es {DOE_K_MAX} factores; "
+                 "con más factores usa un diseño fraccionado o un tamizado previo.")
+
+
+def cmd_doe_diseno(a):
+    factores = a.factores
+    _doe_validar_k(len(factores))
+    _doe_validar_nombres(factores, a.y)
+    if a.replicas < 1 or a.centros < 0:
+        sys.exit("Error: --replicas debe ser ≥ 1 y --centros ≥ 0.")
+    salida_csv = Path(a.salida)
+    if salida_csv.suffix.lower() not in (".csv", ".xlsx"):
+        sys.exit(f"Error: --salida debe terminar en .csv o .xlsx, no en '{salida_csv.suffix}'.")
+    if salida_csv.exists():
+        sys.exit(f"Error: '{salida_csv}' ya existe. Elige otro nombre para no borrar datos capturados.")
+    k = len(factores)
+    # Standard (Yates) order: the first factor alternates fastest.
+    base = [[1 if (i >> j) & 1 else -1 for j in range(k)] for i in range(2 ** k)]
+    filas = [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
+    df = pd.DataFrame(filas, columns=factores)
+    df.insert(0, "OrdenEstandar", np.arange(1, len(df) + 1))
+    # Without --semilla a seed is drawn and reported, so the random order can be reproduced.
+    semilla = a.semilla if a.semilla is not None else int(np.random.SeedSequence().entropy % 2 ** 32)
+    rng = np.random.default_rng(semilla)
+    df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
+    df[a.y] = np.nan
+    df = df.sort_values("OrdenCorrida")
+    salida_csv.parent.mkdir(parents=True, exist_ok=True)
+    if salida_csv.suffix.lower() == ".xlsx":
+        df.to_excel(salida_csv, index=False)  # openpyxl; leer() reads it back
+    else:
+        df.to_csv(salida_csv, index=False)
+    return {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
+            "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
+            "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
+                             "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+
+
+def _doe_codificar(df: pd.DataFrame, factores: list[str]) -> tuple[pd.DataFrame, dict]:
+    """Codes each factor to -1, 0, +1 with (x - middle) / half range. Already coded columns stay the same."""
+    codigos, conversion = pd.DataFrame(index=df.index), {}
+    for f in factores:
+        x = pd.to_numeric(df[f], errors="coerce")
+        if x.isna().any():
+            sys.exit(f"Error: el factor '{f}' tiene celdas vacías o no numéricas. Usa -1 y +1 (y 0 para puntos "
+                     "centrales) o los valores numéricos de los niveles.")
+        bajo, alto = float(x.min()), float(x.max())
+        if alto - bajo <= DOE_TOL:
+            sys.exit(f"Error: el factor '{f}' tiene un solo nivel; un factor del DOE necesita dos.")
+        c = (x - (bajo + alto) / 2) / ((alto - bajo) / 2)
+        redondo = c.round()
+        if not (np.abs(c - redondo) < 1e-6).all():
+            sys.exit(f"Error: el factor '{f}' tiene niveles que no son bajo, alto o el punto medio exacto "
+                     f"({sorted(x.unique().tolist())}). Un DOE de 2 niveles solo admite esos tres valores.")
+        codigos[f] = redondo.astype(int)
+        if not (math.isclose(bajo, -1) and math.isclose(alto, 1)):
+            conversion[f] = {"-1": bajo, "+1": alto}
+    return codigos, conversion
+
+
+def _doe_lenth(efectos: np.ndarray, alfa: float) -> dict:
+    m = len(efectos)
+    c = np.abs(efectos)
+    s0 = 1.5 * np.median(c)
+    pse = 1.5 * np.median(c[c < 2.5 * s0]) if (c < 2.5 * s0).any() else 0.0
+    if pse <= 0:
+        return {"PSE": 0.0, "ME": None, "SME": None}
+    d = m / 3
+    me = stats.t.ppf(1 - alfa / 2, d) * pse
+    sme = stats.t.ppf((1 + (1 - alfa) ** (1 / m)) / 2, d) * pse
+    return {"PSE": pse, "ME": me, "SME": sme, "gl": d}
+
+
+def cmd_doe(a):
+    import statsmodels.api as sm
+    factores = a.factores
+    k = len(factores)
+    _doe_validar_k(k)
+    _doe_validar_nombres(factores, a.y)
+    df = leer(a.archivo)
+    for c in [*factores, a.y]:
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    y = pd.to_numeric(df[a.y], errors="coerce")
+    y = y.where(np.isfinite(y))  # "inf" is not a measurement: it is dropped like a blank
+    faltantes = int(y.isna().sum())
+    if faltantes:
+        print(f"Aviso: {faltantes} {'corrida' if faltantes == 1 else 'corridas'} con respuesta vacía, no numérica o infinita en '{a.y}' {'se ignoró' if faltantes == 1 else 'se ignoraron'}.",
+              file=sys.stderr)
+    df = df.loc[y.notna()]
+    y = y.loc[y.notna()].astype(float)
+    if len(df) == 0:
+        sys.exit(f"Error: la columna '{a.y}' no tiene respuestas numéricas.")
+    x, conversion = _doe_codificar(df, factores)
+
+    centro = (x == 0).all(axis=1)
+    factorial = (x != 0).all(axis=1)
+    if not (centro | factorial).all():
+        sys.exit("Error: hay corridas con unos factores en 0 y otros en ±1. Solo se admiten puntos factoriales "
+                 "(todos en ±1) y puntos centrales (todos en 0).")
+    xf = x.loc[factorial]
+    celdas = xf.groupby(factores).size()
+    if len(celdas) < 2 ** k:
+        sys.exit(f"Error: faltan combinaciones del diseño: hay {len(celdas)} de {2 ** k}. Revisa las corridas "
+                 "perdidas o sin respuesta; un factorial completo necesita todas.")
+    if celdas.nunique() != 1:
+        tipica = int(celdas.value_counts().idxmax())  # the most common count; ties go to the first seen
+        raras = [(comb, int(n)) for comb, n in celdas.items() if n != tipica]
+        detalle = "; ".join(f"{dict(zip(factores, comb))} tiene {n}" for comb, n in raras[:3])
+        if len(raras) > 3:
+            detalle += f"; y {len(raras) - 3} más"
+        sys.exit(f"Error: el diseño no está balanceado: la mayoría de las combinaciones tiene {tipica} corridas con "
+                 f"respuesta y {detalle}. Quita la corrida de más, o repite las que faltan o las que quedaron sin respuesta.")
+    replicas = int(celdas.iloc[0])
+    n_f, n_c = int(factorial.sum()), int(centro.sum())
+
+    orden = a.orden if a.orden is not None else k
+    if not 1 <= orden <= k:
+        sys.exit(f"Error: --orden debe estar entre 1 y {k}.")
+    terminos = _doe_terminos(factores, orden)
+    nombres = [_doe_nombre(factores, t) for t in terminos]
+    X = pd.DataFrame({nm: x[[factores[i] for i in t]].prod(axis=1).astype(float) for nm, t in zip(nombres, terminos)},
+                     index=x.index)
+    if n_c:
+        X["PtCentral"] = centro.astype(float)
+    X.insert(0, "Constante", 1.0)
+    n, p = len(y), X.shape[1]
+    gl_e = n - p
+    ss_t = float(((y - y.mean()) ** 2).sum())
+    # The response does not vary when its range is within a few units of the float resolution at its
+    # magnitude. Comparing to the sum of y^2 would reject 1000.067 to 1000.090 mm (large mean, small spread).
+    if float(y.max() - y.min()) <= 64 * float(np.spacing(float(np.abs(y).max()))):
+        sys.exit(f"Error: la respuesta '{a.y}' no varía entre corridas; no hay efectos que estimar.")
+
+    modelo = sm.OLS(y, X).fit()
+    coef = modelo.params
+    efectos = {nm: 2 * float(coef[nm]) for nm in nombres}
+    ss = {nm: n_f * float(coef[nm]) ** 2 for nm in nombres}  # orthogonal columns, Montgomery eq. 6.23
+    ss_curv = None
+    if n_c:
+        yf, yc = y.loc[factorial].mean(), y.loc[centro].mean()
+        ss_curv = n_f * n_c * (yf - yc) ** 2 / (n_f + n_c)
+    ss_e = float((modelo.resid ** 2).sum())
+    ms_e = ss_e / gl_e if gl_e > 0 else None
+
+    res = {"tipo": f"DOE factorial completo 2^{k}", "respuesta": a.y,
+           "diseno": {"factores": factores, "replicas": replicas, "corridas_factoriales": n_f,
+                      "puntos_centrales": n_c, "orden_maximo_del_modelo": orden}}
+    if conversion:
+        res["codificacion"] = conversion
+    tabla = []
+    for nm in nombres:
+        fila = {"termino": nm, "efecto": _doe_sig(efectos[nm]), "coef": _doe_sig(coef[nm]), "SS": _doe_sig(ss[nm])}
+        tabla.append(fila)
+
+    if ms_e is not None and ms_e > DOE_TOL * ss_t:
+        se = math.sqrt(ms_e / n_f)  # standard error of a coefficient
+        for fila, nm in zip(tabla, nombres):
+            f_val = ss[nm] / ms_e
+            pv = float(stats.f.sf(f_val, 1, gl_e))
+            fila.update({"t": _doe_sig(coef[nm] / se), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
+        anova = {"error": {"gl": gl_e, "SS": _doe_sig(ss_e), "MS": _doe_sig(ms_e)},
+                 "total": {"gl": n - 1, "SS": _doe_sig(ss_t)}}
+        if ss_curv is not None:
+            p_curv = float(stats.f.sf(ss_curv / ms_e, 1, gl_e))
+            anova["curvatura"] = {"gl": 1, "SS": _doe_sig(ss_curv), "F": _doe_sig(ss_curv / ms_e), "p": r_p(p_curv),
+                                  "conclusion": "Hay curvatura: el modelo lineal no basta en el centro; considera "
+                                                "una superficie de respuesta" if p_curv < ALFA
+                                  else "Sin evidencia de curvatura en el centro del diseño"}
+        # Pure error: replicated design points (factorial cells and the center group).
+        grupos = y.groupby([x[f] for f in factores])
+        ss_pe = float(sum(((g - g.mean()) ** 2).sum() for _, g in grupos))
+        gl_pe = int(sum(len(g) - 1 for _, g in grupos))
+        gl_lof = gl_e - gl_pe
+        if gl_pe > 0 and gl_lof > 0 and ss_pe > 0:
+            ss_lof = ss_e - ss_pe
+            p_lof = float(stats.f.sf((ss_lof / gl_lof) / (ss_pe / gl_pe), gl_lof, gl_pe))
+            anova["falta_de_ajuste"] = {"gl": gl_lof, "SS": _doe_sig(ss_lof), "p": r_p(p_lof)}
+            anova["error_puro"] = {"gl": gl_pe, "SS": _doe_sig(ss_pe)}
+        res["metodo_significancia"] = f"ANOVA con {gl_e} gl de error, F = MS término / MS error"
+        res["anova"] = anova
+        res["S"] = _doe_sig(math.sqrt(ms_e))
+        res["R2"] = r(1 - ss_e / ss_t)
+        res["R2_ajustado"] = r(1 - ms_e / (ss_t / (n - 1)))
+        res["normalidad_residuos"] = (prueba_normalidad(modelo.resid.values)["conclusion"] if gl_e >= 3
+                                      else "Pocos grados de libertad de error para evaluar normalidad")
+        umbral, etiqueta = stats.t.ppf(1 - ALFA / 2, gl_e), "t crítico"
+        estandarizados = {nm: coef[nm] / se for nm in nombres}
+    else:
+        if ms_e is not None:
+            print("Aviso: el modelo ajusta los datos sin error (residuos en cero); se usa el método de Lenth.",
+                  file=sys.stderr)
+        lenth = _doe_lenth(np.array([efectos[nm] for nm in nombres]), ALFA)
+        if lenth["ME"] is None:
+            sys.exit("Error: el pseudo error estándar de Lenth es 0 (la mayoría de los efectos valen 0). "
+                     "Revisa los datos; no se puede juzgar la significancia.")
+        for fila, nm in zip(tabla, nombres):
+            fila.update({"t_Lenth": _doe_sig(efectos[nm] / lenth["PSE"]),
+                         "significativo": bool(abs(efectos[nm]) > lenth["ME"])})
+        res["metodo_significancia"] = ("Sin réplicas ni gl de error: método de Lenth (PSE). Un efecto es "
+                                       "significativo si |efecto| > ME; si además supera SME, la evidencia es fuerte.")
+        res["lenth"] = {"PSE": _doe_sig(lenth["PSE"]), "gl": r(lenth["gl"], 2), "ME": _doe_sig(lenth["ME"]),
+                        "SME": _doe_sig(lenth["SME"])}
+        if n_c:
+            causa = ("hay un solo punto central" if n_c == 1 else
+                     f"los {n_c} puntos centrales no dan un error estimable con el modelo completo")
+            res["curvatura"] = (f"No se puede probar la curvatura: {causa}. Agrega puntos centrales con respuestas "
+                                "propias o usa --orden menor.")
+        umbral, etiqueta = lenth["ME"] / lenth["PSE"], "ME de Lenth / PSE"
+        estandarizados = {nm: efectos[nm] / lenth["PSE"] for nm in nombres}
+
+    res["efectos"] = tabla
+    significativos = [f["termino"] for f in tabla if f["significativo"]]
+    res["terminos_significativos"] = significativos or "ninguno"
+    res["ecuacion_codificada"] = f"{a.y} = {_doe_sig(coef['Constante'])}" + "".join(
+        f" {'+' if coef[nm] >= 0 else '-'} {_doe_sig(abs(coef[nm]))}·{nm}" for nm in nombres)
+    res["nota"] = ("Interpreta primero las interacciones significativas con su gráfica: si A*B es significativa, "
+                   "el efecto de A depende del nivel de B. Quita los términos de orden alto que no aporten "
+                   "(por ejemplo --orden 2) y vuelve a correr para tener más gl de error.")
+    if a.graficas:
+        res["graficas"] = _doe_graficas(Path(a.graficas), factores, x.loc[factorial], y.loc[factorial],
+                                        y.loc[centro] if n_c else None, nombres, efectos, estandarizados,
+                                        umbral, etiqueta, a.y, conversion)
+    return res
+
+
+def _doe_graficas(carpeta: Path, factores, xf, yf, yc, nombres, efectos, estandarizados, umbral, etiqueta, ny,
+                  conversion=None):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    carpeta.mkdir(parents=True, exist_ok=True)
+    rutas = {}
+    k = len(factores)
+    media = yf.mean()
+    lo, hi = float(yf.min()), float(yf.max())
+    conversion = conversion or {}
+
+    def nivel(f, v):  # real level of a factor when the file had them, else -1 / +1
+        return f"{conversion[f]['-1' if v < 0 else '+1']:g}" if f in conversion else f"{v:+d}"
+
+    # Main effects: mean response at each level of each factor.
+    fig, ejes = plt.subplots(1, k, figsize=(2.6 * k + 1, 3.4), sharey=True)
+    for ax, f in zip(ejes, factores):
+        m = yf.groupby(xf[f]).mean()
+        ax.plot([-1, 1], [m[-1], m[1]], "o-")
+        ax.axhline(media, ls="--", c="gray", lw=0.8)
+        if yc is not None:
+            ax.plot([0], [yc.mean()], "s", c="r", ms=5)
+        ax.set_xticks([-1, 1]); ax.set_xticklabels([nivel(f, -1), nivel(f, 1)])
+        ax.set_title(f); ax.set_xlim(-1.4, 1.4)
+    ejes[0].set_ylabel(f"Media de {ny}")
+    fig.suptitle("Gráfica de efectos principales"); fig.tight_layout()
+    rutas["efectos_principales"] = str(carpeta / "doe_efectos_principales.png")
+    fig.savefig(rutas["efectos_principales"], dpi=120); plt.close(fig)
+
+    # Interactions: one panel per pair, lines for each level of the second factor.
+    pares = [(i, j) for i in range(k) for j in range(i + 1, k)]
+    cols = min(3, len(pares)); filas = math.ceil(len(pares) / cols)
+    fig, ejes = plt.subplots(filas, cols, figsize=(3.6 * cols, 3.2 * filas), squeeze=False)
+    for ax, (i, j) in zip(ejes.flat, pares):
+        m = yf.groupby([xf[factores[i]], xf[factores[j]]]).mean()
+        for nv, estilo in ((-1, "o-"), (1, "s--")):
+            ax.plot([-1, 1], [m[(-1, nv)], m[(1, nv)]], estilo, label=f"{factores[j]} = {nivel(factores[j], nv)}")
+        ax.set_xticks([-1, 1]); ax.set_xticklabels([nivel(factores[i], -1), nivel(factores[i], 1)])
+        ax.set_xlabel(factores[i]); ax.set_title(f"{factores[i]}*{factores[j]}")
+        ax.set_ylim(lo - 0.05 * (hi - lo), hi + 0.05 * (hi - lo)); ax.legend(fontsize=7)
+    for ax in list(ejes.flat)[len(pares):]:
+        ax.axis("off")
+    fig.suptitle(f"Gráfica de interacciones (media de {ny})"); fig.tight_layout()
+    rutas["interacciones"] = str(carpeta / "doe_interacciones.png")
+    fig.savefig(rutas["interacciones"], dpi=120); plt.close(fig)
+
+    # Pareto of standardized effects with the reference line.
+    orden = sorted(nombres, key=lambda nm: abs(estandarizados[nm]))
+    fig, ax = plt.subplots(figsize=(7, 0.35 * len(nombres) + 1.5))
+    ax.barh(orden, [abs(estandarizados[nm]) for nm in orden],
+            color=["tab:red" if abs(estandarizados[nm]) > umbral else "tab:blue" for nm in orden])
+    ax.axvline(umbral, ls="--", c="k", label=f"{etiqueta} = {umbral:.3g}")
+    ax.set_xlabel("|efecto estandarizado|"); ax.set_title(f"Pareto de efectos estandarizados (α = {ALFA})")
+    ax.legend(); fig.tight_layout()
+    rutas["pareto"] = str(carpeta / "doe_pareto_efectos.png")
+    fig.savefig(rutas["pareto"], dpi=120); plt.close(fig)
+
+    # Normal probability plot of the effects (Daniel's plot).
+    e = np.array([efectos[nm] for nm in nombres])
+    idx = np.argsort(e)
+    m = len(e)
+    z = stats.norm.ppf((np.arange(1, m + 1) - 0.5) / m)
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    ax.plot(e[idx], z, "o")
+    for pos, i in enumerate(idx):
+        if abs(estandarizados[nombres[i]]) > umbral:
+            ax.annotate(nombres[i], (e[i], z[pos]), xytext=(4, 2), textcoords="offset points", fontsize=8, c="tab:red")
+    ax.axvline(0, c="gray", lw=0.8)
+    ax.set_xlabel("Efecto"); ax.set_ylabel("Cuantil normal"); ax.set_title("Gráfica normal de efectos")
+    fig.tight_layout()
+    rutas["normal_efectos"] = str(carpeta / "doe_normal_efectos.png")
+    fig.savefig(rutas["normal_efectos"], dpi=120); plt.close(fig)
+    return rutas
 
 
 def cmd_pareto(a):
@@ -1186,6 +2148,11 @@ def main():
     s = nuevo("capacidad", cmd_capacidad, "Cp, Cpk, Pp, Ppk")
     s.add_argument("--col", required=True); s.add_argument("--lie", type=float); s.add_argument("--lse", type=float)
     s.add_argument("--subgrupo", help="Columna de subgrupo (si no, se usa rango móvil)")
+    g = s.add_mutually_exclusive_group()  # datos no normales
+    g.add_argument("--transformacion", choices=["box-cox"], help="Transforma datos y límites con Box-Cox")
+    g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
+                   help="Método de percentiles ISO 22514-2 con la distribución indicada (auto: menor Anderson-Darling)")
+    s.add_argument("--lambda", dest="lambda_", type=float, help="λ fijo para Box-Cox (si no, se estima)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
     s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
     s.add_argument("--oportunidades", type=int, default=1)
@@ -1209,6 +2176,20 @@ def main():
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
     s = nuevo("anova", cmd_anova, "ANOVA de 1 factor")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("tamano-muestra", cmd_tamano_muestra, "Tamaño de muestra y potencia", archivo=False)
+    s.add_argument("--prueba", required=True, choices=list(PRUEBAS_MUESTRA),
+                   help="t1, pareada, t2, prop1, prop2, anova o margen")
+    s.add_argument("--diferencia", type=float, help="Diferencia mínima que importa detectar (en unidades de la Y)")
+    s.add_argument("--sigma", type=float, help="Desviación estándar estimada (piloto o histórico)")
+    s.add_argument("--p0", type=float, help="Proporción de referencia (prop1)")
+    s.add_argument("--p1", type=float, help="Proporción a detectar (prop1) o del grupo 1 (prop2)")
+    s.add_argument("--p2", type=float, help="Proporción del grupo 2 (prop2)")
+    s.add_argument("--grupos", type=int, help="Número de grupos (anova)")
+    s.add_argument("--margen", type=float, help="Margen de error deseado para la media (margen)")
+    s.add_argument("--alfa", type=float, default=ALFA)
+    s.add_argument("--potencia", type=float, help="Potencia objetivo, 0.80 si no se da (no aplica a margen)")
+    s.add_argument("--n", type=int, help="Tamaño de muestra existente (por grupo): calcula la potencia lograda")
+    s.add_argument("--unilateral", action="store_true", help="Prueba de una cola en la dirección de la diferencia")
     s = nuevo("chi2", cmd_chi2, "Chi-cuadrada de independencia")
     s.add_argument("--fila", required=True); s.add_argument("--columna", required=True)
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
@@ -1221,6 +2202,16 @@ def main():
     s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
     s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+
+    # DOE 2^k
+    s = nuevo("doe-diseno", cmd_doe_diseno, "Genera la hoja de corridas de un factorial 2^k", archivo=False)
+    s.add_argument("--factores", nargs="+", required=True); s.add_argument("--salida", required=True)
+    s.add_argument("--replicas", type=int, default=1); s.add_argument("--centros", type=int, default=0)
+    s.add_argument("--semilla", type=int); s.add_argument("--y", default="Y")
+    s = nuevo("doe", cmd_doe, "Analiza un factorial 2^k: efectos, ANOVA, Lenth y gráficas")
+    s.add_argument("--y", required=True); s.add_argument("--factores", nargs="+", required=True)
+    s.add_argument("--orden", type=int, help="Orden máximo de interacción en el modelo (por defecto, todas)")
+    s.add_argument("--graficas", help="Carpeta donde guardar las gráficas PNG")
 
     s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
     s.add_argument("--categoria", required=True)
