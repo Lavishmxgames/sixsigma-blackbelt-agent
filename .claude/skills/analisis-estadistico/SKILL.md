@@ -56,6 +56,10 @@ $P pareada      datos.csv --antes Antes --despues Despues
 $P anova        datos.csv --col Y --grupo Maquina
 $P chi2         datos.csv --fila Turno --columna Resultado
 $P regresion    datos.csv --y Y --x X1 X2
+$P tamano-muestra --prueba t2 --diferencia 0.5 --sigma 1 [--n 30]       # t1, pareada, t2, anova
+$P tamano-muestra --prueba prop2 --p1 0.10 --p2 0.05                    # prop1 usa --p0 y --p1
+$P tamano-muestra --prueba anova --grupos 3 --diferencia 2 --sigma 1.5
+$P tamano-muestra --prueba margen --sigma 1.2 --margen 0.5             # estimar una media
 $P pareto       datos.csv --categoria Defecto [--cantidad Piezas] [--grafica pareto.png]
 ```
 
@@ -67,6 +71,7 @@ Agrega `--json` para salida estructurada.
 
 ## Criterios de referencia
 
+* **Tamaño de muestra:** potencia ≥ 0.80 (0.90 si el error es caro). La diferencia a detectar la define el negocio, no la estadística, y la sigma sale de un piloto o de datos históricos. Si una prueba no encuentra diferencia, corre `tamano-muestra` con `--n` para ver la potencia lograda antes de concluir "no hay efecto".
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
 * **Kappa** (MSA por atributos): ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable. Ver cómo leerlo en `conocimiento/guia-herramientas-estadisticas.md`.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
