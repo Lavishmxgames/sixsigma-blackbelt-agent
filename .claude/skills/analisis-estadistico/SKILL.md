@@ -75,6 +75,7 @@ Agrega `--json` para salida estructurada.
 
 **Antes de interpretar, revisa lo que el script ignoró.** Todo comando que lee un archivo trae en su salida, también con `--json`, el campo `filas_ignoradas`: cuántas celdas no se pudieron leer como número y cuáles (columna, fila del archivo y valor, donde la fila 1 es el encabezado). Si `cantidad` no es 0:
 
+* Los valores mostrados son datos de la empresa: quedan solo en la carpeta del proyecto (regla 7 de `rol-del-agente.md`), nunca en issues, PR ni servicios externos.
 * Dile al Green Belt cuántas son y cuáles, y pregunta si son errores de captura, datos faltantes reales o un formato que el script no entiende (por ejemplo `50 pzas`).
 * No interpretes ni reportes un resultado como definitivo hasta que se aclaren. El `n` del resultado ya no incluye esas filas.
 * Si aparece `avisos_lectura` (por ejemplo un posible punto como separador de miles en un CSV con `;`), pregunta cómo se captaron los datos antes de usar el resultado.

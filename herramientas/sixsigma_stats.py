@@ -33,18 +33,26 @@ def leer(ruta: str) -> pd.DataFrame:
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
     if sep == ";":
-        df = pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig")
+        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False))
         return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
-    return pd.read_csv(p, sep=sep, encoding="utf-8-sig")
+    return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False))
+
+
+def _sin_lineas_vacias(df: pd.DataFrame) -> pd.DataFrame:
+    """pandas skips blank lines and then the row number of a cell is not its line in the file. The blank
+    lines are read as empty rows and dropped here, and the others keep their number (row = index + 2)."""
+    return df.dropna(how="all")
 
 
 # Cells ignored while reading numbers and warnings about the file, reported in the output of every
 # command that reads a file (issue #45): the agent reads the --json output, not stderr.
 _IGNORADAS: dict[tuple, dict] = {}
-_AVISOS_LECTURA: list[str] = []
+_AVISOS_LECTURA: dict[str, str] = {}  # column -> warning
+_COLUMNAS_USADAS: set[str] = set()
 MAX_DETALLE_IGNORADAS = 50
+MAX_LARGO_VALOR = 40  # a free text cell is cut, so one long cell cannot fill the output 50 times
 
-_MILES_CON_PUNTO = r"[-+]?\d{1,3}(?:\.\d{3})+(?:,\d+)?"
+_MILES_CON_PUNTO = r"[-+]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?"  # 0.125 cannot be a thousands number
 
 
 def _columna_europea(s: pd.Series, nombre: str) -> pd.Series:
@@ -62,7 +70,7 @@ def _columna_europea(s: pd.Series, nombre: str) -> pd.Series:
     miles = celdas[celdas.str.fullmatch(_MILES_CON_PUNTO)]
     if len(miles):
         filas = ", ".join(str(int(i) + 2) for i in miles.index[:5])
-        _AVISOS_LECTURA.append(
+        _AVISOS_LECTURA[nombre] = (
             f"{len(miles)} celdas de '{nombre}' parecen usar punto como separador de miles (filas {filas}"
             f"{', ...' if len(miles) > 5 else ''}). Con coma decimal el punto se lee como decimal, así que "
             "'1.200' se lee como 1.2. Revisa esas celdas con quien captó los datos.")
@@ -73,11 +81,16 @@ def _columna_europea(s: pd.Series, nombre: str) -> pd.Series:
     return s.where(~es_numero, limpia)  # numeric cells get the dot, text cells stay as they were
 
 
+def _recortar(valor: str) -> str:
+    return valor if len(valor) <= MAX_LARGO_VALOR else valor[:MAX_LARGO_VALOR] + "..."
+
+
 def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
     """Numbers of a column. Text and blanks become NaN. The text "inf" or "-inf" becomes infinity,
     which is not a measurement and breaks every statistic: it is dropped like a blank, with a warning
     (unless the caller already warns about every ignored value). Every ignored cell is kept in
     _IGNORADAS with its file row and its value, for the output of the command."""
+    _COLUMNAS_USADAS.add(str(s.name))
     n = pd.to_numeric(s, errors="coerce")
     infinitos = int(np.isinf(n).sum())
     if infinitos and avisar:
@@ -86,24 +99,36 @@ def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
     for idx, valor in zip(s.index[malos], s[malos]):
         fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx  # row 1 of the file is the header
         _IGNORADAS[(s.name, fila)] = {"columna": str(s.name), "fila": fila,
-                                      "valor": None if pd.isna(valor) else str(valor)}
+                                      "valor": None if pd.isna(valor) else _recortar(str(valor))}
     return n.where(np.isfinite(n))
 
 
 def informe_lectura(res: dict) -> dict:
     """Adds to a result what was ignored or doubtful while reading the file."""
-    filas = sorted(_IGNORADAS.values(), key=lambda d: (str(d["columna"]), str(d["fila"])))
+    filas = sorted(_IGNORADAS.values(), key=lambda d: (str(d["columna"]), isinstance(d["fila"], str), d["fila"]
+                                                       if isinstance(d["fila"], int) else 0, str(d["fila"])))
     res["filas_ignoradas"] = {
         "cantidad": len(filas),
         "detalle": filas[:MAX_DETALLE_IGNORADAS],
-        "nota": "fila es el número de fila del archivo (la fila 1 es el encabezado); valor vacío (null) es una celda en blanco. "
+        "nota": "fila es el número de fila del archivo (la fila 1 es el encabezado); valor null es una celda en blanco o con NA, n/a o null. Los valores largos se cortan a 40 caracteres. "
                 "Revisa estas filas antes de interpretar el resultado.",
     }
     if len(filas) > MAX_DETALLE_IGNORADAS:
         res["filas_ignoradas"]["detalle_truncado"] = f"se muestran las primeras {MAX_DETALLE_IGNORADAS}"
-    if _AVISOS_LECTURA:
-        res["avisos_lectura"] = list(_AVISOS_LECTURA)
+    avisos = [m for c, m in _AVISOS_LECTURA.items() if c in _COLUMNAS_USADAS]
+    if avisos:
+        res["avisos_lectura"] = avisos
     return res
+
+
+def registrar_vacias(df: pd.DataFrame, columnas) -> None:
+    """Blank cells that a command drops without converting the column to numbers (a part, an appraiser, a
+    category): they are reported like any other ignored cell."""
+    for c in columnas:
+        _COLUMNAS_USADAS.add(str(c))
+        for idx in df.index[df[c].isna()]:
+            fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx
+            _IGNORADAS.setdefault((c, fila), {"columna": str(c), "fila": fila, "valor": None})
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
@@ -987,7 +1012,9 @@ def cmd_carta_xbar_s(a):
 
 
 def cmd_gage_rr(a):
-    df = leer(a.archivo)[[a.parte, a.operador, a.medicion]].dropna()
+    df = leer(a.archivo)[[a.parte, a.operador, a.medicion]]
+    registrar_vacias(df, [a.parte, a.operador])
+    df = df.dropna(subset=[a.parte, a.operador])
     df[a.medicion] = numerico(df[a.medicion])
     antes = len(df)
     df = df.dropna()
@@ -1175,6 +1202,7 @@ def cmd_kappa(a):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
     df = df[cols].copy()
+    registrar_vacias(df, [a.parte, a.evaluador, a.resultado])
     vacias = df[[a.parte, a.evaluador, a.resultado]].isna().any(axis=1)
     if vacias.all():
         sys.exit("Error: no hay filas completas con parte, evaluador y resultado.")
@@ -1204,7 +1232,9 @@ def cmd_kappa(a):
         lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
         sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
                  f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
-                 "Revisa calificaciones faltantes o repetidas.")
+                 "Revisa calificaciones faltantes o repetidas."
+                 + (f" Se ignoraron {int(vacias.sum())} filas con parte, evaluador o resultado vacío (filas del archivo: "
+                    f"{', '.join(str(int(i) + 2) for i in vacias.index[vacias][:10])})." if vacias.any() else ""))
     ensayos = int(reps.iloc[0])
     categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
 
@@ -1627,6 +1657,7 @@ def cmd_tamano_muestra(a):
 
 def cmd_chi2(a):
     df = leer(a.archivo)
+    registrar_vacias(df, [a.fila, a.columna])  # crosstab drops a row with an empty cell without a word
     tabla = pd.crosstab(df[a.fila], df[a.columna])
     chi, p, gl, esperados = stats.chi2_contingency(tabla)
     res = {"tipo": "chi-cuadrada de independencia", "H0": f"'{a.fila}' y '{a.columna}' son independientes",
@@ -2028,6 +2059,7 @@ def cmd_pareto(a):
     if pd.api.types.is_float_dtype(categoria) and (categoria.dropna() % 1 == 0).all():
         categoria = categoria.astype("Int64")
     categoria = categoria.astype("string").str.strip().replace("", pd.NA)
+    registrar_vacias(pd.DataFrame({a.categoria: categoria}), [a.categoria])
     cantidad = numerico(df[a.cantidad], avisar=False) if a.cantidad else pd.Series(1, index=df.index)
     validas = categoria.notna() & cantidad.notna()
     ignoradas = int((~validas).sum())
@@ -2046,7 +2078,7 @@ def cmd_pareto(a):
     # Incluye la categoría con la que se alcanza el 80 %.
     hasta_80 = int((acumulado < 80 - 1e-9).sum()) + 1
     numero = lambda v: int(v) if float(v).is_integer() else r(v)
-    res = {"total": numero(total), "filas_ignoradas": ignoradas,
+    res = {"total": numero(total),
            "tabla": [{"categoria": str(k), "conteo": numero(v), "pct": r(pct[k], 2),
                       "pct_acumulado": r(acumulado[k], 2)} for k, v in totales.items()],
            "categorias_hasta_80pct": [str(k) for k in totales.index[:hasta_80]]}
@@ -2290,10 +2322,11 @@ def main():
     a = ap.parse_args()
     _IGNORADAS.clear()
     _AVISOS_LECTURA.clear()
+    _COLUMNAS_USADAS.clear()
     res = a.fn(a)
     if getattr(a, "archivo", None) and isinstance(res, dict):
         informe_lectura(res)
-        for aviso in _AVISOS_LECTURA:
+        for aviso in res.get("avisos_lectura", []):
             print(f"Aviso: {aviso}", file=sys.stderr)
     salida(res, a.json)
 

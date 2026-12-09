@@ -81,6 +81,52 @@ class FilasIgnoradas(unittest.TestCase):
         self.assertEqual([(d["fila"], d["valor"]) for d in res["filas_ignoradas"]["detalle"]], [(3, "1.234,5")])
         self.assertEqual(len(res["avisos_lectura"]), 1)
 
+    def test_lineas_vacias_no_desplazan_el_numero_de_fila(self):
+        # File rows: 1 header, 2 = 10, 3 = 11, 4 = blank line, 5 = 12, 6 = "n/d", 7 = 13.
+        for sep, texto in (("coma", "x\n10\n11\n\n12\nn/d\n13\n"), ("punto y coma", "x;y\n10;1\n11;2\n\n12;3\nn/d;4\n13;5\n")):
+            res, _ = self.correr("resumen", texto, "--col", "x")
+            self.assertEqual([(d["fila"], d["valor"]) for d in res["filas_ignoradas"]["detalle"]], [(6, "n/d")], sep)
+            self.assertEqual(res["n"], 4)
+
+    def test_el_detalle_se_ordena_por_numero_de_fila(self):
+        # Rows 4 and 12 are bad: numeric order is 4 then 12, text order would put 12 first.
+        filas = ["x"] + [("n/d" if i in (4, 12) else str(i)) for i in range(2, 20)]
+        res, _ = self.correr("resumen", "\n".join(filas) + "\n", "--col", "x")
+        self.assertEqual([d["fila"] for d in res["filas_ignoradas"]["detalle"]], [4, 12])
+
+    def test_kappa_chi2_y_pareto_cuentan_las_celdas_vacias(self):
+        # chi2: row 4 has an empty cell. pareto: row 3 has an empty category. kappa always stops when a row is
+        # ignored (the study is no longer balanced), so its error must name the file rows.
+        ruta = Path(self.dir.name) / "k.csv"
+        ruta.write_text("p,e,r\n1,A,ok\n1,B,ok\n2,A,\n2,B,mal\n3,A,ok\n3,B,ok\n", encoding="utf-8")
+        p = subprocess.run([sys.executable, str(SCRIPT), "kappa", str(ruta), "--parte", "p", "--evaluador", "e",
+                            "--resultado", "r", "--json"], capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Se ignoraron 1 filas", p.stderr)
+        self.assertIn("filas del archivo: 4", p.stderr)
+        res, _ = self.correr("chi2", "a,b\nx,u\nx,v\ny,\ny,v\nx,u\ny,u\n", "--fila", "a", "--columna", "b")
+        self.assertEqual([(d["columna"], d["fila"]) for d in res["filas_ignoradas"]["detalle"]], [("b", 4)])
+        res, _ = self.correr("pareto", "c,q\nA,1\n,2\nB,3\n", "--categoria", "c")
+        self.assertEqual([(d["columna"], d["fila"]) for d in res["filas_ignoradas"]["detalle"]], [("c", 3)])
+
+    def test_aviso_de_miles_solo_de_columnas_usadas_y_sin_ceros(self):
+        # "0.125" cannot be a thousands number, and the column y is not used by the command.
+        res, _ = self.correr("resumen", "x;y\n0.125;1.200\n0,5;2.300\n0,7;3\n", "--col", "x")
+        self.assertNotIn("avisos_lectura", res)
+        res, _ = self.correr("resumen", "x;y\n0,1;1.200\n0,5;2.300\n0,7;3\n", "--col", "y")
+        self.assertIn("avisos_lectura", res)
+
+    def test_valor_largo_se_recorta(self):
+        res, _ = self.correr("resumen", "x,y\n" + "z" * 100 + ",1\n1,2\n2,3\n3,4\n", "--col", "x")
+        valor = res["filas_ignoradas"]["detalle"][0]["valor"]
+        self.assertEqual(valor, "z" * 40 + "...")
+
+    def test_ceros_a_la_izquierda_de_una_columna_de_ids_no_cambian_los_numeros(self):
+        # An id column "001", "002" is read, and the measurements next to it are not affected.
+        res, _ = self.correr("resumen", "id;x\n001;1,5\n002;2,5\n003;3,5\n", "--col", "x")
+        self.assertAlmostEqual(res["media"], 2.5)
+        self.assertEqual(res["filas_ignoradas"]["cantidad"], 0)
+
     def test_decimales_normales_con_punto_y_coma_no_avisan(self):
         res, _ = self.correr("resumen", "x;y\n10,1;1\n12,25;2\n9,8;3\n", "--col", "x")
         self.assertNotIn("avisos_lectura", res)
