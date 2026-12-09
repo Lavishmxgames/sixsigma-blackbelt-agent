@@ -24,7 +24,7 @@ import sixsigma_stats as ss  # noqa: E402
 
 def calc(prueba, **kw):
     base = dict(prueba=prueba, diferencia=None, sigma=None, p0=None, p1=None, p2=None, grupos=None,
-                margen=None, alfa=0.05, potencia=0.80, n=None, unilateral=False)
+                margen=None, alfa=0.05, potencia=None, n=None, unilateral=False)
     base.update(kw)
     return ss.cmd_tamano_muestra(Namespace(**base))
 
@@ -126,24 +126,45 @@ class TestPotenciaTIndependiente(unittest.TestCase):
 
 
 class TestAlfaChico(unittest.TestCase):
-    """SciPy 1.18 nct.cdf returns NaN for ncp between about 4.9 and 7.03 when alpha <= 0.01.
-    These inputs are valid and today end in the error "no convergió". Remove expectedFailure once fixed."""
+    """SciPy 1.18 nct.cdf returns NaN for ncp above about 4.9 when alpha <= 0.01. These inputs are valid;
+    before the fix they ended in the error "no convergió"."""
 
-    @unittest.expectedFailure
     def test_power_with_alpha_0_001(self):
         # n = 4, d = 3.5, alpha 0.001: power 0.1745 by numerical integration.
         p = calc("t1", diferencia=3.5, sigma=1, alfa=0.001, n=4)["con_n_actual"]["potencia_lograda"]
         self.assertAlmostEqual(p, 0.1745, places=4)
 
-    @unittest.expectedFailure
     def test_n_with_alpha_0_001(self):
         # d = 0.5, alpha 0.001, power 0.80: power 0.7940 at n = 73 and 0.8025 at n = 74.
         self.assertEqual(calc("t1", diferencia=0.5, sigma=1, alfa=0.001)["n_requerido"], 74)
 
-    @unittest.expectedFailure
     def test_n_with_alpha_0_01(self):
         # d = 2.87, alpha 0.01, power 0.80: power 0.5813 at n = 4 and 0.8664 at n = 5.
         self.assertEqual(calc("t1", diferencia=2.87, sigma=1, alfa=0.01)["n_requerido"], 5)
+
+    def test_sweep_over_alpha_never_fails_and_n_is_minimal(self):
+        # Alpha 0.001 to 0.10, both hypotheses, the three t tests, effects 0.5 to 8 sigma. The QA sweep
+        # found 2,411 failures out of 18,000 before the fix. Here every case must give a finite n where
+        # n - 1 misses the target power and n reaches it.
+        for alfa in (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.10):
+            for prueba in ("t1", "pareada", "t2"):
+                for unilateral in (False, True):
+                    for d in np.linspace(0.5, 8, 8):
+                        with self.subTest(alfa=alfa, prueba=prueba, unilateral=unilateral, d=d):
+                            kw = dict(diferencia=float(d), sigma=1, alfa=alfa, unilateral=unilateral)
+                            res = calc(prueba, **kw)
+                            n = res["n_por_grupo_requerido" if prueba == "t2" else "n_requerido"]
+                            self.assertGreaterEqual(res["potencia_lograda_con_n_requerido"], 0.80)
+                            if n > 2:
+                                antes = calc(prueba, n=n - 1, **kw)["con_n_actual"]["potencia_lograda"]
+                                self.assertLess(antes, 0.80)
+
+    def test_small_alpha_grid_against_numerical_integration(self):
+        # n >= 3: with n = 2 (one degree of freedom) the quadrature of the reference is not reliable.
+        for alfa, d, n in ((0.001, 2.0, 3), (0.001, 5.0, 5), (0.01, 3.5, 3), (0.01, 7.0, 4), (0.005, 1.5, 8)):
+            with self.subTest(alfa=alfa, d=d, n=n):
+                p = calc("t1", diferencia=d, sigma=1, alfa=alfa, n=n)["con_n_actual"]["potencia_lograda"]
+                self.assertAlmostEqual(p, potencia_t1_integral(d, n, alfa), places=4)
 
 
 if __name__ == "__main__":

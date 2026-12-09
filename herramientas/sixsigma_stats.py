@@ -683,8 +683,10 @@ def cmd_anova(a):
 #   Analysis of Experiments, 8th ed., sec. 2.4; Cohen 1988, ch. 2; Minitab, Methods and formulas
 #   for Power and Sample Size for 1-Sample t and 2-Sample t).
 # * One proportion and two proportions: normal approximation, pooled p under H0 for two samples
-#   (Montgomery and Runger, Applied Statistics and Probability for Engineers, sec. 9-5 and 10-6).
-#   Minitab 17 and later uses the exact binomial for one proportion, so small n may differ by a few.
+#   (Montgomery and Runger, Applied Statistics and Probability for Engineers, sec. 9-5 and 10-6;
+#   Minitab, Methods and formulas for Power and Sample Size for 1 Proportion and 2 Proportions, which
+#   use the same normal approximation). Minitab's 1 proportion hypothesis test is exact (binomial) by
+#   default and has less power with small n, see conocimiento/guia-herramientas-estadisticas.md.
 # * One way ANOVA: noncentral F with lambda = n * D^2 / (2 * sigma^2), D the largest difference
 #   between two means, the least favorable case (Montgomery, DOE, sec. 3.7.1, Phi^2 = n D^2 / (2 a
 #   sigma^2) and lambda = a * Phi^2; Minitab, Power and Sample Size for One-Way ANOVA).
@@ -698,6 +700,18 @@ PRUEBAS_MUESTRA = {
     "prop2": "2 proporciones (aproximación normal)", "anova": "ANOVA de 1 factor (n igual por grupo)",
     "margen": "estimar una media con un margen de error",
 }
+# Options each test uses. Any other option given stops with an error, so it is never silently ignored.
+# --alfa and --n apply to every test. ANOVA's F test has no direction, and the margin is two sided.
+OPCIONES_MUESTRA = {
+    "t1": ("diferencia", "sigma", "potencia", "unilateral"),
+    "pareada": ("diferencia", "sigma", "potencia", "unilateral"),
+    "t2": ("diferencia", "sigma", "potencia", "unilateral"),
+    "prop1": ("p0", "p1", "potencia", "unilateral"),
+    "prop2": ("p1", "p2", "potencia", "unilateral"),
+    "anova": ("diferencia", "sigma", "grupos", "potencia"),
+    "margen": ("sigma", "margen"),
+}
+POTENCIA_DEFECTO = 0.80
 
 
 def _potencia_t(delta: float, sigma: float, n: int, alfa: float, unilateral: bool, dos_muestras: bool) -> float:
@@ -706,9 +720,10 @@ def _potencia_t(delta: float, sigma: float, n: int, alfa: float, unilateral: boo
     if unilateral:
         return _finita(stats.nct.sf(stats.t.ppf(1 - alfa, gl), gl, ncp))
     tc = stats.t.ppf(1 - alfa / 2, gl)
-    # Opposite tail: P(T < -tc) <= P(Z + ncp < 0) = Phi(-ncp). SciPy's nct.cdf can return NaN deep in
-    # that tail for large ncp, so the term is skipped when its bound is negligible.
-    lejos = stats.nct.cdf(-tc, gl, ncp) if stats.norm.cdf(-ncp) > 1e-12 else 0.0
+    # Opposite tail P(T(ncp) < -tc) computed as P(T(-ncp) > tc), the same value by the symmetry of the
+    # noncentral t. SciPy's nct.cdf returns NaN deep in that tail (ncp above about 4.9 with alpha <= 0.01),
+    # nct.sf with -ncp stays finite.
+    lejos = stats.nct.sf(tc, gl, -ncp)
     return _finita(stats.nct.sf(tc, gl, ncp) + lejos)
 
 
@@ -748,14 +763,17 @@ def _margen_t(sigma: float, n: int, alfa: float) -> float:
     return float(stats.t.ppf(1 - alfa / 2, n - 1) * sigma / math.sqrt(n))
 
 
-def _menor_n(cumple, n_min: int) -> int:
-    """Smallest integer n >= n_min where cumple(n) is true. cumple must be monotone in n."""
+NO_ALCANZABLE = "Se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación."
+
+
+def _menor_n(cumple, n_min: int) -> int | None:
+    """Smallest integer n >= n_min where cumple(n) is true, or None above N_MAXIMO. cumple must be monotone."""
     if cumple(n_min):
         return n_min
     bajo, alto = n_min, n_min * 2
     while not cumple(alto):
         if alto >= N_MAXIMO:
-            sys.exit("Error: se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación.")
+            return None
         bajo, alto = alto, min(alto * 2, N_MAXIMO)
     while alto - bajo > 1:
         medio = (bajo + alto) // 2
@@ -769,6 +787,20 @@ def _validar_muestra(a) -> None:
         if faltan:
             sys.exit(f"Error: la prueba '{a.prueba}' necesita {', '.join(faltan)}.")
 
+    usadas = OPCIONES_MUESTRA[a.prueba]
+    sobran = [f"--{x}" for x in ("diferencia", "sigma", "p0", "p1", "p2", "grupos", "margen", "potencia")
+              if x not in usadas and getattr(a, x) is not None]
+    if a.unilateral and "unilateral" not in usadas:
+        sobran.append("--unilateral")
+    if sobran:
+        sys.exit(f"Error: {', '.join(sobran)} no aplica a la prueba '{a.prueba}'. Quítalo para que no parezca "
+                 f"que se usó; esta prueba usa {', '.join('--' + x for x in usadas)}.")
+    for nombre in ("diferencia", "sigma", "p0", "p1", "p2", "margen", "alfa", "potencia"):
+        v = getattr(a, nombre)
+        if v is not None and not math.isfinite(v):
+            sys.exit(f"Error: --{nombre} debe ser un número finito, no {v}.")
+    if a.potencia is None:
+        a.potencia = POTENCIA_DEFECTO
     if not 0 < a.alfa < 1:
         sys.exit("Error: --alfa debe estar entre 0 y 1 (por ejemplo 0.05).")
     if not 0 < a.potencia < 1:
@@ -811,13 +843,22 @@ def cmd_tamano_muestra(a):
     if a.prueba == "margen":
         cumple = lambda n: _margen_t(a.sigma, n, alfa) <= a.margen
         n_req = _menor_n(cumple, 2)
-        res.update({"confianza": r(1 - alfa, 4), "sigma": a.sigma, "margen_deseado": a.margen,
-                    "n_requerido": n_req, "margen_logrado_con_n_requerido": r(_margen_t(a.sigma, n_req, alfa))})
+        if n_req is None and a.n is None:
+            sys.exit("Error: se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación.")
+        res.update({"confianza": r(1 - alfa, 4), "sigma": a.sigma, "margen_deseado": a.margen, "n_requerido": n_req})
+        texto = []
         if a.n is not None:
             res["con_n_actual"] = {"n": a.n, "margen_logrado": r(_margen_t(a.sigma, a.n, alfa)),
                                    "suficiente": bool(cumple(a.n))}
-        res["interpretacion"] = (f"Con {n_req} datos, el intervalo de confianza del {100 * (1 - alfa):g} % para la media "
-                                 f"queda dentro de ±{a.margen} si la desviación real es cercana a {a.sigma}.")
+            texto.append(f"Con n = {a.n}, el margen logrado es ±{_margen_t(a.sigma, a.n, alfa):.4g}.")
+        if n_req is None:
+            res["nota_n_requerido"] = NO_ALCANZABLE
+            texto.append(NO_ALCANZABLE)
+        else:
+            res["margen_logrado_con_n_requerido"] = r(_margen_t(a.sigma, n_req, alfa))
+            texto.append(f"Con {n_req} datos, el intervalo de confianza del {100 * (1 - alfa):g} % para la media "
+                         f"queda dentro de ±{a.margen} si la desviación real es cercana a {a.sigma}.")
+        res["interpretacion"] = " ".join(texto)
         return res
 
     lado = "unilateral" if a.unilateral else "bilateral"
@@ -844,22 +885,30 @@ def cmd_tamano_muestra(a):
     por_grupo = a.prueba in ("t2", "prop2", "anova")
     grupos = a.grupos if a.prueba == "anova" else 2 if por_grupo else 1
     etiqueta = "n_por_grupo" if por_grupo else "n"
+    # The achieved power with --n is computed first, so it is reported even when n required is out of reach.
+    p_actual = potencia(a.n) if a.n is not None else None
     n_req = _menor_n(lambda n: potencia(n) >= objetivo, 2)
-    res.update({"potencia_objetivo": objetivo, f"{etiqueta}_requerido": n_req,
-                "potencia_lograda_con_n_requerido": r(potencia(n_req))})
-    if por_grupo:
-        res["n_total_requerido"] = n_req * grupos
+    if n_req is None and a.n is None:
+        sys.exit("Error: se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación.")
+    res.update({"potencia_objetivo": objetivo, f"{etiqueta}_requerido": n_req})
+    if n_req is None:
+        res["nota_n_requerido"] = NO_ALCANZABLE
+    else:
+        res["potencia_lograda_con_n_requerido"] = r(potencia(n_req))
+        if por_grupo:
+            res["n_total_requerido"] = n_req * grupos
     if a.n is not None:
-        p_actual = potencia(a.n)
         res["con_n_actual"] = {etiqueta: a.n, "potencia_lograda": r(p_actual),
                                "suficiente": bool(p_actual >= objetivo)}
     if a.prueba in ("prop1", "prop2"):
         ps = [v for v in (a.p0, a.p1, a.p2) if v is not None]
-        if n_req * min(min(ps), 1 - max(ps)) < 5:
+        n_ref = n_req if n_req is not None else a.n
+        if n_ref * min(min(ps), 1 - max(ps)) < 5:
             res["advertencia"] = ("n·p < 5: la aproximación normal es pobre con proporciones tan extremas; "
                                   "confirma con un método exacto (binomial).")
     sufijo = " por grupo" if por_grupo else ""
-    texto = [f"Se necesitan {n_req} datos{sufijo} para detectar {que} con potencia {objetivo} y α = {alfa}."]
+    texto = [NO_ALCANZABLE if n_req is None else
+             f"Se necesitan {n_req} datos{sufijo} para detectar {que} con potencia {objetivo} y α = {alfa}."]
     if a.n is not None:
         texto.insert(0, f"Con n = {a.n}{sufijo}, la potencia para detectar {que} es {p_actual:.2f}." + (
             "" if p_actual >= objetivo else
@@ -994,7 +1043,8 @@ def main():
     s.add_argument("--p2", type=float, help="Proporción del grupo 2 (prop2)")
     s.add_argument("--grupos", type=int, help="Número de grupos (anova)")
     s.add_argument("--margen", type=float, help="Margen de error deseado para la media (margen)")
-    s.add_argument("--alfa", type=float, default=ALFA); s.add_argument("--potencia", type=float, default=0.80)
+    s.add_argument("--alfa", type=float, default=ALFA)
+    s.add_argument("--potencia", type=float, help="Potencia objetivo, 0.80 si no se da (no aplica a margen)")
     s.add_argument("--n", type=int, help="Tamaño de muestra existente (por grupo): calcula la potencia lograda")
     s.add_argument("--unilateral", action="store_true", help="Prueba de una cola en la dirección de la diferencia")
     s = nuevo("chi2", cmd_chi2, "Chi-cuadrada de independencia")

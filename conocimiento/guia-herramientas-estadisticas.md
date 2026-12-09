@@ -86,3 +86,5 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Valores usuales: α = 0.05 y potencia 0.80. Usa `--unilateral` solo si la dirección se decidió antes de ver los datos.
 * La diferencia a detectar es la mínima que tiene valor para el negocio. La sigma sale de un piloto o de datos históricos, nunca se inventa.
 * Las pruebas t y ANOVA usan la potencia exacta (t y F no centrales). Las proporciones usan la aproximación normal; con n·p < 5 el script avisa.
+* La prueba de 1 proporción de Minitab es exacta (binomial) por defecto y con n chico tiene menos potencia que la aproximación normal del script, igual que la fórmula de potencia de Minitab. Ejemplos: de 0.5 a 0.65 el script da 85 y la binomial exacta necesita 90; de 0.10 a 0.30 da 24 y necesita 29. Con n chico, suma unos datos o confirma con un método exacto.
+* Cada prueba usa solo sus opciones: si das una que no le aplica (por ejemplo `--unilateral` con `anova` o `margen`, `--potencia` con `margen`, `--grupos` con una t), el script se detiene con un error en vez de ignorarla.

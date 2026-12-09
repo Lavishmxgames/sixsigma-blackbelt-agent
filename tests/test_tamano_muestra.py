@@ -22,7 +22,7 @@ import sixsigma_stats as ss  # noqa: E402
 
 def args(prueba, **kw):
     base = dict(prueba=prueba, diferencia=None, sigma=None, p0=None, p1=None, p2=None, grupos=None,
-                margen=None, alfa=0.05, potencia=0.80, n=None, unilateral=False)
+                margen=None, alfa=0.05, potencia=None, n=None, unilateral=False)
     base.update(kw)
     return Namespace(**base)
 
@@ -153,11 +153,66 @@ class TestValidacion(unittest.TestCase):
                 self.assertIn(texto, error(prueba, **kw))
 
 
+class TestOpcionesQueNoAplican(unittest.TestCase):
+    def test_options_that_do_not_apply_stop_with_a_clear_error(self):
+        casos = [
+            ("anova", dict(diferencia=1, sigma=1, grupos=3, unilateral=True), "--unilateral no aplica a la prueba 'anova'"),
+            ("margen", dict(sigma=1, margen=0.5, unilateral=True), "--unilateral no aplica a la prueba 'margen'"),
+            ("margen", dict(sigma=1, margen=0.5, potencia=0.9), "--potencia no aplica a la prueba 'margen'"),
+            ("t1", dict(diferencia=1, sigma=1, grupos=3), "--grupos no aplica a la prueba 't1'"),
+            ("t2", dict(diferencia=1, sigma=1, p0=0.5), "--p0 no aplica a la prueba 't2'"),
+            ("prop2", dict(p0=0.1, p1=0.2, p2=0.3), "--p0 no aplica a la prueba 'prop2'"),
+            ("prop1", dict(p0=0.1, p1=0.2, sigma=1), "--sigma no aplica a la prueba 'prop1'"),
+        ]
+        for prueba, kw, texto in casos:
+            with self.subTest(texto=texto):
+                self.assertIn(texto, error(prueba, **kw))
+
+    def test_default_power_is_0_80(self):
+        res = ss.cmd_tamano_muestra(args("t2", diferencia=0.5, sigma=1))
+        self.assertEqual(res["potencia_objetivo"], 0.80)
+
+
+class TestEntradasNoFinitas(unittest.TestCase):
+    def test_nan_and_inf_are_rejected(self):
+        for prueba, kw, texto in [
+            ("t1", dict(diferencia=float("nan"), sigma=1), "--diferencia debe ser un número finito"),
+            ("t1", dict(diferencia=1, sigma=float("inf")), "--sigma debe ser un número finito"),
+            ("prop1", dict(p0=float("nan"), p1=0.2), "--p0 debe ser un número finito"),
+            ("margen", dict(sigma=1, margen=float("inf")), "--margen debe ser un número finito"),
+            ("t1", dict(diferencia=1, sigma=1, alfa=float("nan")), "--alfa debe ser un número finito"),
+        ]:
+            with self.subTest(texto=texto):
+                self.assertIn(texto, error(prueba, **kw))
+
+
+class TestPotenciaConNSinNRequerido(unittest.TestCase):
+    def test_achieved_power_is_reported_when_n_required_is_out_of_reach(self):
+        # d = 1e-4 sigma, n = 10: the effect is negligible, so the two sided power equals alpha = 0.05
+        # to four decimals. The n for 0.80 is above 10 million and is reported as not reachable.
+        res = ss.cmd_tamano_muestra(args("t1", diferencia=1e-4, sigma=1, n=10))
+        self.assertAlmostEqual(res["con_n_actual"]["potencia_lograda"], 0.05, places=4)
+        self.assertIsNone(res["n_requerido"])
+        self.assertIn("10 millones", res["nota_n_requerido"])
+        self.assertIn("Con n = 10", res["interpretacion"])
+        self.assertIn("10 millones", res["interpretacion"])
+
+
 class TestCliTamano(unittest.TestCase):
     def test_json_output(self):
         out = subprocess.run([sys.executable, str(SCRIPT), "tamano-muestra", "--prueba", "t2", "--diferencia", "0.5",
                               "--sigma", "1", "--json"], capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out)["n_por_grupo_requerido"], 64)
+
+    def test_cli_rejects_nan_and_power_with_margin(self):
+        for extra, texto in ((["--prueba", "t1", "--diferencia", "nan", "--sigma", "1"], "número finito"),
+                             (["--prueba", "margen", "--sigma", "1", "--margen", "0.5", "--potencia", "0.9"],
+                              "--potencia no aplica")):
+            with self.subTest(texto=texto):
+                proc = subprocess.run([sys.executable, str(SCRIPT), "tamano-muestra", *extra],
+                                      capture_output=True, text=True)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(texto, proc.stderr)
 
 
 if __name__ == "__main__":
