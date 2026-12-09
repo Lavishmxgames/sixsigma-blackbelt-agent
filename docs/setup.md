@@ -63,6 +63,7 @@ git config core.hooksPath .githooks
 
 ## Work on an issue
 
+* Read the short guide first: [vibecoding.md](vibecoding.md)
 * Pick an issue from the current batch, see [work-batches.md](work-batches.md)
 * Ask Claude Code: "Trabaja el issue #N siguiendo CONTRIBUTING.md y abre el PR"
 * Review the PR on GitHub, in the Files changed tab, before asking the owner to merge it
