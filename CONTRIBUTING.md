@@ -91,6 +91,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 * Run `scripts/check-local.sh`: the tests and the document pairs
 * A statistical change needs a test whose expected value is computed by hand or checked against a reference tool such as Minitab
 * A test for new behavior must fail against the previous code
+* `tests/test_nombres_unicos.py` fails when `herramientas/sixsigma_stats.py` defines two top-level functions with the same name. Python keeps the last one without a warning, so rename one of them
 * Say what could not be checked
 
 ### When CI cannot run because of billing
