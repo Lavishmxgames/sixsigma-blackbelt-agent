@@ -10,6 +10,7 @@ import argparse
 import json
 import math
 import sys
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -356,6 +357,278 @@ def cmd_gage_rr(a):
     return res
 
 
+def etiqueta(v) -> str:
+    """Category label as text, so that 1, 1.0 and "1" are the same category."""
+    if isinstance(v, (float, np.floating)) and float(v).is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def etiquetas_parecidas(etiquetas) -> list[list[str]]:
+    """Groups of distinct labels that look like one category typed in different ways.
+
+    Two labels match when they are equal after ignoring case, accents and repeated spaces, or when
+    both read as the same number ("1", "1.0", "1,0"). They are only reported, never merged: merging
+    could hide a real difference, so the Green Belt decides and cleans the data.
+    """
+    def clave(t: str) -> str:
+        t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+        t = " ".join(t.casefold().split())
+        try:
+            return etiqueta(float(t.replace(",", ".")))
+        except ValueError:
+            return t
+    grupos: dict[str, set] = {}
+    for t in set(etiquetas):
+        grupos.setdefault(clave(t), set()).add(t)
+    return sorted(sorted(g) for g in grupos.values() if len(g) > 1)
+
+
+def kappa_fleiss(conteos: np.ndarray) -> float | None:
+    """Fleiss' kappa for N subjects rated n times each into k categories.
+
+    Source: Fleiss, J. L. (1971), "Measuring nominal scale agreement among many raters",
+    Psychological Bulletin 76(5), 378-382, equations 2 to 9.
+    conteos[i, j] = number of ratings of subject i in category j; every row sums to n.
+      P_i  = (sum_j n_ij^2 - n) / (n (n - 1))     agreement on subject i
+      P_o  = mean(P_i)                            observed agreement
+      p_j  = sum_i n_ij / (N n)                   share of category j
+      P_e  = sum_j p_j^2                          chance agreement
+      kappa = (P_o - P_e) / (1 - P_e)
+    Returns None when kappa is undefined: fewer than 2 ratings per subject, or a single
+    category in every rating (P_e = 1, 0/0). Minitab reports "*" in that case.
+    """
+    conteos = np.asarray(conteos, dtype=float)
+    n = conteos.sum(axis=1)
+    if conteos.size == 0 or n.min() < 2 or n.min() != n.max():
+        return None
+    n = n[0]
+    p_i = ((conteos ** 2).sum(axis=1) - n) / (n * (n - 1))
+    p_j = conteos.sum(axis=0) / conteos.sum()
+    p_e = float((p_j ** 2).sum())
+    if math.isclose(p_e, 1.0):
+        return None
+    return (p_i.mean() - p_e) / (1 - p_e)
+
+
+def kappa_cohen(x, y) -> float | None:
+    """Cohen's kappa between two paired lists of ratings.
+
+    Source: Cohen, J. (1960), "A coefficient of agreement for nominal scales", Educational and
+    Psychological Measurement 20(1), 37-46. Used between pairs of appraisers only when each has one
+    trial, as Minitab does (Attribute Agreement Analysis, methods and formulas for kappa statistics).
+      P_o = share of pairs on the diagonal
+      P_e = sum_k p_x(k) p_y(k), with each rater's own marginal shares
+      kappa = (P_o - P_e) / (1 - P_e)
+    Returns None when P_e = 1 (both raters used one and the same category).
+    """
+    x, y = np.asarray(x, dtype=object), np.asarray(y, dtype=object)
+    cats = sorted(set(x) | set(y))
+    p_o = float(np.mean(x == y))
+    p_e = sum(float(np.mean(x == c)) * float(np.mean(y == c)) for c in cats)
+    if math.isclose(p_e, 1.0):
+        return None
+    return (p_o - p_e) / (1 - p_e)
+
+
+def nivel_kappa(k: float | None) -> str:
+    # Criteria of conocimiento/dmaic-checklist.md (M2), the source of truth for this agent, and of
+    # issue #12: 0.9 or more excellent, 0.7 to 0.9 acceptable, below 0.7 not acceptable. These are
+    # common practice thresholds, not AIAG's: AIAG MSA 4th ed. (as quoted in Minitab's help for
+    # Attribute Agreement Analysis) suggests kappa of at least 0.75 for good agreement.
+    # The 1e-9 tolerance keeps an exact 0.7 from failing because of floating point error.
+    if k is None:
+        return "no calculable (una sola categoría en las calificaciones)"
+    return ("excelente (≥0.9)" if k >= 0.9 - 1e-9 else "aceptable (0.7 a 0.9)" if k >= 0.7 - 1e-9
+            else "NO aceptable (<0.7)")
+
+
+def acuerdo(coinciden: int, partes: int, alfa: float = ALFA) -> dict:
+    """Percent agreement with its exact 95 % confidence interval (Clopper-Pearson), as Minitab reports it.
+
+    Source: Minitab, "Methods and formulas for assessment agreement in Attribute Agreement Analysis".
+    With x of n parts in agreement and F the beta quantile function:
+      0 < x < n:  lower = F(alfa/2; x, n - x + 1),  upper = F(1 - alfa/2; x + 1, n - x)
+      x = 0:      lower = 0,                         upper = F(1 - alfa; 1, n) = 1 - alfa^(1/n)
+      x = n:      lower = F(alfa; n, 1) = alfa^(1/n), upper = 1
+    At 0 % and 100 % Minitab uses alfa instead of alfa/2, because only one side of the interval exists.
+    """
+    if coinciden == 0:
+        bajo, alto = 0.0, float(stats.beta.ppf(1 - alfa, 1, partes))
+    elif coinciden == partes:
+        bajo, alto = float(stats.beta.ppf(alfa, partes, 1)), 1.0
+    else:
+        bajo = float(stats.beta.ppf(alfa / 2, coinciden, partes - coinciden + 1))
+        alto = float(stats.beta.ppf(1 - alfa / 2, coinciden + 1, partes - coinciden))
+    return {"partes_coinciden": coinciden, "partes": partes, "pct_acuerdo": r(100 * coinciden / partes, 2),
+            "IC95_pct": [r(100 * bajo, 2), r(100 * alto, 2)]}
+
+
+def cmd_kappa(a):
+    """Attribute agreement analysis, as in Minitab "Attribute Agreement Analysis" and AIAG MSA 4th ed.
+
+    * Within each appraiser: % of parts where all the appraiser's trials agree, and Fleiss' kappa
+      with the trials as raters (Minitab, Attribute Agreement Analysis, methods and formulas)
+    * Each appraiser vs standard: % of parts where every trial equals the standard, and Fleiss' kappa
+      with a known standard: for each trial, the standard is a second rating of every part, then the
+      mean over trials (Minitab default, "Methods and formulas for kappa statistics in Attribute
+      Agreement Analysis"). AIAG MSA 4th ed. cross tabulates all trials against the reference with
+      Cohen's kappa instead; the two differ slightly and Minitab's is the stricter one when an
+      appraiser is biased, so the Green Belt sees the same number as in Minitab
+    * Between appraisers: % of parts where every rating agrees, and Fleiss' kappa with every rating
+      of every appraiser as a rater. Cohen's kappa for each pair of appraisers only when each has one
+      trial, as Minitab does: with several trials, trial 1 of A and trial 1 of B are not linked, so
+      pairing them would make kappa depend on the row order
+    * All appraisers vs standard: % of parts where every rating equals the standard, and the mean of
+      the per trial kappas of every appraiser against the standard (Minitab, same source)
+    Trials are numbered in file order within each part and appraiser. The study must be balanced.
+    """
+    df = leer(a.archivo)
+    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else [])
+    for c in cols:
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    df = df[cols].copy()
+    vacias = df[[a.parte, a.evaluador, a.resultado]].isna().any(axis=1)
+    if vacias.all():
+        sys.exit("Error: no hay filas completas con parte, evaluador y resultado.")
+    if vacias.any():
+        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador o resultado vacío se ignoraron.",
+              file=sys.stderr)
+    df = df[~vacias].copy()
+    for c in cols:
+        df[c] = df[c].map(lambda v: v if pd.isna(v) else etiqueta(v))
+    df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+    parecidas = etiquetas_parecidas(list(df[a.resultado]) + (list(df[a.estandar].dropna()) if a.estandar else []))
+    aviso_etiquetas = None
+    if parecidas:
+        aviso_etiquetas = ("Etiquetas que parecen la misma categoría escrita de distinta forma (mayúsculas, "
+                           f"acentos, espacios o formato numérico): {parecidas}. Se tratan como categorías "
+                           "distintas; si son la misma, corrige los datos y vuelve a correr el análisis.")
+        print(f"Aviso: {aviso_etiquetas}", file=sys.stderr)
+
+    partes = list(dict.fromkeys(df[a.parte]))
+    evaluadores = list(dict.fromkeys(df[a.evaluador]))
+    reps = df.groupby([a.parte, a.evaluador]).size().reindex(
+        pd.MultiIndex.from_product([partes, evaluadores]), fill_value=0)
+    if reps.nunique() != 1:
+        # The expected count is the most common one; ties go to the larger count.
+        esperado = int(reps.value_counts().sort_index(ascending=False).idxmax())
+        malas = [f"parte {p}, evaluador {e}: {n}" for (p, e), n in reps.items() if n != esperado]
+        lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
+        sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
+                 f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
+                 "Revisa calificaciones faltantes o repetidas.")
+    ensayos = int(reps.iloc[0])
+    categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
+
+    estandar = None
+    if a.estandar:
+        por_parte = df.groupby(a.parte)[a.estandar].agg(lambda s: set(s.dropna()))
+        malas = [str(p) for p, v in por_parte.items() if len(v) != 1]
+        if malas:
+            sys.exit(f"Error: cada parte necesita un solo valor de estándar; revisa las partes {malas}.")
+        estandar = {p: next(iter(v)) for p, v in por_parte.items()}
+
+    def matriz(sub: pd.DataFrame) -> np.ndarray:
+        return pd.crosstab(sub[a.parte], sub[a.resultado]).reindex(columns=categorias, fill_value=0).values
+
+    def todas_igual(sub: pd.DataFrame) -> int:
+        return int((sub.groupby(a.parte)[a.resultado].nunique() == 1).sum())
+
+    def kappas_vs_estandar(sub: pd.DataFrame) -> list:
+        # Fleiss with a known standard (Minitab): each trial plus the standard gives 2 ratings per part.
+        ref = pd.DataFrame({a.parte: list(estandar), a.resultado: list(estandar.values())})
+        return [kappa_fleiss(matriz(pd.concat([t[[a.parte, a.resultado]], ref])))
+                for _, t in sub.groupby("_ensayo")]
+
+    def vs_estandar(sub: pd.DataFrame, kappas: list) -> dict:
+        ref = sub[a.parte].map(estandar)
+        ok = int((sub.assign(_ok=sub[a.resultado] == ref).groupby(a.parte)["_ok"].all()).sum())
+        # The mean is undefined when any trial's kappa is (a single category in that trial and the standard).
+        k = None if any(x is None for x in kappas) else float(np.mean(kappas))
+        return {**acuerdo(ok, len(partes)), "kappa_fleiss": r(k), "evaluacion": nivel_kappa(k)}
+
+    res: dict = {"diseno": {"partes": len(partes), "evaluadores": len(evaluadores), "ensayos": ensayos,
+                            "categorias": categorias, "con_estandar": bool(a.estandar)}}
+    alertas = [aviso_etiquetas] if aviso_etiquetas else []
+
+    if ensayos >= 2:
+        dentro = []
+        for ev in evaluadores:
+            sub = df[df[a.evaluador] == ev]
+            k = kappa_fleiss(matriz(sub))
+            dentro.append({"evaluador": ev, **acuerdo(todas_igual(sub), len(partes)),
+                           "kappa_fleiss": r(k), "evaluacion": nivel_kappa(k)})
+            if nivel_kappa(k).startswith("NO"):
+                alertas.append(f"Repetibilidad de {ev}: kappa {r(k)} < 0.7")
+        res["dentro_de_cada_evaluador"] = dentro
+    else:
+        res["dentro_de_cada_evaluador"] = "no aplica: se necesitan al menos 2 ensayos por evaluador"
+
+    kappas_todos = []
+    if estandar:
+        cada = []
+        for ev in evaluadores:
+            sub = df[df[a.evaluador] == ev]
+            ks = kappas_vs_estandar(sub)
+            kappas_todos += ks
+            fila = {"evaluador": ev, **vs_estandar(sub, ks)}
+            cada.append(fila)
+            if fila["evaluacion"].startswith("NO"):
+                alertas.append(f"{ev} contra el estándar: kappa {fila['kappa_fleiss']} < 0.7")
+        res["cada_evaluador_vs_estandar"] = cada
+
+    if len(evaluadores) >= 2:
+        k = kappa_fleiss(matriz(df))
+        res["entre_evaluadores"] = {**acuerdo(todas_igual(df), len(partes)), "kappa_fleiss": r(k),
+                                    "evaluacion": nivel_kappa(k)}
+        if nivel_kappa(k).startswith("NO"):
+            alertas.append(f"Entre evaluadores: kappa de Fleiss {r(k)} < 0.7")
+        if ensayos == 1:
+            pares = []
+            for i, e1 in enumerate(evaluadores):
+                for e2 in evaluadores[i + 1:]:
+                    x = df[df[a.evaluador] == e1].set_index(a.parte)[a.resultado]
+                    y = df[df[a.evaluador] == e2].set_index(a.parte)[a.resultado].reindex(x.index)
+                    kc = kappa_cohen(x.values, y.values)
+                    pares.append({"par": f"{e1} vs {e2}", "kappa_cohen": r(kc), "evaluacion": nivel_kappa(kc)})
+                    if nivel_kappa(kc).startswith("NO"):
+                        alertas.append(f"{e1} vs {e2}: kappa {r(kc)} < 0.7")
+            res["pares_de_evaluadores_cohen"] = pares
+        else:
+            res["pares_de_evaluadores_cohen"] = (
+                "no aplica: con varios ensayos, el ensayo 1 de un evaluador no está ligado al ensayo 1 "
+                "de otro, y el kappa cambiaría con el orden de las filas (Minitab tampoco lo calcula). "
+                "Usa el kappa de Fleiss entre evaluadores")
+    else:
+        res["entre_evaluadores"] = "no aplica: hay un solo evaluador"
+
+    if estandar:
+        res["todos_vs_estandar"] = vs_estandar(df, kappas_todos)
+        global_, base = res["todos_vs_estandar"], "todos los evaluadores contra el estándar"
+    elif len(evaluadores) >= 2:
+        global_, base = res["entre_evaluadores"], "entre evaluadores (sin estándar)"
+    else:
+        global_, base = None, None
+        res["conclusion"] = ("No se puede evaluar: con un solo evaluador y sin estándar solo hay repetibilidad. "
+                             "Agrega el estándar o más evaluadores.")
+    if base:
+        # The level comes from the unrounded kappa (the "evaluacion" field), never from the rounded value,
+        # so 0.69996 is not reported as acceptable.
+        k_global = global_["kappa_fleiss"]
+        if k_global is None:
+            res["conclusion"] = ("No se puede evaluar: el kappa no existe porque las calificaciones (o un "
+                                 "ensayo junto con el estándar) tienen una sola categoría. Incluye partes "
+                                 "buenas y malas en el estudio.")
+        else:
+            res["conclusion"] = (f"Sistema de medición {global_['evaluacion'].split(' (')[0].upper()} "
+                                 f"según kappa {base} = {k_global}"
+                                 + ("; revisa las alertas" if alertas else ""))
+    res["alertas"] = alertas or "ninguna"
+    return res
+
+
 def cmd_prueba_t(a):
     df = leer(a.archivo)
     if a.objetivo is not None:
@@ -508,6 +781,9 @@ def main():
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
+    s = nuevo("kappa", cmd_kappa, "Concordancia por atributos (Kappa de Fleiss y Cohen)")
+    s.add_argument("--parte", required=True); s.add_argument("--evaluador", required=True)
+    s.add_argument("--resultado", required=True); s.add_argument("--estandar", help="Columna del valor de referencia")
     s = nuevo("prueba-t", cmd_prueba_t, "Prueba t de 1 o 2 muestras")
     s.add_argument("--col", required=True); s.add_argument("--grupo"); s.add_argument("--objetivo", type=float)
     s = nuevo("pareada", cmd_pareada, "Prueba t pareada (antes/después)")
