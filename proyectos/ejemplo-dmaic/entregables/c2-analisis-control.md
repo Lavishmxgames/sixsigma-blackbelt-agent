@@ -41,7 +41,7 @@ Datos: `datos/control.csv`, 30 piezas de la línea completa (M1, M2 y M3) del 6 
 | Pp / Ppk | 0.8075 / 0.5882 | 1.7866 / 1.7038 |
 | PPM esperado (largo plazo) | 39 848.8 | 0.2 |
 
-* Normalidad en Control: Anderson-Darling A² = 0.2946 (crítico 0.732), Shapiro-Wilk p = 0.644: consistente con normal
+* Normalidad en Control: Anderson-Darling A² = 0.2946 (p = 0.5749), Shapiro-Wilk p = 0.644; veredicto del script: normal
 * El Ppk de 1.7038 supera la meta del charter (1.33 o más)
 * 30 piezas son pocas para un Ppk definitivo; la carta sigue en operación y la capacidad se recalcula con 100 piezas en septiembre
 
