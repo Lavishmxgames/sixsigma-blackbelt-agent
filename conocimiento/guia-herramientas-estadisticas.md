@@ -24,13 +24,15 @@ Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar 
 | Método | Cuándo | Opción de `capacidad` |
 |---|---|---|
 | Transformación Box-Cox | Datos mayores que 0, y los datos transformados sí son normales | `--transformacion box-cox` |
-| Percentiles (ISO 22514-2) | Una distribución ajusta bien (lognormal, Weibull, gamma), o hay valores de 0 o menos | `--percentiles` |
+| Percentiles (ISO 22514-2) | Una distribución ajusta bien (lognormal, Weibull, gamma) | `--percentiles` |
 
 * Box-Cox transforma los datos y los límites con el mismo λ y luego usa las fórmulas normales. Si el intervalo de λ incluye 0, el logaritmo (`--lambda 0`) es más fácil de explicar.
 * El método de percentiles cambia 6σ por la distancia entre los percentiles 0.135 % y 99.865 % de la distribución ajustada, y la media por la mediana. Solo da Pp y Ppk.
 * Los dos métodos no dan el mismo índice, porque miden en escalas distintas. Reporta el método y compara también las PPM esperadas.
 * Se recomiendan al menos 100 datos: con menos, las colas se extrapolan y el índice es poco preciso.
-* No sumes una constante a los datos para poder usar Box-Cox sin justificarla: cambia el resultado.
+* Si el intervalo de λ llega a los dos extremos (de -5 a 5), los datos no permiten estimar λ: usa la capacidad normal o `--lambda 1`.
+* Con valores de 0 o menos ninguno de los dos métodos corrige la falta de normalidad: Box-Cox no aplica y `--percentiles` solo puede usar la normal, que da el mismo Pp y Ppk que la capacidad normal. Hace falta otra distribución (Johnson o con umbral) que el script no tiene: pide ayuda al Black Belt. No sumes una constante a los datos sin una justificación física: cambia el resultado.
+* Si el campo `advertencia` dice que hay más piezas fuera de especificación de las que el modelo espera, o que ninguna distribución ajusta bien, las colas son más pesadas que el modelo y el índice es optimista: no lo reportes como confiable.
 
 ## Cartas de control
 

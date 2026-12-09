@@ -37,6 +37,8 @@ py -3 -m venv .venv
    * Si la normalidad no está verificada, `capacidad` lo dice en el campo `sugerencia`. Calcula la capacidad también con `--transformacion box-cox` o con `--percentiles` y reporta el método usado. Cómo elegir: `conocimiento/guia-herramientas-estadisticas.md`, sección "Capacidad con datos no normales".
    * Box-Cox necesita datos y límites mayores que 0; si no, el script se detiene y lo explica. Revisa que los datos transformados sí sean normales (`normalidad_datos_transformados`).
    * `--percentiles` sin nombre ajusta normal, lognormal, Weibull y gamma y usa la de menor Anderson-Darling; para forzar una, escribe su nombre. Solo da Pp y Ppk.
+   * Con valores de 0 o menos solo queda la normal: `--percentiles` da lo mismo que la capacidad normal y el script lo dice. No lo presentes como un método para datos no normales.
+   * Lee siempre `advertencia`: avisa si hay más piezas fuera de especificación de las que el modelo espera o si ninguna distribución ajusta bien. Con `lectura_lambda` que dice que λ no se puede estimar, no uses Box-Cox.
 4. **Corre el comando** que corresponda:
 
 En los ejemplos, sustituye `$P` por `<python> herramientas/sixsigma_stats.py`.
