@@ -19,13 +19,17 @@
 
 ## Cartas de control
 
+* Xbar-R y Xbar-S necesitan subgrupos racionales: piezas hechas casi al mismo tiempo y en las mismas condiciones, para que la variación dentro del subgrupo sea solo la común.
+* Se recomiendan 20 a 25 subgrupos o más antes de fijar límites.
+* Comandos: `carta-imr`, `carta-xbar-r` y `carta-xbar-s` en el skill `analisis-estadistico`.
+
 | Dato | Subgrupo | Carta |
 |---|---|---|
 | Continuo | 1 | I-MR |
 | Continuo | 2 a 9 | Xbar-R |
 | Continuo | ≥ 10 | Xbar-S |
-| Defectuosos (proporción) | variable | p |
-| Defectos por unidad | variable | u |
+| Defectuosos (proporción) | variable | p (`carta-p`) |
+| Defectos por unidad | variable | u (`carta-u`) |
 
 ## MSA por atributos (Kappa)
 
