@@ -10,11 +10,13 @@ import argparse
 import json
 import math
 import sys
+from functools import lru_cache
+import unicodedata
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy import integrate, special, stats
 
 ALFA = 0.05
 
@@ -37,9 +39,12 @@ def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
     if nombre not in df.columns:
         sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
     s = pd.to_numeric(df[nombre], errors="coerce")
+    # The text "inf" becomes infinity, which is not a measurement and breaks every statistic:
+    # it is dropped like a blank, with the same warning.
+    s = s.where(np.isfinite(s))
     faltantes = int(s.isna().sum())
     if faltantes:
-        print(f"Aviso: {faltantes} valores vacíos o no numéricos en '{nombre}' se ignoraron.", file=sys.stderr)
+        print(f"Aviso: {faltantes} valores vacíos, no numéricos o infinitos en '{nombre}' se ignoraron.", file=sys.stderr)
     return s.dropna()
 
 
@@ -47,6 +52,16 @@ def r(x, n=4):
     if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))):
         return None
     return round(float(x), n)
+
+
+def r_p(p: float, alfa: float = ALFA, cifras: int = 4) -> float | None:
+    """p value with 4 significant figures, or more when needed so the shown value stays on the
+    same side of alfa as the exact one (0.04996 is shown as 0.04996, never as 0.05)."""
+    if p is None or not math.isfinite(p):
+        return None
+    while cifras < 17 and (float(f"{p:.{cifras}g}") >= alfa) != (p >= alfa):
+        cifras += 1
+    return float(f"{p:.{cifras}g}")
 
 
 def salida(res: dict, como_json: bool) -> None:
@@ -72,23 +87,99 @@ def decision(p: float, alfa: float = ALFA) -> str:
             if p < alfa else f"p={p:.4g} ≥ {alfa}: no se rechaza H0 (sin evidencia suficiente)")
 
 
+def anderson_darling_normal(x: np.ndarray) -> tuple[float, float]:
+    """Anderson-Darling statistic A² and p value for normality, mean and sigma estimated.
+
+    A² = -n - (1/n) Σ (2i-1) [ln F(z_i) + ln(1 - F(z_(n+1-i)))], z = (x - mean) / s with s (n-1).
+    p value from the modified statistic A*² = A²(1 + 0.75/n + 2.25/n²) and the piecewise
+    exponential fit of D'Agostino and Stephens (1986), Goodness-of-Fit Techniques, Table 4.9,
+    the same formulas Minitab documents in "Methods and formulas for Normality Test".
+    The fit reproduces the published case 3 critical values A*² 0.631, 0.752, 0.873, 1.035
+    for 10 %, 5 %, 2.5 % and 1 %. It does not use SciPy's tabulated critical values, which
+    SciPy 1.18 deprecates and 1.19 removes.
+    """
+    z = np.sort(x)
+    n = len(z)
+    z = (z - z.mean()) / z.std(ddof=1)
+    i = np.arange(1, n + 1)
+    # logcdf and logsf stay finite in the tails, where ln(F) and ln(1 - F) lose precision.
+    a2 = -n - np.sum((2 * i - 1) * (stats.norm.logcdf(z) + stats.norm.logsf(z[::-1]))) / n
+    return float(a2), anderson_darling_p(float(a2), n)
+
+
+def anderson_darling_p(a2: float, n: int) -> float:
+    """p value of the Anderson-Darling normality test, D'Agostino and Stephens (1986) Table 4.9."""
+    a = a2 * (1 + 0.75 / n + 2.25 / n ** 2)
+    if a >= 0.6:
+        # The quadratic term turns upward after its vertex at A*² = 5.709 / (2 * 0.0186), about 153.5.
+        # Beyond it the fit is meaningless, so it is held at the vertex to keep p decreasing (p < 1e-150).
+        a = min(a, 5.709 / (2 * 0.0186))
+        p = math.exp(1.2937 - 5.709 * a + 0.0186 * a ** 2)
+    elif a >= 0.34:
+        p = math.exp(0.9177 - 4.279 * a - 1.38 * a ** 2)
+    elif a >= 0.2:
+        p = 1 - math.exp(-8.318 + 42.796 * a - 59.938 * a ** 2)
+    else:
+        p = 1 - math.exp(-13.436 + 101.14 * a - 223.73 * a ** 2)
+    return min(max(p, 0.0), 1.0)
+
+
 def prueba_normalidad(x: np.ndarray) -> dict:
+    """Anderson-Darling and Shapiro-Wilk at ALFA, with an explicit rule when they disagree.
+
+    Rule: both normal -> "normal"; both reject -> "no normal"; they disagree -> "no concluyente".
+    A disagreement is reported as such, not as normal and not as a rejection, because each test
+    is sensitive to a different kind of departure (Shapiro-Wilk is usually the more powerful one,
+    Razali and Wah 2011, J. Stat. Modeling and Analytics 2(1) 21-33) and requiring both to reject
+    or either to reject would change the 5 % error rate. The advice is conservative: do not assume
+    normality, look at the probability plot and confirm with a non parametric method or a
+    transformation, since capability indices assume normal data (AIAG SPC manual, 2nd ed., ch. 4;
+    Montgomery, Introduction to Statistical Quality Control, ch. 8).
+    """
     x = np.asarray(x, dtype=float)
+    finitos = np.isfinite(x)
     res: dict = {}
-    try:  # valor crítico al 5 % de Anderson-Darling
-        ad = stats.anderson(x, dist="norm")
-        idx = list(ad.significance_level).index(5.0)
-        res.update({"anderson_darling_A2": r(ad.statistic), "critico_5pct": r(ad.critical_values[idx]),
-                    "normal_AD": bool(ad.statistic < ad.critical_values[idx])})
-    except (AttributeError, ValueError):
-        pass  # versiones de SciPy sin valores críticos tabulados: se usa Shapiro-Wilk
-    if 3 <= len(x) <= 5000:
-        w, p = stats.shapiro(x)
-        res.update({"shapiro_W": r(w), "shapiro_p": r(p), "normal_shapiro": bool(p >= ALFA)})
-    normal = res.get("normal_AD", res.get("normal_shapiro"))
-    res["conclusion"] = ("No hay datos suficientes para evaluar normalidad" if normal is None
-                         else "Los datos son consistentes con una distribución normal" if normal
-                         else "Los datos NO parecen normales (considera transformar o métodos no paramétricos)")
+    if not finitos.all():
+        # Blanks, text and infinite values are dropped, as columna() does for the command line.
+        res["valores_ignorados"] = int((~finitos).sum())
+        x = x[finitos]
+    if len(x) < 3:
+        res.update({"veredicto": None, "conclusion": "No hay datos suficientes para evaluar normalidad (se necesitan al menos 3 valores)"})
+        return res
+    if np.ptp(x) == 0:
+        res.update({"veredicto": None, "conclusion": "Todos los valores son iguales: no hay variación y no se puede evaluar normalidad"})
+        return res
+    a2, p_ad = anderson_darling_normal(x)
+    solo_ad = len(x) > 5000
+    # Shapiro-Wilk p value (Royston 1995, AS R94) is only valid up to n = 5000.
+    w, p_sw = stats.shapiro(x) if not solo_ad else (None, None)
+    if not all(math.isfinite(v) for v in (a2, p_ad) + (() if solo_ad else (w, p_sw))):
+        # Only reachable with values so large that the arithmetic overflows. A test that did not
+        # run gives no verdict: never report "no normal" without a p value.
+        res.update({"veredicto": None, "conclusion": "No se pudo calcular la prueba de normalidad: "
+                    "revisa que los datos no tengan valores fuera de escala"})
+        return res
+    # p values are shown with r_p so the rounded value never contradicts the decision at ALFA.
+    res.update({"anderson_darling_A2": r(a2), "anderson_darling_p": r_p(p_ad), "normal_AD": bool(p_ad >= ALFA)})
+    if not solo_ad:
+        res.update({"shapiro_W": r(w), "shapiro_p": r_p(p_sw), "normal_shapiro": bool(p_sw >= ALFA)})
+    veredictos = {res["normal_AD"], res.get("normal_shapiro", res["normal_AD"])}
+    if veredictos == {True}:
+        res["veredicto"] = "normal"
+        res["conclusion"] = "Los datos son consistentes con una distribución normal"
+    elif veredictos == {False}:
+        res["veredicto"] = "no normal"
+        res["conclusion"] = "Los datos NO parecen normales (considera transformar o métodos no paramétricos)"
+    else:
+        res["veredicto"] = "no concluyente"
+        res["conclusion"] = ("Resultado NO CONCLUYENTE: Anderson-Darling y Shapiro-Wilk no coinciden. "
+                             "No asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, "
+                             "y confirma con un método no paramétrico o una transformación")
+    if solo_ad:
+        res["regla"] = (f"α = {ALFA}; con n > 5000 Shapiro-Wilk no aplica (su valor p solo es válido hasta n = 5000), "
+                        "así que el veredicto sale solo de Anderson-Darling")
+    else:
+        res["regla"] = f"α = {ALFA}; si las dos pruebas no coinciden, el resultado es no concluyente"
     return res
 
 
@@ -214,6 +305,265 @@ def cmd_carta_imr(a):
     return res
 
 
+# ------------------------------------------------- cartas Xbar-R y Xbar-S
+# Control chart constants are computed from their definitions instead of being copied from a
+# table, so they keep full precision for any subgroup size. The tests check them against the
+# NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.2 and 6.3.2.1 (n = 2 to 10),
+# the usual rounded table (Montgomery, Introduction to Statistical Quality Control, chapter 6
+# and appendix) and closed forms for n = 2 and 3.
+#   d2(n) = E[R]/sigma = integral over x of 1 - Phi(x)^n - (1 - Phi(x))^n        (Tippett, 1925)
+#   d3(n) = sd(R)/sigma, from E[R^2] = integral over w > 0 of 2 w P(R > w) dw, with
+#           P(R <= w) = n * integral over x of phi(x) (Phi(x + w) - Phi(x))^(n - 1)
+#           (David and Nagaraja, Order Statistics, 3rd ed., section 2.3)
+#   c4(n) = sqrt(2 / (n - 1)) Gamma(n / 2) / Gamma((n - 1) / 2) = E[s]/sigma
+#   A2 = 3 / (d2 sqrt(n)), D3 = max(0, 1 - 3 d3 / d2), D4 = 1 + 3 d3 / d2
+#   A3 = 3 / (c4 sqrt(n)), B3 = max(0, 1 - 3 sqrt(1 - c4^2) / c4), B4 = 1 + 3 sqrt(1 - c4^2) / c4
+@lru_cache(maxsize=None)
+def constantes_s(n: int) -> dict:
+    """Only the S chart constants (c4, A3, B3, B4). They are closed forms, so Xbar-S stays fast
+    with many distinct subgroup sizes; it never needs d2 or d3."""
+    if n < 2:
+        raise ValueError("n must be at least 2")
+    c4 = math.sqrt(2 / (n - 1)) * math.exp(math.lgamma(n / 2) - math.lgamma((n - 1) / 2))
+    k_s = 3 * math.sqrt(1 - c4 * c4) / c4
+    return {"c4": c4, "A3": 3 / (c4 * math.sqrt(n)), "B3": max(0.0, 1 - k_s), "B4": 1 + k_s}
+
+
+@lru_cache(maxsize=None)
+def constantes_carta(n: int) -> dict:
+    if n < 2:
+        raise ValueError("n must be at least 2")
+    d2 = integrate.quad(lambda x: 1 - special.ndtr(x) ** n - special.ndtr(-x) ** n,
+                        -math.inf, math.inf, epsabs=1e-12, epsrel=1e-12)[0]
+    # d3 by the trapezoid rule on a fine grid. The integrands are smooth and vanish beyond
+    # |x| = 8 (Phi(-8) is about 6e-16). The only sizable error is the Euler-Maclaurin end term
+    # at w = 0, where g(w) = 2 w P(R > w) has slope 2, so h^2 / 6 is added back. The result
+    # agrees with a grid of h = 0.004 to 1e-10, and gives d3(2) = sqrt(2 - 4 / pi) exactly.
+    h = 0.01
+    x = np.arange(-8.0, 8.0 + h / 2, h)
+    w = np.arange(0.0, 16.0 + h / 2, h)
+    phi = np.exp(-x * x / 2) / math.sqrt(2 * math.pi)
+    cdf_x = special.ndtr(x)
+    p_r_menor = n * h * ((special.ndtr(x[None, :] + w[:, None]) - cdf_x[None, :]) ** (n - 1) @ phi)
+    e_r2 = h * float(np.sum(2 * w * (1 - p_r_menor))) + h * h / 6
+    d3 = math.sqrt(e_r2 - d2 * d2)
+    return {"n": n, "d2": d2, "d3": d3,
+            "A2": 3 / (d2 * math.sqrt(n)), "D3": max(0.0, 1 - 3 * d3 / d2), "D4": 1 + 3 * d3 / d2,
+            **constantes_s(n)}
+
+
+def limites_xbar_r(media_global: float, r_prom: float, n: int) -> dict:
+    """Xbar-R limits for subgroups of equal size n: mean +- A2 Rbar, D3 Rbar and D4 Rbar, sigma = Rbar / d2
+    (Montgomery, Introduction to Statistical Quality Control, chapter 6; NIST e-Handbook 6.3.2.1)."""
+    k = constantes_carta(n)
+    return {"Xbar": {"LC": media_global, "LCS": media_global + k["A2"] * r_prom, "LCI": media_global - k["A2"] * r_prom},
+            "R": {"LC": r_prom, "LCS": k["D4"] * r_prom, "LCI": k["D3"] * r_prom},
+            "sigma": r_prom / k["d2"]}
+
+
+def limites_xbar_s(media_global: float, sigma: float, n: int) -> dict:
+    """Xbar-S limits for subgroups of size n, given the within subgroup sigma.
+
+    Minitab, Xbar-S chart, methods and formulas: Xbar limits mean +- 3 sigma / sqrt(n),
+    S chart center c4 sigma and limits c4 sigma +- 3 sigma sqrt(1 - c4^2), lower one cut at 0.
+    With equal sizes and sigma = Sbar / c4 these are Montgomery's mean +- A3 Sbar, B3 Sbar
+    and B4 Sbar (chapter 6; NIST e-Handbook 6.3.2).
+    """
+    c4 = constantes_s(n)["c4"]
+    return {"Xbar": {"LC": media_global, "LCS": media_global + 3 * sigma / math.sqrt(n),
+                     "LCI": media_global - 3 * sigma / math.sqrt(n)},
+            "S": {"LC": c4 * sigma, "LCS": c4 * sigma + 3 * sigma * math.sqrt(1 - c4 * c4),
+                  "LCI": max(0.0, c4 * sigma - 3 * sigma * math.sqrt(1 - c4 * c4))}}
+
+
+def sigma_sbar(desv: np.ndarray, tamanos: np.ndarray) -> float:
+    """Within subgroup sigma with Minitab's unbiased Sbar method (Xbar-S, methods and formulas):
+    sigma = sum(h_i s_i / c4(n_i)) / sum(h_i), with h_i = c4(n_i)^2 / (1 - c4(n_i)^2).
+    With equal sizes it reduces to Sbar / c4."""
+    c4 = np.array([constantes_s(int(n))["c4"] for n in tamanos])
+    h = c4 ** 2 / (1 - c4 ** 2)
+    return float(np.sum(h * desv / c4) / np.sum(h))
+
+
+def etiqueta_subgrupo(g):
+    """Subgroup label as a plain value for the output: dates as text, whole numbers as int."""
+    if isinstance(g, pd.Timestamp):
+        return g.date().isoformat() if g == g.normalize() else g.isoformat(sep=" ")
+    if hasattr(g, "item"):
+        g = g.item()
+    if isinstance(g, float) and g.is_integer():
+        return int(g)
+    return g if isinstance(g, (int, float, str)) else str(g)
+
+
+def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object, np.ndarray]]:
+    """Subgroups as consecutive runs of the same label, in file order, which is taken as time order.
+
+    A label that comes back after a different one is an error, not a merge: joining rows taken at
+    different times would put the variation between them into the within subgroup sigma and widen
+    the limits (for example lot numbers that restart every day)."""
+    for c in (col, subgrupo):
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    datos = pd.DataFrame({"g": df[subgrupo], "y": pd.to_numeric(df[col], errors="coerce")})
+    faltantes = int(datos.isna().any(axis=1).sum())
+    if faltantes:
+        print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
+              file=sys.stderr)
+    # File row of each value: the header is row 1, so data row i (0 based) is row i + 2.
+    datos["fila"] = np.arange(len(datos)) + 2
+    # Runs are found on the rows that have a label, before dropping missing values, so a label
+    # whose values are all missing still splits the label around it (A, A, B empty, A, A is an
+    # error, not one A subgroup). A missing value inside one run keeps the run whole.
+    datos = datos[datos["g"].notna()]
+    datos = datos.assign(bloque=(datos["g"] != datos["g"].shift()).cumsum()).dropna(subset=["y"])
+    bloques = datos.groupby("bloque", sort=False).agg(g=("g", "first"), desde=("fila", "min"), hasta=("fila", "max"))
+    repetidas = bloques[bloques["g"].duplicated(keep=False)]
+    if not repetidas.empty:
+        detalle = []
+        # At most 3 labels and 3 row ranges per label, so the message stays short with many repeats.
+        for g, b in list(repetidas.groupby("g", sort=False))[:3]:
+            tramos = [f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["desde"], b["hasta"])]
+            texto = (", ".join(tramos[:3]) + f" y {len(tramos) - 3} tramos más" if len(tramos) > 3
+                     else " y ".join(tramos))
+            detalle.append(f"'{etiqueta_subgrupo(g)}' (filas {texto})")
+        otras = repetidas["g"].nunique() - len(detalle)
+        sys.exit("Error: cada subgrupo debe ser un bloque de filas seguidas con la misma etiqueta, en orden de "
+                 f"tiempo, y estas etiquetas reaparecen después de otras: {', '.join(detalle)}"
+                 + (f" y {otras} más" if otras > 0 else "") + ". "
+                 "Juntarlas mezclaría datos de momentos distintos en un solo subgrupo. Si la numeración reinicia "
+                 "(por día, turno o lote), haz cada etiqueta única, por ejemplo agregando la fecha: '2026-01-09 L01'.")
+    return [(etiqueta_subgrupo(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
+
+
+def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
+    """Positions (0 based) where a run of `largo` points on one side of the center line is reached.
+    Rule 2 of Western Electric with 9 points, as Minitab test 2 and the carta-imr command."""
+    fin, lado, cuenta = [], 0, 0
+    for i, v in enumerate(valores):
+        s = 1 if v > lc else -1 if v < lc else 0
+        cuenta = cuenta + 1 if s == lado and s != 0 else 1
+        lado = s
+        if cuenta == largo:
+            fin.append(i)
+    return fin
+
+
+def carta_xbar(a, tipo: str) -> dict:
+    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
+    grupos = subgrupos_de(leer(a.archivo), a.col, a.subgrupo)
+    if len(grupos) < 2:
+        sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control.")
+    etiquetas = [g for g, _ in grupos]
+    tamanos = np.array([len(v) for _, v in grupos])
+    chicos = [str(g) for g, v in grupos if len(v) < 2]
+    if chicos:
+        sys.exit(f"Error: cada subgrupo necesita al menos 2 datos. Subgrupos con 1 dato: {chicos}. "
+                 "Si los datos son individuales, usa carta-imr.")
+    medias = np.array([v.mean() for _, v in grupos])
+    media_global = float(np.concatenate([v for _, v in grupos]).mean())
+    avisos = []
+    if tipo == "R":
+        if len(set(tamanos)) > 1:
+            sys.exit(f"Error: la carta Xbar-R necesita subgrupos del mismo tamaño y aquí van de {tamanos.min()} "
+                     f"a {tamanos.max()}. Usa carta-xbar-s, que acepta tamaños distintos.")
+        n = int(tamanos[0])
+        disp = np.array([v.max() - v.min() for _, v in grupos])
+        prom = float(disp.mean())
+        if prom == 0:
+            sys.exit("Error: todos los rangos son cero, no se pueden calcular límites. "
+                     "Revisa la resolución del instrumento de medición.")
+        lim = limites_xbar_r(media_global, prom, n)
+        sigma = lim["sigma"]
+        por_n = {n: lim}
+        metodo = f"R promedio / d2 (d2 = {r(constantes_carta(n)['d2'], 4)})"
+        if n >= 10:
+            avisos.append(f"Los subgrupos son de {n} datos. Con subgrupos de 10 o más la guía recomienda carta-xbar-s.")
+    else:
+        disp = np.array([v.std(ddof=1) for _, v in grupos])
+        prom = float(disp.mean())
+        if prom == 0:
+            sys.exit("Error: todas las desviaciones estándar son cero, no se pueden calcular límites. "
+                     "Revisa la resolución del instrumento de medición.")
+        sigma = sigma_sbar(disp, tamanos)
+        por_n = {int(n): limites_xbar_s(media_global, sigma, int(n)) for n in sorted(set(tamanos))}
+        metodo = "S promedio insesgada (Sbar / c4, ponderada por tamaño de subgrupo)"
+    if len(grupos) < 20:
+        avisos.append(f"Solo hay {len(grupos)} subgrupos; se recomiendan 20 a 25 o más para fijar límites confiables.")
+
+    def de(i, carta, lim_):
+        return por_n[int(tamanos[i])][carta][lim_]
+
+    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(m, 6)} for i, m in enumerate(medias)
+                  if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
+    corridas = [etiquetas[i] for i in corridas_mismo_lado(medias, media_global)]
+    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(d, 6)} for i, d in enumerate(disp)
+                  if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    nombre_disp = "R" if tipo == "R" else "S"
+    if len(por_n) == 1:
+        lim = next(iter(por_n.values()))
+        carta_m = {k: r(v, 6) for k, v in lim["Xbar"].items()}
+        carta_d = {k: r(v, 6) for k, v in lim[tipo].items()}
+        tamano = int(tamanos[0])
+        if tipo == "R":
+            k = constantes_carta(tamano)
+            constantes = {c: r(k[c], 4) for c in ("d2", "d3", "A2", "D3", "D4")}
+        else:
+            constantes = {c: r(v, 4) for c, v in constantes_s(tamano).items()}
+    else:
+        carta_m = {"LC": r(media_global, 6), "limites_por_tamano": [
+            {"n": n, "LCS": r(l["Xbar"]["LCS"], 6), "LCI": r(l["Xbar"]["LCI"], 6)} for n, l in por_n.items()]}
+        carta_d = {"limites_por_tamano": [
+            {"n": n, "LC": r(l[tipo]["LC"], 6), "LCS": r(l[tipo]["LCS"], 6), "LCI": r(l[tipo]["LCI"], 6)}
+            for n, l in por_n.items()]}
+        tamano = f"variable ({tamanos.min()} a {tamanos.max()})"
+        constantes = None
+    estable = not xbar_fuera and not corridas and not disp_fuera
+    conclusion = ("Proceso estable (sin señales de causas especiales)" if estable
+                  else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad")
+    if disp_fuera:
+        conclusion += (f". La carta {nombre_disp} tiene señales: atiéndelas primero, porque los límites "
+                       "de la carta Xbar dependen de ella")
+    res = {"tipo": f"Xbar-{nombre_disp}", "subgrupos": len(grupos), "tamano_subgrupo": tamano,
+           "n_total": int(tamanos.sum()),
+           "carta_Xbar": carta_m, f"carta_{nombre_disp}": carta_d,
+           "sigma_dentro": r(sigma, 6), "metodo_sigma_dentro": metodo}
+    if constantes:
+        res["constantes"] = constantes
+    res.update({"regla1_Xbar_fuera_de_limites": xbar_fuera or "ninguno",
+                "regla2_9_seguidos_mismo_lado_termina_en_subgrupo": corridas or "ninguno",
+                f"regla1_{nombre_disp}_fuera_de_limites": disp_fuera or "ninguno"})
+    if avisos:
+        res["avisos"] = avisos
+    res["conclusion"] = conclusion
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+        i = np.arange(1, len(grupos) + 1)
+        for ax, valores, carta, titulo in ((ax1, medias, "Xbar", f"Carta Xbar: {a.col}"),
+                                           (ax2, disp, tipo, f"Carta {nombre_disp}")):
+            ax.plot(i, valores, "o-", ms=3)
+            ax.plot(i, [de(j, carta, "LC") for j in range(len(i))], c="g", drawstyle="steps-mid")
+            for lim_ in ("LCS", "LCI"):
+                ax.plot(i, [de(j, carta, lim_) for j in range(len(i))], ls="--", c="r", drawstyle="steps-mid")
+            ax.set_title(titulo)
+        ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
+def cmd_carta_xbar_r(a):
+    return carta_xbar(a, "R")
+
+
+def cmd_carta_xbar_s(a):
+    return carta_xbar(a, "S")
+
+
 def cmd_gage_rr(a):
     df = leer(a.archivo)[[a.parte, a.operador, a.medicion]].dropna()
     df[a.medicion] = pd.to_numeric(df[a.medicion], errors="coerce")
@@ -264,6 +614,278 @@ def cmd_gage_rr(a):
         res["pct_tolerancia_Gage_RR (6σ/tol)"] = r(100 * 6 * sd["grr"] / a.tolerancia, 2)
     res["conclusion"] = ("ACEPTABLE (<10 %)" if pct_grr < 10 else "CONDICIONAL (10 a 30 %)" if pct_grr <= 30
                          else "NO ACEPTABLE (>30 %)") + (f"; ndc={ndc} " + ("OK (≥5)" if ndc and ndc >= 5 else "insuficiente (<5)"))
+    return res
+
+
+def etiqueta(v) -> str:
+    """Category label as text, so that 1, 1.0 and "1" are the same category."""
+    if isinstance(v, (float, np.floating)) and float(v).is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+def etiquetas_parecidas(etiquetas) -> list[list[str]]:
+    """Groups of distinct labels that look like one category typed in different ways.
+
+    Two labels match when they are equal after ignoring case, accents and repeated spaces, or when
+    both read as the same number ("1", "1.0", "1,0"). They are only reported, never merged: merging
+    could hide a real difference, so the Green Belt decides and cleans the data.
+    """
+    def clave(t: str) -> str:
+        t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
+        t = " ".join(t.casefold().split())
+        try:
+            return etiqueta(float(t.replace(",", ".")))
+        except ValueError:
+            return t
+    grupos: dict[str, set] = {}
+    for t in set(etiquetas):
+        grupos.setdefault(clave(t), set()).add(t)
+    return sorted(sorted(g) for g in grupos.values() if len(g) > 1)
+
+
+def kappa_fleiss(conteos: np.ndarray) -> float | None:
+    """Fleiss' kappa for N subjects rated n times each into k categories.
+
+    Source: Fleiss, J. L. (1971), "Measuring nominal scale agreement among many raters",
+    Psychological Bulletin 76(5), 378-382, equations 2 to 9.
+    conteos[i, j] = number of ratings of subject i in category j; every row sums to n.
+      P_i  = (sum_j n_ij^2 - n) / (n (n - 1))     agreement on subject i
+      P_o  = mean(P_i)                            observed agreement
+      p_j  = sum_i n_ij / (N n)                   share of category j
+      P_e  = sum_j p_j^2                          chance agreement
+      kappa = (P_o - P_e) / (1 - P_e)
+    Returns None when kappa is undefined: fewer than 2 ratings per subject, or a single
+    category in every rating (P_e = 1, 0/0). Minitab reports "*" in that case.
+    """
+    conteos = np.asarray(conteos, dtype=float)
+    n = conteos.sum(axis=1)
+    if conteos.size == 0 or n.min() < 2 or n.min() != n.max():
+        return None
+    n = n[0]
+    p_i = ((conteos ** 2).sum(axis=1) - n) / (n * (n - 1))
+    p_j = conteos.sum(axis=0) / conteos.sum()
+    p_e = float((p_j ** 2).sum())
+    if math.isclose(p_e, 1.0):
+        return None
+    return (p_i.mean() - p_e) / (1 - p_e)
+
+
+def kappa_cohen(x, y) -> float | None:
+    """Cohen's kappa between two paired lists of ratings.
+
+    Source: Cohen, J. (1960), "A coefficient of agreement for nominal scales", Educational and
+    Psychological Measurement 20(1), 37-46. Used between pairs of appraisers only when each has one
+    trial, as Minitab does (Attribute Agreement Analysis, methods and formulas for kappa statistics).
+      P_o = share of pairs on the diagonal
+      P_e = sum_k p_x(k) p_y(k), with each rater's own marginal shares
+      kappa = (P_o - P_e) / (1 - P_e)
+    Returns None when P_e = 1 (both raters used one and the same category).
+    """
+    x, y = np.asarray(x, dtype=object), np.asarray(y, dtype=object)
+    cats = sorted(set(x) | set(y))
+    p_o = float(np.mean(x == y))
+    p_e = sum(float(np.mean(x == c)) * float(np.mean(y == c)) for c in cats)
+    if math.isclose(p_e, 1.0):
+        return None
+    return (p_o - p_e) / (1 - p_e)
+
+
+def nivel_kappa(k: float | None) -> str:
+    # Criteria of conocimiento/dmaic-checklist.md (M2), the source of truth for this agent, and of
+    # issue #12: 0.9 or more excellent, 0.7 to 0.9 acceptable, below 0.7 not acceptable. These are
+    # common practice thresholds, not AIAG's: AIAG MSA 4th ed. (as quoted in Minitab's help for
+    # Attribute Agreement Analysis) suggests kappa of at least 0.75 for good agreement.
+    # The 1e-9 tolerance keeps an exact 0.7 from failing because of floating point error.
+    if k is None:
+        return "no calculable (una sola categoría en las calificaciones)"
+    return ("excelente (≥0.9)" if k >= 0.9 - 1e-9 else "aceptable (0.7 a 0.9)" if k >= 0.7 - 1e-9
+            else "NO aceptable (<0.7)")
+
+
+def acuerdo(coinciden: int, partes: int, alfa: float = ALFA) -> dict:
+    """Percent agreement with its exact 95 % confidence interval (Clopper-Pearson), as Minitab reports it.
+
+    Source: Minitab, "Methods and formulas for assessment agreement in Attribute Agreement Analysis".
+    With x of n parts in agreement and F the beta quantile function:
+      0 < x < n:  lower = F(alfa/2; x, n - x + 1),  upper = F(1 - alfa/2; x + 1, n - x)
+      x = 0:      lower = 0,                         upper = F(1 - alfa; 1, n) = 1 - alfa^(1/n)
+      x = n:      lower = F(alfa; n, 1) = alfa^(1/n), upper = 1
+    At 0 % and 100 % Minitab uses alfa instead of alfa/2, because only one side of the interval exists.
+    """
+    if coinciden == 0:
+        bajo, alto = 0.0, float(stats.beta.ppf(1 - alfa, 1, partes))
+    elif coinciden == partes:
+        bajo, alto = float(stats.beta.ppf(alfa, partes, 1)), 1.0
+    else:
+        bajo = float(stats.beta.ppf(alfa / 2, coinciden, partes - coinciden + 1))
+        alto = float(stats.beta.ppf(1 - alfa / 2, coinciden + 1, partes - coinciden))
+    return {"partes_coinciden": coinciden, "partes": partes, "pct_acuerdo": r(100 * coinciden / partes, 2),
+            "IC95_pct": [r(100 * bajo, 2), r(100 * alto, 2)]}
+
+
+def cmd_kappa(a):
+    """Attribute agreement analysis, as in Minitab "Attribute Agreement Analysis" and AIAG MSA 4th ed.
+
+    * Within each appraiser: % of parts where all the appraiser's trials agree, and Fleiss' kappa
+      with the trials as raters (Minitab, Attribute Agreement Analysis, methods and formulas)
+    * Each appraiser vs standard: % of parts where every trial equals the standard, and Fleiss' kappa
+      with a known standard: for each trial, the standard is a second rating of every part, then the
+      mean over trials (Minitab default, "Methods and formulas for kappa statistics in Attribute
+      Agreement Analysis"). AIAG MSA 4th ed. cross tabulates all trials against the reference with
+      Cohen's kappa instead; the two differ slightly and Minitab's is the stricter one when an
+      appraiser is biased, so the Green Belt sees the same number as in Minitab
+    * Between appraisers: % of parts where every rating agrees, and Fleiss' kappa with every rating
+      of every appraiser as a rater. Cohen's kappa for each pair of appraisers only when each has one
+      trial, as Minitab does: with several trials, trial 1 of A and trial 1 of B are not linked, so
+      pairing them would make kappa depend on the row order
+    * All appraisers vs standard: % of parts where every rating equals the standard, and the mean of
+      the per trial kappas of every appraiser against the standard (Minitab, same source)
+    Trials are numbered in file order within each part and appraiser. The study must be balanced.
+    """
+    df = leer(a.archivo)
+    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else [])
+    for c in cols:
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    df = df[cols].copy()
+    vacias = df[[a.parte, a.evaluador, a.resultado]].isna().any(axis=1)
+    if vacias.all():
+        sys.exit("Error: no hay filas completas con parte, evaluador y resultado.")
+    if vacias.any():
+        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador o resultado vacío se ignoraron.",
+              file=sys.stderr)
+    df = df[~vacias].copy()
+    for c in cols:
+        df[c] = df[c].map(lambda v: v if pd.isna(v) else etiqueta(v))
+    df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+    parecidas = etiquetas_parecidas(list(df[a.resultado]) + (list(df[a.estandar].dropna()) if a.estandar else []))
+    aviso_etiquetas = None
+    if parecidas:
+        aviso_etiquetas = ("Etiquetas que parecen la misma categoría escrita de distinta forma (mayúsculas, "
+                           f"acentos, espacios o formato numérico): {parecidas}. Se tratan como categorías "
+                           "distintas; si son la misma, corrige los datos y vuelve a correr el análisis.")
+        print(f"Aviso: {aviso_etiquetas}", file=sys.stderr)
+
+    partes = list(dict.fromkeys(df[a.parte]))
+    evaluadores = list(dict.fromkeys(df[a.evaluador]))
+    reps = df.groupby([a.parte, a.evaluador]).size().reindex(
+        pd.MultiIndex.from_product([partes, evaluadores]), fill_value=0)
+    if reps.nunique() != 1:
+        # The expected count is the most common one; ties go to the larger count.
+        esperado = int(reps.value_counts().sort_index(ascending=False).idxmax())
+        malas = [f"parte {p}, evaluador {e}: {n}" for (p, e), n in reps.items() if n != esperado]
+        lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
+        sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
+                 f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
+                 "Revisa calificaciones faltantes o repetidas.")
+    ensayos = int(reps.iloc[0])
+    categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
+
+    estandar = None
+    if a.estandar:
+        por_parte = df.groupby(a.parte)[a.estandar].agg(lambda s: set(s.dropna()))
+        malas = [str(p) for p, v in por_parte.items() if len(v) != 1]
+        if malas:
+            sys.exit(f"Error: cada parte necesita un solo valor de estándar; revisa las partes {malas}.")
+        estandar = {p: next(iter(v)) for p, v in por_parte.items()}
+
+    def matriz(sub: pd.DataFrame) -> np.ndarray:
+        return pd.crosstab(sub[a.parte], sub[a.resultado]).reindex(columns=categorias, fill_value=0).values
+
+    def todas_igual(sub: pd.DataFrame) -> int:
+        return int((sub.groupby(a.parte)[a.resultado].nunique() == 1).sum())
+
+    def kappas_vs_estandar(sub: pd.DataFrame) -> list:
+        # Fleiss with a known standard (Minitab): each trial plus the standard gives 2 ratings per part.
+        ref = pd.DataFrame({a.parte: list(estandar), a.resultado: list(estandar.values())})
+        return [kappa_fleiss(matriz(pd.concat([t[[a.parte, a.resultado]], ref])))
+                for _, t in sub.groupby("_ensayo")]
+
+    def vs_estandar(sub: pd.DataFrame, kappas: list) -> dict:
+        ref = sub[a.parte].map(estandar)
+        ok = int((sub.assign(_ok=sub[a.resultado] == ref).groupby(a.parte)["_ok"].all()).sum())
+        # The mean is undefined when any trial's kappa is (a single category in that trial and the standard).
+        k = None if any(x is None for x in kappas) else float(np.mean(kappas))
+        return {**acuerdo(ok, len(partes)), "kappa_fleiss": r(k), "evaluacion": nivel_kappa(k)}
+
+    res: dict = {"diseno": {"partes": len(partes), "evaluadores": len(evaluadores), "ensayos": ensayos,
+                            "categorias": categorias, "con_estandar": bool(a.estandar)}}
+    alertas = [aviso_etiquetas] if aviso_etiquetas else []
+
+    if ensayos >= 2:
+        dentro = []
+        for ev in evaluadores:
+            sub = df[df[a.evaluador] == ev]
+            k = kappa_fleiss(matriz(sub))
+            dentro.append({"evaluador": ev, **acuerdo(todas_igual(sub), len(partes)),
+                           "kappa_fleiss": r(k), "evaluacion": nivel_kappa(k)})
+            if nivel_kappa(k).startswith("NO"):
+                alertas.append(f"Repetibilidad de {ev}: kappa {r(k)} < 0.7")
+        res["dentro_de_cada_evaluador"] = dentro
+    else:
+        res["dentro_de_cada_evaluador"] = "no aplica: se necesitan al menos 2 ensayos por evaluador"
+
+    kappas_todos = []
+    if estandar:
+        cada = []
+        for ev in evaluadores:
+            sub = df[df[a.evaluador] == ev]
+            ks = kappas_vs_estandar(sub)
+            kappas_todos += ks
+            fila = {"evaluador": ev, **vs_estandar(sub, ks)}
+            cada.append(fila)
+            if fila["evaluacion"].startswith("NO"):
+                alertas.append(f"{ev} contra el estándar: kappa {fila['kappa_fleiss']} < 0.7")
+        res["cada_evaluador_vs_estandar"] = cada
+
+    if len(evaluadores) >= 2:
+        k = kappa_fleiss(matriz(df))
+        res["entre_evaluadores"] = {**acuerdo(todas_igual(df), len(partes)), "kappa_fleiss": r(k),
+                                    "evaluacion": nivel_kappa(k)}
+        if nivel_kappa(k).startswith("NO"):
+            alertas.append(f"Entre evaluadores: kappa de Fleiss {r(k)} < 0.7")
+        if ensayos == 1:
+            pares = []
+            for i, e1 in enumerate(evaluadores):
+                for e2 in evaluadores[i + 1:]:
+                    x = df[df[a.evaluador] == e1].set_index(a.parte)[a.resultado]
+                    y = df[df[a.evaluador] == e2].set_index(a.parte)[a.resultado].reindex(x.index)
+                    kc = kappa_cohen(x.values, y.values)
+                    pares.append({"par": f"{e1} vs {e2}", "kappa_cohen": r(kc), "evaluacion": nivel_kappa(kc)})
+                    if nivel_kappa(kc).startswith("NO"):
+                        alertas.append(f"{e1} vs {e2}: kappa {r(kc)} < 0.7")
+            res["pares_de_evaluadores_cohen"] = pares
+        else:
+            res["pares_de_evaluadores_cohen"] = (
+                "no aplica: con varios ensayos, el ensayo 1 de un evaluador no está ligado al ensayo 1 "
+                "de otro, y el kappa cambiaría con el orden de las filas (Minitab tampoco lo calcula). "
+                "Usa el kappa de Fleiss entre evaluadores")
+    else:
+        res["entre_evaluadores"] = "no aplica: hay un solo evaluador"
+
+    if estandar:
+        res["todos_vs_estandar"] = vs_estandar(df, kappas_todos)
+        global_, base = res["todos_vs_estandar"], "todos los evaluadores contra el estándar"
+    elif len(evaluadores) >= 2:
+        global_, base = res["entre_evaluadores"], "entre evaluadores (sin estándar)"
+    else:
+        global_, base = None, None
+        res["conclusion"] = ("No se puede evaluar: con un solo evaluador y sin estándar solo hay repetibilidad. "
+                             "Agrega el estándar o más evaluadores.")
+    if base:
+        # The level comes from the unrounded kappa (the "evaluacion" field), never from the rounded value,
+        # so 0.69996 is not reported as acceptable.
+        k_global = global_["kappa_fleiss"]
+        if k_global is None:
+            res["conclusion"] = ("No se puede evaluar: el kappa no existe porque las calificaciones (o un "
+                                 "ensayo junto con el estándar) tienen una sola categoría. Incluye partes "
+                                 "buenas y malas en el estudio.")
+        else:
+            res["conclusion"] = (f"Sistema de medición {global_['evaluacion'].split(' (')[0].upper()} "
+                                 f"según kappa {base} = {k_global}"
+                                 + ("; revisa las alertas" if alertas else ""))
+    res["alertas"] = alertas or "ninguna"
     return res
 
 
@@ -340,6 +962,59 @@ def cmd_regresion(a):
     return res
 
 
+def cmd_pareto(a):
+    df = leer(a.archivo)
+    for nombre in filter(None, (a.categoria, a.cantidad)):
+        if nombre not in df.columns:
+            sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
+    categoria = df[a.categoria]
+    # Un vacío convierte los códigos enteros en decimales (101 pasa a 101.0): se restauran.
+    if pd.api.types.is_float_dtype(categoria) and (categoria.dropna() % 1 == 0).all():
+        categoria = categoria.astype("Int64")
+    categoria = categoria.astype("string").str.strip().replace("", pd.NA)
+    cantidad = pd.to_numeric(df[a.cantidad], errors="coerce") if a.cantidad else pd.Series(1, index=df.index)
+    validas = categoria.notna() & cantidad.notna()
+    ignoradas = int((~validas).sum())
+    if ignoradas:
+        print(f"Aviso: {ignoradas} filas sin categoría o sin cantidad numérica se ignoraron.", file=sys.stderr)
+    if (cantidad[validas] < 0).any():
+        sys.exit("Error: la cantidad no puede ser negativa")
+    # Orden de mayor a menor; los empates quedan en orden alfabético.
+    totales = cantidad[validas].groupby(categoria[validas]).sum().sort_index().sort_values(
+        ascending=False, kind="stable")
+    total = totales.sum()
+    if not total > 0:
+        sys.exit("Error: no hay datos para el Pareto (el total es 0)")
+    pct = 100 * totales / total
+    acumulado = 100 * totales.cumsum() / total
+    # Incluye la categoría con la que se alcanza el 80 %.
+    hasta_80 = int((acumulado < 80 - 1e-9).sum()) + 1
+    numero = lambda v: int(v) if float(v).is_integer() else r(v)
+    res = {"total": numero(total), "filas_ignoradas": ignoradas,
+           "tabla": [{"categoria": str(k), "conteo": numero(v), "pct": r(pct[k], 2),
+                      "pct_acumulado": r(acumulado[k], 2)} for k, v in totales.items()],
+           "categorias_hasta_80pct": [str(k) for k in totales.index[:hasta_80]]}
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(10, 6))
+        posiciones = np.arange(len(totales))
+        ax.bar(posiciones, totales.values)
+        ax.set_xticks(posiciones, [str(k) for k in totales.index], rotation=45, ha="right")
+        ax.set_ylim(0, total)  # misma escala que el eje de porcentaje
+        ax.set_ylabel(a.cantidad or "Conteo")
+        ax.set_title(f"Pareto: {a.categoria}")
+        derecho = ax.twinx()
+        derecho.plot(posiciones, acumulado.values, "o-", c="r")
+        derecho.axhline(80, ls="--", c="gray")
+        derecho.set_ylim(0, 100)
+        derecho.set_ylabel("% acumulado")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120); plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
 # --------------------------------------------------- cartas p y u (atributos)
 # One row per sample, in time order. Each point gets its own limits from its own size:
 #   p chart: pbar = sum(d_i) / sum(n_i), limits pbar +- 3 sqrt(pbar (1 - pbar) / n_i)
@@ -351,20 +1026,6 @@ def cmd_regresion(a):
 # Control, 7th ed. (2013), sections 7.2.1, 7.2.2 (variable sample size) and 7.3.1;
 # NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.3.1 and 6.3.3.2;
 # Minitab, P chart and U chart, methods and formulas.
-def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
-    """Positions (0 based) where a run of `largo` points on one side of the center line is reached.
-    Rule 2 of Western Electric with 9 points, as Minitab test 2 and the carta-imr command.
-    Same helper as in the Xbar charts branch (PR #42): keep a single copy when both are merged."""
-    fin, lado, cuenta = [], 0, 0
-    for i, v in enumerate(valores):
-        s = 1 if v > lc else -1 if v < lc else 0
-        cuenta = cuenta + 1 if s == lado and s != 0 else 1
-        lado = s
-        if cuenta == largo:
-            fin.append(i)
-    return fin
-
-
 def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: bool) -> pd.DataFrame:
     """Counts and sizes per sample, with the data row number (1 based) kept as the sample label."""
     for c in (conteo, tamano):
@@ -508,9 +1169,18 @@ def main():
     s.add_argument("--oportunidades", type=int, default=1)
     s = nuevo("carta-imr", cmd_carta_imr, "Carta de control I-MR")
     s.add_argument("--col", required=True); s.add_argument("--grafica", help="Ruta PNG de salida")
+    for nombre, fn, ayuda in (("carta-xbar-r", cmd_carta_xbar_r, "Carta de control Xbar-R (subgrupos de 2 a 9)"),
+                              ("carta-xbar-s", cmd_carta_xbar_s, "Carta de control Xbar-S (subgrupos de 10 o más)")):
+        s = nuevo(nombre, fn, ayuda)
+        s.add_argument("--col", required=True)
+        s.add_argument("--subgrupo", required=True, help="Columna que identifica el subgrupo, en orden de tiempo")
+        s.add_argument("--grafica", help="Ruta PNG de salida")
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
+    s = nuevo("kappa", cmd_kappa, "Concordancia por atributos (Kappa de Fleiss y Cohen)")
+    s.add_argument("--parte", required=True); s.add_argument("--evaluador", required=True)
+    s.add_argument("--resultado", required=True); s.add_argument("--estandar", help="Columna del valor de referencia")
     s = nuevo("prueba-t", cmd_prueba_t, "Prueba t de 1 o 2 muestras")
     s.add_argument("--col", required=True); s.add_argument("--grupo"); s.add_argument("--objetivo", type=float)
     s = nuevo("pareada", cmd_pareada, "Prueba t pareada (antes/después)")
@@ -528,6 +1198,11 @@ def main():
     s = nuevo("carta-u", cmd_carta_u, "Carta de control u (defectos por unidad, tamaño variable)")
     s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
     s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
+
+    s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
+    s.add_argument("--categoria", required=True)
+    s.add_argument("--cantidad", help="Columna con la cantidad (si no, se cuentan filas)")
     s.add_argument("--grafica", help="Ruta PNG de salida")
 
     a = ap.parse_args()

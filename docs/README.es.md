@@ -3,6 +3,7 @@ English: [README.md](README.md)
 # Documentación
 
 * [setup.es.md](setup.es.md): instalar las herramientas y empezar a trabajar con el agente
+* [vibecoding.es.md](vibecoding.es.md): trabajar un issue de principio a fin sin saber programar
 * [work-batches.es.md](work-batches.es.md): cómo se agrupan y se toman los issues por tandas
 * [agents-and-review.es.md](agents-and-review.es.md): roles de los agentes, cómo se trabaja y cómo se revisa
 * [adr/](adr/): decisiones costosas de revertir
