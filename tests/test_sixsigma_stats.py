@@ -4,6 +4,7 @@ import math
 import subprocess
 import sys
 import tempfile
+import warnings
 import unittest
 from argparse import Namespace
 from pathlib import Path
@@ -63,6 +64,193 @@ class TestCapacidad(ConCsv):
         df = pd.DataFrame({"Lote": [1, 1, 2, 2], "Y": [1.0, 3.0, 10.0, 12.0]})
         sigma, _ = ss.sigma_dentro(df, "Y", "Lote")
         self.assertAlmostEqual(sigma, math.sqrt(2.0))  # each subgroup has variance 2
+
+
+def anderson_darling_a2_by_hand(x):
+    """Independent A² for normality with only the math module (no numpy, no scipy)."""
+    x = sorted(x)
+    n = len(x)
+    m = sum(x) / n
+    s = math.sqrt(sum((v - m) ** 2 for v in x) / (n - 1))
+    f = [0.5 * math.erfc(-(v - m) / (s * math.sqrt(2))) for v in x]
+    return -n - sum((2 * i - 1) * (math.log(f[i - 1]) + math.log(1 - f[n - i])) for i in range(1, n + 1)) / n
+
+
+# Invented data. 24 values close to normal scores around 10, plus one high value of 14.5.
+# One long tail: Shapiro-Wilk rejects, Anderson-Darling does not.
+DESACUERDO = [8.0, 8.5, 8.7, 8.9, 9.1, 9.2, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 10.0,
+              10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.8, 10.9, 11.1, 11.3, 11.5, 14.5]
+# Blom normal scores 10 + Φ⁻¹((i - 0.375) / (n + 0.25)), n = 30, rounded to 0.1.
+NORMAL = [8.0, 8.4, 8.6, 8.8, 9.0, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 10.0,
+          10.0, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 11.0, 11.2, 11.4, 11.6, 12.0]
+# Exponential quantiles -ln(1 - (i - 0.5) / 30), n = 30, rounded to 0.01: strongly skewed.
+EXPONENCIAL = [round(-math.log(1 - (i - 0.5) / 30), 2) for i in range(1, 31)]
+
+
+class TestNormalidad(unittest.TestCase):
+    def normalidad(self, x):
+        # SciPy 1.18 raises FutureWarning for anderson() without method; fail if any shows up.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            return ss.prueba_normalidad(np.array(x))
+
+    def test_p_value_matches_published_critical_values(self):
+        # D'Agostino and Stephens (1986), Table 4.7, case 3: modified A*² for 10, 5, 2.5 and 1 %.
+        # anderson_darling_p takes A² and n, so A² = A*² / (1 + 0.75/n + 2.25/n²).
+        n = 40
+        factor = 1 + 0.75 / n + 2.25 / n ** 2
+        for a_mod, alfa in [(0.631, 0.10), (0.752, 0.05), (0.873, 0.025), (1.035, 0.01)]:
+            self.assertAlmostEqual(ss.anderson_darling_p(a_mod / factor, n), alfa, delta=0.001)
+
+    def test_p_value_branches_by_hand(self):
+        # exp(0.9177 - 4.279(0.5) - 1.38(0.25)) = exp(-1.5668) = 0.20872
+        self.assertAlmostEqual(ss.anderson_darling_p(0.5, 10**9), 0.20872, places=4)
+        # 1 - exp(-8.318 + 10.699 - 3.746125) = 1 - exp(-1.365125) = 0.74465
+        self.assertAlmostEqual(ss.anderson_darling_p(0.25, 10**9), 0.74465, places=4)
+        # 1 - exp(-13.436 + 10.114 - 2.2373) = 1 - exp(-5.5593) = 0.99615
+        self.assertAlmostEqual(ss.anderson_darling_p(0.1, 10**9), 0.99615, places=4)
+
+    def test_p_value_keeps_decreasing_for_huge_statistic(self):
+        p = [ss.anderson_darling_p(a, 50) for a in (1, 10, 100, 200, 1000)]
+        self.assertEqual(p, sorted(p, reverse=True))
+        self.assertLess(p[-1], 1e-100)
+
+    def test_tests_disagree_is_inconclusive(self):
+        res = self.normalidad(DESACUERDO)
+        self.assertAlmostEqual(res["anderson_darling_A2"], anderson_darling_a2_by_hand(DESACUERDO), places=4)
+        self.assertAlmostEqual(res["anderson_darling_A2"], 0.5797, places=4)
+        # A*² = 0.57972 (1 + 0.03 + 0.0036) = 0.59920; exp(0.9177 - 2.56397 - 0.49547) = 0.1174
+        self.assertAlmostEqual(res["anderson_darling_p"], 0.1174, places=4)
+        self.assertTrue(res["normal_AD"])
+        self.assertFalse(res["normal_shapiro"])
+        self.assertLess(res["shapiro_p"], 0.02)
+        self.assertEqual(res["veredicto"], "no concluyente")
+        self.assertIn("NO CONCLUYENTE", res["conclusion"])
+
+    def test_clearly_normal(self):
+        res = self.normalidad(NORMAL)
+        self.assertAlmostEqual(res["anderson_darling_A2"], anderson_darling_a2_by_hand(NORMAL), places=4)
+        self.assertGreater(res["anderson_darling_p"], 0.9)
+        self.assertGreater(res["shapiro_p"], 0.9)
+        self.assertEqual(res["veredicto"], "normal")
+        self.assertIn("consistentes con una distribución normal", res["conclusion"])
+
+    def test_clearly_not_normal(self):
+        res = self.normalidad(EXPONENCIAL)
+        a2 = anderson_darling_a2_by_hand(EXPONENCIAL)
+        self.assertAlmostEqual(res["anderson_darling_A2"], a2, places=4)
+        # A*² = 1.36049 (1 + 0.025 + 0.0025) = 1.39791; exp(1.2937 - 7.98067 + 0.03635) = 0.00129
+        self.assertAlmostEqual(res["anderson_darling_p"], 0.0013, places=4)
+        self.assertLess(res["shapiro_p"], 0.01)
+        self.assertEqual(res["veredicto"], "no normal")
+
+    def test_statistic_matches_scipy_when_method_is_available(self):
+        from scipy import stats
+        try:
+            ref = stats.anderson(np.array(DESACUERDO), dist="norm", method="interpolate")
+        except TypeError:
+            self.skipTest("SciPy before 1.17 has no method argument")
+        self.assertAlmostEqual(ss.anderson_darling_normal(np.array(DESACUERDO))[0], ref.statistic, places=8)
+        # SciPy interpolates the tabulated values; different method, close answer.
+        self.assertAlmostEqual(ss.anderson_darling_normal(np.array(DESACUERDO))[1], ref.pvalue, delta=0.01)
+
+    def test_edge_cases_give_clear_messages(self):
+        self.assertIsNone(self.normalidad([1.0, 2.0])["veredicto"])
+        sin_variacion = self.normalidad([5.0] * 10)
+        self.assertIsNone(sin_variacion["veredicto"])
+        self.assertIn("no hay variación", sin_variacion["conclusion"])
+        self.assertEqual(self.normalidad(NORMAL + [float("nan")])["veredicto"], "normal")
+
+    def test_matches_statsmodels_normal_ad_on_random_samples(self):
+        # statsmodels implements the same Table 4.9 formulas independently of this script.
+        # Its A² uses log(F), which loses precision far in the tails (up to about 1e-6) and becomes inf
+        # in the extreme ones, so the comparison allows 1e-5 and infinite cases are skipped.
+        from statsmodels.stats.diagnostic import normal_ad
+        rng = np.random.default_rng(20261208)
+        comparados = 0
+        for k in range(200):
+            n = int(rng.integers(5, 200))
+            x = [rng.normal(10, 2, n), rng.exponential(1, n), rng.uniform(0, 1, n), rng.standard_t(3, n)][k % 4]
+            a2_ref, p_ref = normal_ad(x)
+            if not np.isfinite(a2_ref) or a2_ref * (1 + 0.75 / n + 2.25 / n ** 2) > 13:
+                continue  # statsmodels returns p = 0 above A*² = 13
+            a2, p = ss.anderson_darling_normal(x)
+            self.assertAlmostEqual(a2, a2_ref, delta=1e-5)
+            self.assertAlmostEqual(p, p_ref, delta=1e-5)
+            comparados += 1
+        self.assertGreater(comparados, 150)
+
+    def test_breakpoint_jumps_are_small_and_far_from_alpha(self):
+        # The published fit is not exactly continuous: p jumps by about 0.0001, 0.0033 and 0.0025
+        # at A*² = 0.2, 0.34 and 0.6. The 5 % decision sits at A*² = 0.752, inside the last piece.
+        n = 10 ** 9
+        for corte in (0.2, 0.34, 0.6):
+            self.assertLess(abs(ss.anderson_darling_p(corte - 1e-9, n) - ss.anderson_darling_p(corte, n)), 0.004)
+        self.assertGreater(ss.anderson_darling_p(0.6, n), 0.05)
+        self.assertLess(ss.anderson_darling_p(0.76, n), 0.05)
+
+    def test_infinite_values_are_dropped_not_judged(self):
+        # Before: inf made A² and both p values None and the verdict "no normal".
+        res = self.normalidad(NORMAL + [float("inf"), float("-inf")])
+        self.assertEqual(res["valores_ignorados"], 2)
+        self.assertAlmostEqual(res["anderson_darling_A2"], anderson_darling_a2_by_hand(NORMAL), places=4)
+        self.assertEqual(res["veredicto"], "normal")
+
+    def test_text_inf_in_the_file_is_dropped_with_the_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "x.csv"
+            ruta.write_text("Y\n" + "\n".join(map(str, NORMAL)) + "\ninf\n", encoding="utf-8")
+            proc = subprocess.run([sys.executable, str(SCRIPT), "normalidad", str(ruta), "--col", "Y", "--json"],
+                                  capture_output=True, text=True, check=True)
+        res = json.loads(proc.stdout)
+        self.assertEqual(res["n"], 30)
+        self.assertEqual(res["veredicto"], "normal")
+        self.assertIn("1 valores vacíos, no numéricos o infinitos", proc.stderr)
+
+    def test_no_verdict_when_the_test_cannot_run(self):
+        # 1e308 overflows the arithmetic, so no p value exists and there must be no verdict.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            res = ss.prueba_normalidad(np.array([1e308, -1e308, 0.0, 5.0]))
+        self.assertIsNone(res["veredicto"])
+        self.assertIn("No se pudo calcular", res["conclusion"])
+
+    def test_above_5000_the_verdict_comes_from_anderson_darling_alone(self):
+        # Blom normal scores, n = 6000, from the standard library: clearly normal.
+        from statistics import NormalDist
+        n = 6000
+        x = [10 + NormalDist().inv_cdf((i - 0.375) / (n + 0.25)) for i in range(1, n + 1)]
+        res = self.normalidad(x)
+        self.assertNotIn("shapiro_p", res)
+        self.assertEqual(res["veredicto"], "normal")
+        self.assertIn("solo de Anderson-Darling", res["regla"])
+        self.assertIn("las dos pruebas", self.normalidad(NORMAL)["regla"])
+
+    def test_shown_p_value_never_contradicts_the_verdict(self):
+        # 4 significant figures, more only when rounding would cross α = 0.05.
+        self.assertEqual(ss.r_p(0.12345678), 0.1235)
+        self.assertEqual(ss.r_p(0.049996), 0.049996)      # 4 figures would show 0.05
+        self.assertEqual(ss.r_p(0.04999996), 0.04999996)
+        self.assertEqual(ss.r_p(0.0500004), 0.05)         # 0.05 ≥ α, same side as the exact value
+        self.assertEqual(ss.r_p(1e-190), 1e-190)          # 4 decimals would show 0.0
+        self.assertIsNone(ss.r_p(float("nan")))
+        from unittest import mock
+        with mock.patch.object(ss, "anderson_darling_normal", return_value=(0.75, 0.049996)):
+            res = ss.prueba_normalidad(np.array(NORMAL))
+        self.assertFalse(res["normal_AD"])
+        self.assertEqual(res["anderson_darling_p"], 0.049996)
+        self.assertLess(res["anderson_darling_p"], ss.ALFA)
+
+    def test_callers_read_the_verdict(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "x.csv"
+            pd.DataFrame({"Y": DESACUERDO}).to_csv(ruta, index=False)
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", FutureWarning)
+                cap = ss.cmd_capacidad(Namespace(archivo=str(ruta), col="Y", lie=7.0, lse=15.0, subgrupo=None))
+                t = ss.cmd_prueba_t(Namespace(archivo=str(ruta), col="Y", grupo=None, objetivo=10.0))
+        self.assertEqual(cap["normalidad"]["veredicto"], "no concluyente")
+        self.assertIn("NO CONCLUYENTE", t["normalidad"])
 
 
 class TestCartaIMR(ConCsv):
