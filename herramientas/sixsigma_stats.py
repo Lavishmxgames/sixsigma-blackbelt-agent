@@ -10,12 +10,13 @@ import argparse
 import json
 import math
 import sys
+from functools import lru_cache
 import unicodedata
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy import integrate, special, stats
 
 ALFA = 0.05
 
@@ -302,6 +303,265 @@ def cmd_carta_imr(a):
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
         res["grafica"] = a.grafica
     return res
+
+
+# ------------------------------------------------- cartas Xbar-R y Xbar-S
+# Control chart constants are computed from their definitions instead of being copied from a
+# table, so they keep full precision for any subgroup size. The tests check them against the
+# NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.2 and 6.3.2.1 (n = 2 to 10),
+# the usual rounded table (Montgomery, Introduction to Statistical Quality Control, chapter 6
+# and appendix) and closed forms for n = 2 and 3.
+#   d2(n) = E[R]/sigma = integral over x of 1 - Phi(x)^n - (1 - Phi(x))^n        (Tippett, 1925)
+#   d3(n) = sd(R)/sigma, from E[R^2] = integral over w > 0 of 2 w P(R > w) dw, with
+#           P(R <= w) = n * integral over x of phi(x) (Phi(x + w) - Phi(x))^(n - 1)
+#           (David and Nagaraja, Order Statistics, 3rd ed., section 2.3)
+#   c4(n) = sqrt(2 / (n - 1)) Gamma(n / 2) / Gamma((n - 1) / 2) = E[s]/sigma
+#   A2 = 3 / (d2 sqrt(n)), D3 = max(0, 1 - 3 d3 / d2), D4 = 1 + 3 d3 / d2
+#   A3 = 3 / (c4 sqrt(n)), B3 = max(0, 1 - 3 sqrt(1 - c4^2) / c4), B4 = 1 + 3 sqrt(1 - c4^2) / c4
+@lru_cache(maxsize=None)
+def constantes_s(n: int) -> dict:
+    """Only the S chart constants (c4, A3, B3, B4). They are closed forms, so Xbar-S stays fast
+    with many distinct subgroup sizes; it never needs d2 or d3."""
+    if n < 2:
+        raise ValueError("n must be at least 2")
+    c4 = math.sqrt(2 / (n - 1)) * math.exp(math.lgamma(n / 2) - math.lgamma((n - 1) / 2))
+    k_s = 3 * math.sqrt(1 - c4 * c4) / c4
+    return {"c4": c4, "A3": 3 / (c4 * math.sqrt(n)), "B3": max(0.0, 1 - k_s), "B4": 1 + k_s}
+
+
+@lru_cache(maxsize=None)
+def constantes_carta(n: int) -> dict:
+    if n < 2:
+        raise ValueError("n must be at least 2")
+    d2 = integrate.quad(lambda x: 1 - special.ndtr(x) ** n - special.ndtr(-x) ** n,
+                        -math.inf, math.inf, epsabs=1e-12, epsrel=1e-12)[0]
+    # d3 by the trapezoid rule on a fine grid. The integrands are smooth and vanish beyond
+    # |x| = 8 (Phi(-8) is about 6e-16). The only sizable error is the Euler-Maclaurin end term
+    # at w = 0, where g(w) = 2 w P(R > w) has slope 2, so h^2 / 6 is added back. The result
+    # agrees with a grid of h = 0.004 to 1e-10, and gives d3(2) = sqrt(2 - 4 / pi) exactly.
+    h = 0.01
+    x = np.arange(-8.0, 8.0 + h / 2, h)
+    w = np.arange(0.0, 16.0 + h / 2, h)
+    phi = np.exp(-x * x / 2) / math.sqrt(2 * math.pi)
+    cdf_x = special.ndtr(x)
+    p_r_menor = n * h * ((special.ndtr(x[None, :] + w[:, None]) - cdf_x[None, :]) ** (n - 1) @ phi)
+    e_r2 = h * float(np.sum(2 * w * (1 - p_r_menor))) + h * h / 6
+    d3 = math.sqrt(e_r2 - d2 * d2)
+    return {"n": n, "d2": d2, "d3": d3,
+            "A2": 3 / (d2 * math.sqrt(n)), "D3": max(0.0, 1 - 3 * d3 / d2), "D4": 1 + 3 * d3 / d2,
+            **constantes_s(n)}
+
+
+def limites_xbar_r(media_global: float, r_prom: float, n: int) -> dict:
+    """Xbar-R limits for subgroups of equal size n: mean +- A2 Rbar, D3 Rbar and D4 Rbar, sigma = Rbar / d2
+    (Montgomery, Introduction to Statistical Quality Control, chapter 6; NIST e-Handbook 6.3.2.1)."""
+    k = constantes_carta(n)
+    return {"Xbar": {"LC": media_global, "LCS": media_global + k["A2"] * r_prom, "LCI": media_global - k["A2"] * r_prom},
+            "R": {"LC": r_prom, "LCS": k["D4"] * r_prom, "LCI": k["D3"] * r_prom},
+            "sigma": r_prom / k["d2"]}
+
+
+def limites_xbar_s(media_global: float, sigma: float, n: int) -> dict:
+    """Xbar-S limits for subgroups of size n, given the within subgroup sigma.
+
+    Minitab, Xbar-S chart, methods and formulas: Xbar limits mean +- 3 sigma / sqrt(n),
+    S chart center c4 sigma and limits c4 sigma +- 3 sigma sqrt(1 - c4^2), lower one cut at 0.
+    With equal sizes and sigma = Sbar / c4 these are Montgomery's mean +- A3 Sbar, B3 Sbar
+    and B4 Sbar (chapter 6; NIST e-Handbook 6.3.2).
+    """
+    c4 = constantes_s(n)["c4"]
+    return {"Xbar": {"LC": media_global, "LCS": media_global + 3 * sigma / math.sqrt(n),
+                     "LCI": media_global - 3 * sigma / math.sqrt(n)},
+            "S": {"LC": c4 * sigma, "LCS": c4 * sigma + 3 * sigma * math.sqrt(1 - c4 * c4),
+                  "LCI": max(0.0, c4 * sigma - 3 * sigma * math.sqrt(1 - c4 * c4))}}
+
+
+def sigma_sbar(desv: np.ndarray, tamanos: np.ndarray) -> float:
+    """Within subgroup sigma with Minitab's unbiased Sbar method (Xbar-S, methods and formulas):
+    sigma = sum(h_i s_i / c4(n_i)) / sum(h_i), with h_i = c4(n_i)^2 / (1 - c4(n_i)^2).
+    With equal sizes it reduces to Sbar / c4."""
+    c4 = np.array([constantes_s(int(n))["c4"] for n in tamanos])
+    h = c4 ** 2 / (1 - c4 ** 2)
+    return float(np.sum(h * desv / c4) / np.sum(h))
+
+
+def etiqueta_subgrupo(g):
+    """Subgroup label as a plain value for the output: dates as text, whole numbers as int."""
+    if isinstance(g, pd.Timestamp):
+        return g.date().isoformat() if g == g.normalize() else g.isoformat(sep=" ")
+    if hasattr(g, "item"):
+        g = g.item()
+    if isinstance(g, float) and g.is_integer():
+        return int(g)
+    return g if isinstance(g, (int, float, str)) else str(g)
+
+
+def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object, np.ndarray]]:
+    """Subgroups as consecutive runs of the same label, in file order, which is taken as time order.
+
+    A label that comes back after a different one is an error, not a merge: joining rows taken at
+    different times would put the variation between them into the within subgroup sigma and widen
+    the limits (for example lot numbers that restart every day)."""
+    for c in (col, subgrupo):
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    datos = pd.DataFrame({"g": df[subgrupo], "y": pd.to_numeric(df[col], errors="coerce")})
+    faltantes = int(datos.isna().any(axis=1).sum())
+    if faltantes:
+        print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
+              file=sys.stderr)
+    # File row of each value: the header is row 1, so data row i (0 based) is row i + 2.
+    datos["fila"] = np.arange(len(datos)) + 2
+    # Runs are found on the rows that have a label, before dropping missing values, so a label
+    # whose values are all missing still splits the label around it (A, A, B empty, A, A is an
+    # error, not one A subgroup). A missing value inside one run keeps the run whole.
+    datos = datos[datos["g"].notna()]
+    datos = datos.assign(bloque=(datos["g"] != datos["g"].shift()).cumsum()).dropna(subset=["y"])
+    bloques = datos.groupby("bloque", sort=False).agg(g=("g", "first"), desde=("fila", "min"), hasta=("fila", "max"))
+    repetidas = bloques[bloques["g"].duplicated(keep=False)]
+    if not repetidas.empty:
+        detalle = []
+        # At most 3 labels and 3 row ranges per label, so the message stays short with many repeats.
+        for g, b in list(repetidas.groupby("g", sort=False))[:3]:
+            tramos = [f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["desde"], b["hasta"])]
+            texto = (", ".join(tramos[:3]) + f" y {len(tramos) - 3} tramos más" if len(tramos) > 3
+                     else " y ".join(tramos))
+            detalle.append(f"'{etiqueta_subgrupo(g)}' (filas {texto})")
+        otras = repetidas["g"].nunique() - len(detalle)
+        sys.exit("Error: cada subgrupo debe ser un bloque de filas seguidas con la misma etiqueta, en orden de "
+                 f"tiempo, y estas etiquetas reaparecen después de otras: {', '.join(detalle)}"
+                 + (f" y {otras} más" if otras > 0 else "") + ". "
+                 "Juntarlas mezclaría datos de momentos distintos en un solo subgrupo. Si la numeración reinicia "
+                 "(por día, turno o lote), haz cada etiqueta única, por ejemplo agregando la fecha: '2026-01-09 L01'.")
+    return [(etiqueta_subgrupo(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
+
+
+def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
+    """Positions (0 based) where a run of `largo` points on one side of the center line is reached.
+    Rule 2 of Western Electric with 9 points, as Minitab test 2 and the carta-imr command."""
+    fin, lado, cuenta = [], 0, 0
+    for i, v in enumerate(valores):
+        s = 1 if v > lc else -1 if v < lc else 0
+        cuenta = cuenta + 1 if s == lado and s != 0 else 1
+        lado = s
+        if cuenta == largo:
+            fin.append(i)
+    return fin
+
+
+def carta_xbar(a, tipo: str) -> dict:
+    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
+    grupos = subgrupos_de(leer(a.archivo), a.col, a.subgrupo)
+    if len(grupos) < 2:
+        sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control.")
+    etiquetas = [g for g, _ in grupos]
+    tamanos = np.array([len(v) for _, v in grupos])
+    chicos = [str(g) for g, v in grupos if len(v) < 2]
+    if chicos:
+        sys.exit(f"Error: cada subgrupo necesita al menos 2 datos. Subgrupos con 1 dato: {chicos}. "
+                 "Si los datos son individuales, usa carta-imr.")
+    medias = np.array([v.mean() for _, v in grupos])
+    media_global = float(np.concatenate([v for _, v in grupos]).mean())
+    avisos = []
+    if tipo == "R":
+        if len(set(tamanos)) > 1:
+            sys.exit(f"Error: la carta Xbar-R necesita subgrupos del mismo tamaño y aquí van de {tamanos.min()} "
+                     f"a {tamanos.max()}. Usa carta-xbar-s, que acepta tamaños distintos.")
+        n = int(tamanos[0])
+        disp = np.array([v.max() - v.min() for _, v in grupos])
+        prom = float(disp.mean())
+        if prom == 0:
+            sys.exit("Error: todos los rangos son cero, no se pueden calcular límites. "
+                     "Revisa la resolución del instrumento de medición.")
+        lim = limites_xbar_r(media_global, prom, n)
+        sigma = lim["sigma"]
+        por_n = {n: lim}
+        metodo = f"R promedio / d2 (d2 = {r(constantes_carta(n)['d2'], 4)})"
+        if n >= 10:
+            avisos.append(f"Los subgrupos son de {n} datos. Con subgrupos de 10 o más la guía recomienda carta-xbar-s.")
+    else:
+        disp = np.array([v.std(ddof=1) for _, v in grupos])
+        prom = float(disp.mean())
+        if prom == 0:
+            sys.exit("Error: todas las desviaciones estándar son cero, no se pueden calcular límites. "
+                     "Revisa la resolución del instrumento de medición.")
+        sigma = sigma_sbar(disp, tamanos)
+        por_n = {int(n): limites_xbar_s(media_global, sigma, int(n)) for n in sorted(set(tamanos))}
+        metodo = "S promedio insesgada (Sbar / c4, ponderada por tamaño de subgrupo)"
+    if len(grupos) < 20:
+        avisos.append(f"Solo hay {len(grupos)} subgrupos; se recomiendan 20 a 25 o más para fijar límites confiables.")
+
+    def de(i, carta, lim_):
+        return por_n[int(tamanos[i])][carta][lim_]
+
+    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(m, 6)} for i, m in enumerate(medias)
+                  if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
+    corridas = [etiquetas[i] for i in corridas_mismo_lado(medias, media_global)]
+    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(d, 6)} for i, d in enumerate(disp)
+                  if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    nombre_disp = "R" if tipo == "R" else "S"
+    if len(por_n) == 1:
+        lim = next(iter(por_n.values()))
+        carta_m = {k: r(v, 6) for k, v in lim["Xbar"].items()}
+        carta_d = {k: r(v, 6) for k, v in lim[tipo].items()}
+        tamano = int(tamanos[0])
+        if tipo == "R":
+            k = constantes_carta(tamano)
+            constantes = {c: r(k[c], 4) for c in ("d2", "d3", "A2", "D3", "D4")}
+        else:
+            constantes = {c: r(v, 4) for c, v in constantes_s(tamano).items()}
+    else:
+        carta_m = {"LC": r(media_global, 6), "limites_por_tamano": [
+            {"n": n, "LCS": r(l["Xbar"]["LCS"], 6), "LCI": r(l["Xbar"]["LCI"], 6)} for n, l in por_n.items()]}
+        carta_d = {"limites_por_tamano": [
+            {"n": n, "LC": r(l[tipo]["LC"], 6), "LCS": r(l[tipo]["LCS"], 6), "LCI": r(l[tipo]["LCI"], 6)}
+            for n, l in por_n.items()]}
+        tamano = f"variable ({tamanos.min()} a {tamanos.max()})"
+        constantes = None
+    estable = not xbar_fuera and not corridas and not disp_fuera
+    conclusion = ("Proceso estable (sin señales de causas especiales)" if estable
+                  else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad")
+    if disp_fuera:
+        conclusion += (f". La carta {nombre_disp} tiene señales: atiéndelas primero, porque los límites "
+                       "de la carta Xbar dependen de ella")
+    res = {"tipo": f"Xbar-{nombre_disp}", "subgrupos": len(grupos), "tamano_subgrupo": tamano,
+           "n_total": int(tamanos.sum()),
+           "carta_Xbar": carta_m, f"carta_{nombre_disp}": carta_d,
+           "sigma_dentro": r(sigma, 6), "metodo_sigma_dentro": metodo}
+    if constantes:
+        res["constantes"] = constantes
+    res.update({"regla1_Xbar_fuera_de_limites": xbar_fuera or "ninguno",
+                "regla2_9_seguidos_mismo_lado_termina_en_subgrupo": corridas or "ninguno",
+                f"regla1_{nombre_disp}_fuera_de_limites": disp_fuera or "ninguno"})
+    if avisos:
+        res["avisos"] = avisos
+    res["conclusion"] = conclusion
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+        i = np.arange(1, len(grupos) + 1)
+        for ax, valores, carta, titulo in ((ax1, medias, "Xbar", f"Carta Xbar: {a.col}"),
+                                           (ax2, disp, tipo, f"Carta {nombre_disp}")):
+            ax.plot(i, valores, "o-", ms=3)
+            ax.plot(i, [de(j, carta, "LC") for j in range(len(i))], c="g", drawstyle="steps-mid")
+            for lim_ in ("LCS", "LCI"):
+                ax.plot(i, [de(j, carta, lim_) for j in range(len(i))], ls="--", c="r", drawstyle="steps-mid")
+            ax.set_title(titulo)
+        ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
+def cmd_carta_xbar_r(a):
+    return carta_xbar(a, "R")
+
+
+def cmd_carta_xbar_s(a):
+    return carta_xbar(a, "S")
 
 
 def cmd_gage_rr(a):
@@ -778,6 +1038,12 @@ def main():
     s.add_argument("--oportunidades", type=int, default=1)
     s = nuevo("carta-imr", cmd_carta_imr, "Carta de control I-MR")
     s.add_argument("--col", required=True); s.add_argument("--grafica", help="Ruta PNG de salida")
+    for nombre, fn, ayuda in (("carta-xbar-r", cmd_carta_xbar_r, "Carta de control Xbar-R (subgrupos de 2 a 9)"),
+                              ("carta-xbar-s", cmd_carta_xbar_s, "Carta de control Xbar-S (subgrupos de 10 o más)")):
+        s = nuevo(nombre, fn, ayuda)
+        s.add_argument("--col", required=True)
+        s.add_argument("--subgrupo", required=True, help="Columna que identifica el subgrupo, en orden de tiempo")
+        s.add_argument("--grafica", help="Ruta PNG de salida")
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
