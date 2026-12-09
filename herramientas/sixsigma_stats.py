@@ -10,12 +10,13 @@ import argparse
 import json
 import math
 import sys
+from functools import lru_cache
 import unicodedata
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy import integrate, special, stats
 
 ALFA = 0.05
 
@@ -656,6 +657,265 @@ def cmd_carta_imr(a):
     return res
 
 
+# ------------------------------------------------- cartas Xbar-R y Xbar-S
+# Control chart constants are computed from their definitions instead of being copied from a
+# table, so they keep full precision for any subgroup size. The tests check them against the
+# NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.2 and 6.3.2.1 (n = 2 to 10),
+# the usual rounded table (Montgomery, Introduction to Statistical Quality Control, chapter 6
+# and appendix) and closed forms for n = 2 and 3.
+#   d2(n) = E[R]/sigma = integral over x of 1 - Phi(x)^n - (1 - Phi(x))^n        (Tippett, 1925)
+#   d3(n) = sd(R)/sigma, from E[R^2] = integral over w > 0 of 2 w P(R > w) dw, with
+#           P(R <= w) = n * integral over x of phi(x) (Phi(x + w) - Phi(x))^(n - 1)
+#           (David and Nagaraja, Order Statistics, 3rd ed., section 2.3)
+#   c4(n) = sqrt(2 / (n - 1)) Gamma(n / 2) / Gamma((n - 1) / 2) = E[s]/sigma
+#   A2 = 3 / (d2 sqrt(n)), D3 = max(0, 1 - 3 d3 / d2), D4 = 1 + 3 d3 / d2
+#   A3 = 3 / (c4 sqrt(n)), B3 = max(0, 1 - 3 sqrt(1 - c4^2) / c4), B4 = 1 + 3 sqrt(1 - c4^2) / c4
+@lru_cache(maxsize=None)
+def constantes_s(n: int) -> dict:
+    """Only the S chart constants (c4, A3, B3, B4). They are closed forms, so Xbar-S stays fast
+    with many distinct subgroup sizes; it never needs d2 or d3."""
+    if n < 2:
+        raise ValueError("n must be at least 2")
+    c4 = math.sqrt(2 / (n - 1)) * math.exp(math.lgamma(n / 2) - math.lgamma((n - 1) / 2))
+    k_s = 3 * math.sqrt(1 - c4 * c4) / c4
+    return {"c4": c4, "A3": 3 / (c4 * math.sqrt(n)), "B3": max(0.0, 1 - k_s), "B4": 1 + k_s}
+
+
+@lru_cache(maxsize=None)
+def constantes_carta(n: int) -> dict:
+    if n < 2:
+        raise ValueError("n must be at least 2")
+    d2 = integrate.quad(lambda x: 1 - special.ndtr(x) ** n - special.ndtr(-x) ** n,
+                        -math.inf, math.inf, epsabs=1e-12, epsrel=1e-12)[0]
+    # d3 by the trapezoid rule on a fine grid. The integrands are smooth and vanish beyond
+    # |x| = 8 (Phi(-8) is about 6e-16). The only sizable error is the Euler-Maclaurin end term
+    # at w = 0, where g(w) = 2 w P(R > w) has slope 2, so h^2 / 6 is added back. The result
+    # agrees with a grid of h = 0.004 to 1e-10, and gives d3(2) = sqrt(2 - 4 / pi) exactly.
+    h = 0.01
+    x = np.arange(-8.0, 8.0 + h / 2, h)
+    w = np.arange(0.0, 16.0 + h / 2, h)
+    phi = np.exp(-x * x / 2) / math.sqrt(2 * math.pi)
+    cdf_x = special.ndtr(x)
+    p_r_menor = n * h * ((special.ndtr(x[None, :] + w[:, None]) - cdf_x[None, :]) ** (n - 1) @ phi)
+    e_r2 = h * float(np.sum(2 * w * (1 - p_r_menor))) + h * h / 6
+    d3 = math.sqrt(e_r2 - d2 * d2)
+    return {"n": n, "d2": d2, "d3": d3,
+            "A2": 3 / (d2 * math.sqrt(n)), "D3": max(0.0, 1 - 3 * d3 / d2), "D4": 1 + 3 * d3 / d2,
+            **constantes_s(n)}
+
+
+def limites_xbar_r(media_global: float, r_prom: float, n: int) -> dict:
+    """Xbar-R limits for subgroups of equal size n: mean +- A2 Rbar, D3 Rbar and D4 Rbar, sigma = Rbar / d2
+    (Montgomery, Introduction to Statistical Quality Control, chapter 6; NIST e-Handbook 6.3.2.1)."""
+    k = constantes_carta(n)
+    return {"Xbar": {"LC": media_global, "LCS": media_global + k["A2"] * r_prom, "LCI": media_global - k["A2"] * r_prom},
+            "R": {"LC": r_prom, "LCS": k["D4"] * r_prom, "LCI": k["D3"] * r_prom},
+            "sigma": r_prom / k["d2"]}
+
+
+def limites_xbar_s(media_global: float, sigma: float, n: int) -> dict:
+    """Xbar-S limits for subgroups of size n, given the within subgroup sigma.
+
+    Minitab, Xbar-S chart, methods and formulas: Xbar limits mean +- 3 sigma / sqrt(n),
+    S chart center c4 sigma and limits c4 sigma +- 3 sigma sqrt(1 - c4^2), lower one cut at 0.
+    With equal sizes and sigma = Sbar / c4 these are Montgomery's mean +- A3 Sbar, B3 Sbar
+    and B4 Sbar (chapter 6; NIST e-Handbook 6.3.2).
+    """
+    c4 = constantes_s(n)["c4"]
+    return {"Xbar": {"LC": media_global, "LCS": media_global + 3 * sigma / math.sqrt(n),
+                     "LCI": media_global - 3 * sigma / math.sqrt(n)},
+            "S": {"LC": c4 * sigma, "LCS": c4 * sigma + 3 * sigma * math.sqrt(1 - c4 * c4),
+                  "LCI": max(0.0, c4 * sigma - 3 * sigma * math.sqrt(1 - c4 * c4))}}
+
+
+def sigma_sbar(desv: np.ndarray, tamanos: np.ndarray) -> float:
+    """Within subgroup sigma with Minitab's unbiased Sbar method (Xbar-S, methods and formulas):
+    sigma = sum(h_i s_i / c4(n_i)) / sum(h_i), with h_i = c4(n_i)^2 / (1 - c4(n_i)^2).
+    With equal sizes it reduces to Sbar / c4."""
+    c4 = np.array([constantes_s(int(n))["c4"] for n in tamanos])
+    h = c4 ** 2 / (1 - c4 ** 2)
+    return float(np.sum(h * desv / c4) / np.sum(h))
+
+
+def etiqueta_subgrupo(g):
+    """Subgroup label as a plain value for the output: dates as text, whole numbers as int."""
+    if isinstance(g, pd.Timestamp):
+        return g.date().isoformat() if g == g.normalize() else g.isoformat(sep=" ")
+    if hasattr(g, "item"):
+        g = g.item()
+    if isinstance(g, float) and g.is_integer():
+        return int(g)
+    return g if isinstance(g, (int, float, str)) else str(g)
+
+
+def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object, np.ndarray]]:
+    """Subgroups as consecutive runs of the same label, in file order, which is taken as time order.
+
+    A label that comes back after a different one is an error, not a merge: joining rows taken at
+    different times would put the variation between them into the within subgroup sigma and widen
+    the limits (for example lot numbers that restart every day)."""
+    for c in (col, subgrupo):
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    datos = pd.DataFrame({"g": df[subgrupo], "y": pd.to_numeric(df[col], errors="coerce")})
+    faltantes = int(datos.isna().any(axis=1).sum())
+    if faltantes:
+        print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
+              file=sys.stderr)
+    # File row of each value: the header is row 1, so data row i (0 based) is row i + 2.
+    datos["fila"] = np.arange(len(datos)) + 2
+    # Runs are found on the rows that have a label, before dropping missing values, so a label
+    # whose values are all missing still splits the label around it (A, A, B empty, A, A is an
+    # error, not one A subgroup). A missing value inside one run keeps the run whole.
+    datos = datos[datos["g"].notna()]
+    datos = datos.assign(bloque=(datos["g"] != datos["g"].shift()).cumsum()).dropna(subset=["y"])
+    bloques = datos.groupby("bloque", sort=False).agg(g=("g", "first"), desde=("fila", "min"), hasta=("fila", "max"))
+    repetidas = bloques[bloques["g"].duplicated(keep=False)]
+    if not repetidas.empty:
+        detalle = []
+        # At most 3 labels and 3 row ranges per label, so the message stays short with many repeats.
+        for g, b in list(repetidas.groupby("g", sort=False))[:3]:
+            tramos = [f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["desde"], b["hasta"])]
+            texto = (", ".join(tramos[:3]) + f" y {len(tramos) - 3} tramos más" if len(tramos) > 3
+                     else " y ".join(tramos))
+            detalle.append(f"'{etiqueta_subgrupo(g)}' (filas {texto})")
+        otras = repetidas["g"].nunique() - len(detalle)
+        sys.exit("Error: cada subgrupo debe ser un bloque de filas seguidas con la misma etiqueta, en orden de "
+                 f"tiempo, y estas etiquetas reaparecen después de otras: {', '.join(detalle)}"
+                 + (f" y {otras} más" if otras > 0 else "") + ". "
+                 "Juntarlas mezclaría datos de momentos distintos en un solo subgrupo. Si la numeración reinicia "
+                 "(por día, turno o lote), haz cada etiqueta única, por ejemplo agregando la fecha: '2026-01-09 L01'.")
+    return [(etiqueta_subgrupo(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
+
+
+def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
+    """Positions (0 based) where a run of `largo` points on one side of the center line is reached.
+    Rule 2 of Western Electric with 9 points, as Minitab test 2 and the carta-imr command."""
+    fin, lado, cuenta = [], 0, 0
+    for i, v in enumerate(valores):
+        s = 1 if v > lc else -1 if v < lc else 0
+        cuenta = cuenta + 1 if s == lado and s != 0 else 1
+        lado = s
+        if cuenta == largo:
+            fin.append(i)
+    return fin
+
+
+def carta_xbar(a, tipo: str) -> dict:
+    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
+    grupos = subgrupos_de(leer(a.archivo), a.col, a.subgrupo)
+    if len(grupos) < 2:
+        sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control.")
+    etiquetas = [g for g, _ in grupos]
+    tamanos = np.array([len(v) for _, v in grupos])
+    chicos = [str(g) for g, v in grupos if len(v) < 2]
+    if chicos:
+        sys.exit(f"Error: cada subgrupo necesita al menos 2 datos. Subgrupos con 1 dato: {chicos}. "
+                 "Si los datos son individuales, usa carta-imr.")
+    medias = np.array([v.mean() for _, v in grupos])
+    media_global = float(np.concatenate([v for _, v in grupos]).mean())
+    avisos = []
+    if tipo == "R":
+        if len(set(tamanos)) > 1:
+            sys.exit(f"Error: la carta Xbar-R necesita subgrupos del mismo tamaño y aquí van de {tamanos.min()} "
+                     f"a {tamanos.max()}. Usa carta-xbar-s, que acepta tamaños distintos.")
+        n = int(tamanos[0])
+        disp = np.array([v.max() - v.min() for _, v in grupos])
+        prom = float(disp.mean())
+        if prom == 0:
+            sys.exit("Error: todos los rangos son cero, no se pueden calcular límites. "
+                     "Revisa la resolución del instrumento de medición.")
+        lim = limites_xbar_r(media_global, prom, n)
+        sigma = lim["sigma"]
+        por_n = {n: lim}
+        metodo = f"R promedio / d2 (d2 = {r(constantes_carta(n)['d2'], 4)})"
+        if n >= 10:
+            avisos.append(f"Los subgrupos son de {n} datos. Con subgrupos de 10 o más la guía recomienda carta-xbar-s.")
+    else:
+        disp = np.array([v.std(ddof=1) for _, v in grupos])
+        prom = float(disp.mean())
+        if prom == 0:
+            sys.exit("Error: todas las desviaciones estándar son cero, no se pueden calcular límites. "
+                     "Revisa la resolución del instrumento de medición.")
+        sigma = sigma_sbar(disp, tamanos)
+        por_n = {int(n): limites_xbar_s(media_global, sigma, int(n)) for n in sorted(set(tamanos))}
+        metodo = "S promedio insesgada (Sbar / c4, ponderada por tamaño de subgrupo)"
+    if len(grupos) < 20:
+        avisos.append(f"Solo hay {len(grupos)} subgrupos; se recomiendan 20 a 25 o más para fijar límites confiables.")
+
+    def de(i, carta, lim_):
+        return por_n[int(tamanos[i])][carta][lim_]
+
+    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(m, 6)} for i, m in enumerate(medias)
+                  if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
+    corridas = [etiquetas[i] for i in corridas_mismo_lado(medias, media_global)]
+    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(d, 6)} for i, d in enumerate(disp)
+                  if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    nombre_disp = "R" if tipo == "R" else "S"
+    if len(por_n) == 1:
+        lim = next(iter(por_n.values()))
+        carta_m = {k: r(v, 6) for k, v in lim["Xbar"].items()}
+        carta_d = {k: r(v, 6) for k, v in lim[tipo].items()}
+        tamano = int(tamanos[0])
+        if tipo == "R":
+            k = constantes_carta(tamano)
+            constantes = {c: r(k[c], 4) for c in ("d2", "d3", "A2", "D3", "D4")}
+        else:
+            constantes = {c: r(v, 4) for c, v in constantes_s(tamano).items()}
+    else:
+        carta_m = {"LC": r(media_global, 6), "limites_por_tamano": [
+            {"n": n, "LCS": r(l["Xbar"]["LCS"], 6), "LCI": r(l["Xbar"]["LCI"], 6)} for n, l in por_n.items()]}
+        carta_d = {"limites_por_tamano": [
+            {"n": n, "LC": r(l[tipo]["LC"], 6), "LCS": r(l[tipo]["LCS"], 6), "LCI": r(l[tipo]["LCI"], 6)}
+            for n, l in por_n.items()]}
+        tamano = f"variable ({tamanos.min()} a {tamanos.max()})"
+        constantes = None
+    estable = not xbar_fuera and not corridas and not disp_fuera
+    conclusion = ("Proceso estable (sin señales de causas especiales)" if estable
+                  else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad")
+    if disp_fuera:
+        conclusion += (f". La carta {nombre_disp} tiene señales: atiéndelas primero, porque los límites "
+                       "de la carta Xbar dependen de ella")
+    res = {"tipo": f"Xbar-{nombre_disp}", "subgrupos": len(grupos), "tamano_subgrupo": tamano,
+           "n_total": int(tamanos.sum()),
+           "carta_Xbar": carta_m, f"carta_{nombre_disp}": carta_d,
+           "sigma_dentro": r(sigma, 6), "metodo_sigma_dentro": metodo}
+    if constantes:
+        res["constantes"] = constantes
+    res.update({"regla1_Xbar_fuera_de_limites": xbar_fuera or "ninguno",
+                "regla2_9_seguidos_mismo_lado_termina_en_subgrupo": corridas or "ninguno",
+                f"regla1_{nombre_disp}_fuera_de_limites": disp_fuera or "ninguno"})
+    if avisos:
+        res["avisos"] = avisos
+    res["conclusion"] = conclusion
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
+        i = np.arange(1, len(grupos) + 1)
+        for ax, valores, carta, titulo in ((ax1, medias, "Xbar", f"Carta Xbar: {a.col}"),
+                                           (ax2, disp, tipo, f"Carta {nombre_disp}")):
+            ax.plot(i, valores, "o-", ms=3)
+            ax.plot(i, [de(j, carta, "LC") for j in range(len(i))], c="g", drawstyle="steps-mid")
+            for lim_ in ("LCS", "LCI"):
+                ax.plot(i, [de(j, carta, lim_) for j in range(len(i))], ls="--", c="r", drawstyle="steps-mid")
+            ax.set_title(titulo)
+        ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
+def cmd_carta_xbar_r(a):
+    return carta_xbar(a, "R")
+
+
+def cmd_carta_xbar_s(a):
+    return carta_xbar(a, "S")
+
+
 def cmd_gage_rr(a):
     df = leer(a.archivo)[[a.parte, a.operador, a.medicion]].dropna()
     df[a.medicion] = pd.to_numeric(df[a.medicion], errors="coerce")
@@ -1026,6 +1286,249 @@ def cmd_anova(a):
             "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6)}
 
 
+# ------------------------------------------------- tamaño de muestra y potencia
+# Power of each test as a function of n, the smallest n that reaches the target power, and the
+# achieved power for an existing n. Equal n per group, sigma known from a pilot or history.
+# References:
+# * t tests: exact power with the noncentral t, ncp = delta / (sigma * sqrt(1/n)) for one sample or
+#   paired, and delta / (sigma * sqrt(2/n)) per group for two samples (Montgomery, Design and
+#   Analysis of Experiments, 8th ed., sec. 2.4; Cohen 1988, ch. 2; Minitab, Methods and formulas
+#   for Power and Sample Size for 1-Sample t and 2-Sample t).
+# * One proportion and two proportions: normal approximation, pooled p under H0 for two samples
+#   (Montgomery and Runger, Applied Statistics and Probability for Engineers, sec. 9-5 and 10-6;
+#   Minitab, Methods and formulas for Power and Sample Size for 1 Proportion and 2 Proportions, which
+#   use the same normal approximation). Minitab's 1 proportion hypothesis test is exact (binomial) by
+#   default and has less power with small n, see conocimiento/guia-herramientas-estadisticas.md.
+# * One way ANOVA: noncentral F with lambda = n * D^2 / (2 * sigma^2), D the largest difference
+#   between two means, the least favorable case (Montgomery, DOE, sec. 3.7.1, Phi^2 = n D^2 / (2 a
+#   sigma^2) and lambda = a * Phi^2; Minitab, Power and Sample Size for One-Way ANOVA).
+# * Estimating a mean within a margin E: smallest n with t(1 - alpha/2, n - 1) * sigma / sqrt(n) <= E
+#   (Minitab, Sample Size for Estimation, mean with sigma as a planning value).
+N_MAXIMO = 10_000_000
+
+PRUEBAS_MUESTRA = {
+    "t1": "t de 1 muestra", "pareada": "t pareada (sigma = desviación de las diferencias)",
+    "t2": "t de 2 muestras (n igual por grupo)", "prop1": "1 proporción (aproximación normal)",
+    "prop2": "2 proporciones (aproximación normal)", "anova": "ANOVA de 1 factor (n igual por grupo)",
+    "margen": "estimar una media con un margen de error",
+}
+# Options each test uses. Any other option given stops with an error, so it is never silently ignored.
+# --alfa and --n apply to every test. ANOVA's F test has no direction, and the margin is two sided.
+OPCIONES_MUESTRA = {
+    "t1": ("diferencia", "sigma", "potencia", "unilateral"),
+    "pareada": ("diferencia", "sigma", "potencia", "unilateral"),
+    "t2": ("diferencia", "sigma", "potencia", "unilateral"),
+    "prop1": ("p0", "p1", "potencia", "unilateral"),
+    "prop2": ("p1", "p2", "potencia", "unilateral"),
+    "anova": ("diferencia", "sigma", "grupos", "potencia"),
+    "margen": ("sigma", "margen"),
+}
+POTENCIA_DEFECTO = 0.80
+
+
+def _potencia_t(delta: float, sigma: float, n: int, alfa: float, unilateral: bool, dos_muestras: bool) -> float:
+    gl = 2 * n - 2 if dos_muestras else n - 1
+    ncp = delta / (sigma * math.sqrt((2 if dos_muestras else 1) / n))
+    if unilateral:
+        return _finita(stats.nct.sf(stats.t.ppf(1 - alfa, gl), gl, ncp))
+    tc = stats.t.ppf(1 - alfa / 2, gl)
+    # Opposite tail P(T(ncp) < -tc) computed as P(T(-ncp) > tc), the same value by the symmetry of the
+    # noncentral t. SciPy's nct.cdf returns NaN deep in that tail (ncp above about 4.9 with alpha <= 0.01),
+    # nct.sf with -ncp stays finite.
+    lejos = stats.nct.sf(tc, gl, -ncp)
+    return _finita(stats.nct.sf(tc, gl, ncp) + lejos)
+
+
+def _finita(p) -> float:
+    p = float(p)
+    if not math.isfinite(p):
+        sys.exit("Error: el cálculo de potencia no convergió con estos valores. Revisa la diferencia y la desviación.")
+    return p
+
+
+def _potencia_prop(s0: float, s1: float, d: float, alfa: float, unilateral: bool) -> float:
+    # s0: standard error under H0, s1: under H1, d: |true difference|. Both tails when two sided.
+    if unilateral:
+        return float(stats.norm.cdf((d - stats.norm.ppf(1 - alfa) * s0) / s1))
+    z = stats.norm.ppf(1 - alfa / 2)
+    return float(stats.norm.cdf((d - z * s0) / s1) + stats.norm.cdf((-d - z * s0) / s1))
+
+
+def _potencia_prop1(p0: float, p1: float, n: int, alfa: float, unilateral: bool) -> float:
+    return _potencia_prop(math.sqrt(p0 * (1 - p0) / n), math.sqrt(p1 * (1 - p1) / n), abs(p1 - p0), alfa, unilateral)
+
+
+def _potencia_prop2(p1: float, p2: float, n: int, alfa: float, unilateral: bool) -> float:
+    pm = (p1 + p2) / 2
+    s0 = math.sqrt(2 * pm * (1 - pm) / n)
+    s1 = math.sqrt((p1 * (1 - p1) + p2 * (1 - p2)) / n)
+    return _potencia_prop(s0, s1, abs(p1 - p2), alfa, unilateral)
+
+
+def _potencia_anova(diferencia: float, sigma: float, k: int, n: int, alfa: float) -> float:
+    gl1, gl2 = k - 1, k * (n - 1)
+    lam = n * diferencia ** 2 / (2 * sigma ** 2)
+    return _finita(stats.ncf.sf(stats.f.ppf(1 - alfa, gl1, gl2), gl1, gl2, lam))
+
+
+def _margen_t(sigma: float, n: int, alfa: float) -> float:
+    return float(stats.t.ppf(1 - alfa / 2, n - 1) * sigma / math.sqrt(n))
+
+
+NO_ALCANZABLE = "Se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación."
+
+
+def _menor_n(cumple, n_min: int) -> int | None:
+    """Smallest integer n >= n_min where cumple(n) is true, or None above N_MAXIMO. cumple must be monotone."""
+    if cumple(n_min):
+        return n_min
+    bajo, alto = n_min, n_min * 2
+    while not cumple(alto):
+        if alto >= N_MAXIMO:
+            return None
+        bajo, alto = alto, min(alto * 2, N_MAXIMO)
+    while alto - bajo > 1:
+        medio = (bajo + alto) // 2
+        bajo, alto = (bajo, medio) if cumple(medio) else (medio, alto)
+    return alto
+
+
+def _validar_muestra(a) -> None:
+    def falta(*nombres):
+        faltan = [f"--{x}" for x in nombres if getattr(a, x) is None]
+        if faltan:
+            sys.exit(f"Error: la prueba '{a.prueba}' necesita {', '.join(faltan)}.")
+
+    usadas = OPCIONES_MUESTRA[a.prueba]
+    sobran = [f"--{x}" for x in ("diferencia", "sigma", "p0", "p1", "p2", "grupos", "margen", "potencia")
+              if x not in usadas and getattr(a, x) is not None]
+    if a.unilateral and "unilateral" not in usadas:
+        sobran.append("--unilateral")
+    if sobran:
+        sys.exit(f"Error: {', '.join(sobran)} no aplica a la prueba '{a.prueba}'. Quítalo para que no parezca "
+                 f"que se usó; esta prueba usa {', '.join('--' + x for x in usadas)}.")
+    for nombre in ("diferencia", "sigma", "p0", "p1", "p2", "margen", "alfa", "potencia"):
+        v = getattr(a, nombre)
+        if v is not None and not math.isfinite(v):
+            sys.exit(f"Error: --{nombre} debe ser un número finito, no {v}.")
+    if a.potencia is None:
+        a.potencia = POTENCIA_DEFECTO
+    if not 0 < a.alfa < 1:
+        sys.exit("Error: --alfa debe estar entre 0 y 1 (por ejemplo 0.05).")
+    if not 0 < a.potencia < 1:
+        sys.exit("Error: --potencia debe estar entre 0 y 1 (por ejemplo 0.80).")
+    if a.prueba != "margen" and a.potencia <= a.alfa:
+        sys.exit("Error: --potencia debe ser mayor que --alfa; lo usual es 0.80 o 0.90.")
+    if a.n is not None and a.n < 2:
+        sys.exit("Error: --n debe ser al menos 2.")
+    if a.prueba in ("t1", "pareada", "t2", "anova"):
+        falta("diferencia", "sigma")
+    elif a.prueba == "prop1":
+        falta("p0", "p1")
+    elif a.prueba == "prop2":
+        falta("p1", "p2")
+    else:
+        falta("margen", "sigma")
+    if a.diferencia is not None and a.diferencia <= 0:
+        sys.exit("Error: --diferencia debe ser mayor que 0 (es la diferencia mínima que importa detectar).")
+    if a.sigma is not None and a.sigma <= 0:
+        sys.exit("Error: --sigma debe ser mayor que 0 (usa la desviación estándar de un piloto o de datos históricos).")
+    if a.margen is not None and a.margen <= 0:
+        sys.exit("Error: --margen debe ser mayor que 0.")
+    for nombre in ("p0", "p1", "p2"):
+        v = getattr(a, nombre)
+        if v is not None and not 0 < v < 1:
+            sys.exit(f"Error: --{nombre} debe ser una proporción entre 0 y 1 (sin incluirlos), por ejemplo 0.05.")
+    if a.prueba == "prop1" and a.p0 == a.p1:
+        sys.exit("Error: --p0 y --p1 son iguales; no hay diferencia que detectar.")
+    if a.prueba == "prop2" and a.p1 == a.p2:
+        sys.exit("Error: --p1 y --p2 son iguales; no hay diferencia que detectar.")
+    if a.prueba == "anova" and (a.grupos is None or a.grupos < 2):
+        sys.exit("Error: la prueba 'anova' necesita --grupos con 2 o más niveles.")
+
+
+def cmd_tamano_muestra(a):
+    _validar_muestra(a)
+    alfa, objetivo = a.alfa, a.potencia
+    res: dict = {"tipo": f"tamaño de muestra y potencia: {PRUEBAS_MUESTRA[a.prueba]}", "alfa": alfa}
+
+    if a.prueba == "margen":
+        cumple = lambda n: _margen_t(a.sigma, n, alfa) <= a.margen
+        n_req = _menor_n(cumple, 2)
+        if n_req is None and a.n is None:
+            sys.exit("Error: se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación.")
+        res.update({"confianza": r(1 - alfa, 4), "sigma": a.sigma, "margen_deseado": a.margen, "n_requerido": n_req})
+        texto = []
+        if a.n is not None:
+            res["con_n_actual"] = {"n": a.n, "margen_logrado": r(_margen_t(a.sigma, a.n, alfa)),
+                                   "suficiente": bool(cumple(a.n))}
+            texto.append(f"Con n = {a.n}, el margen logrado es ±{_margen_t(a.sigma, a.n, alfa):.4g}.")
+        if n_req is None:
+            res["nota_n_requerido"] = NO_ALCANZABLE
+            texto.append(NO_ALCANZABLE)
+        else:
+            res["margen_logrado_con_n_requerido"] = r(_margen_t(a.sigma, n_req, alfa))
+            texto.append(f"Con {n_req} datos, el intervalo de confianza del {100 * (1 - alfa):g} % para la media "
+                         f"queda dentro de ±{a.margen} si la desviación real es cercana a {a.sigma}.")
+        res["interpretacion"] = " ".join(texto)
+        return res
+
+    lado = "unilateral" if a.unilateral else "bilateral"
+    if a.prueba in ("t1", "pareada", "t2"):
+        dos = a.prueba == "t2"
+        potencia = lambda n: _potencia_t(a.diferencia, a.sigma, n, alfa, a.unilateral, dos)
+        res.update({"hipotesis": lado, "diferencia_a_detectar": a.diferencia, "sigma": a.sigma,
+                    "d_de_Cohen (diferencia/sigma)": r(a.diferencia / a.sigma)})
+        que = f"una diferencia de {a.diferencia}"
+    elif a.prueba == "anova":
+        potencia = lambda n: _potencia_anova(a.diferencia, a.sigma, a.grupos, n, alfa)
+        res.update({"hipotesis": "bilateral (F)", "grupos": a.grupos, "diferencia_maxima_entre_medias": a.diferencia,
+                    "sigma": a.sigma})
+        que = f"una diferencia de {a.diferencia} entre la media más alta y la más baja"
+    elif a.prueba == "prop1":
+        potencia = lambda n: _potencia_prop1(a.p0, a.p1, n, alfa, a.unilateral)
+        res.update({"hipotesis": lado, "p0 (referencia)": a.p0, "p1 (a detectar)": a.p1})
+        que = f"un cambio de proporción de {a.p0} a {a.p1}"
+    else:
+        potencia = lambda n: _potencia_prop2(a.p1, a.p2, n, alfa, a.unilateral)
+        res.update({"hipotesis": lado, "p1": a.p1, "p2": a.p2})
+        que = f"una diferencia entre {a.p1} y {a.p2}"
+
+    por_grupo = a.prueba in ("t2", "prop2", "anova")
+    grupos = a.grupos if a.prueba == "anova" else 2 if por_grupo else 1
+    etiqueta = "n_por_grupo" if por_grupo else "n"
+    # The achieved power with --n is computed first, so it is reported even when n required is out of reach.
+    p_actual = potencia(a.n) if a.n is not None else None
+    n_req = _menor_n(lambda n: potencia(n) >= objetivo, 2)
+    if n_req is None and a.n is None:
+        sys.exit("Error: se necesitarían más de 10 millones de datos. Revisa la diferencia a detectar y la desviación.")
+    res.update({"potencia_objetivo": objetivo, f"{etiqueta}_requerido": n_req})
+    if n_req is None:
+        res["nota_n_requerido"] = NO_ALCANZABLE
+    else:
+        res["potencia_lograda_con_n_requerido"] = r(potencia(n_req))
+        if por_grupo:
+            res["n_total_requerido"] = n_req * grupos
+    if a.n is not None:
+        res["con_n_actual"] = {etiqueta: a.n, "potencia_lograda": r(p_actual),
+                               "suficiente": bool(p_actual >= objetivo)}
+    if a.prueba in ("prop1", "prop2"):
+        ps = [v for v in (a.p0, a.p1, a.p2) if v is not None]
+        n_ref = n_req if n_req is not None else a.n
+        if n_ref * min(min(ps), 1 - max(ps)) < 5:
+            res["advertencia"] = ("n·p < 5: la aproximación normal es pobre con proporciones tan extremas; "
+                                  "confirma con un método exacto (binomial).")
+    sufijo = " por grupo" if por_grupo else ""
+    texto = [NO_ALCANZABLE if n_req is None else
+             f"Se necesitan {n_req} datos{sufijo} para detectar {que} con potencia {objetivo} y α = {alfa}."]
+    if a.n is not None:
+        texto.insert(0, f"Con n = {a.n}{sufijo}, la potencia para detectar {que} es {p_actual:.2f}." + (
+            "" if p_actual >= objetivo else
+            f" Es menor que {objetivo}: si la prueba no encuentra diferencia, puede ser solo falta de muestra."))
+    res["interpretacion"] = " ".join(texto)
+    return res
+
+
 def cmd_chi2(a):
     df = leer(a.archivo)
     tabla = pd.crosstab(df[a.fila], df[a.columna])
@@ -1107,6 +1610,137 @@ def cmd_pareto(a):
     return res
 
 
+# --------------------------------------------------- cartas p y u (atributos)
+# One row per sample, in time order. Each point gets its own limits from its own size:
+#   p chart: pbar = sum(d_i) / sum(n_i), limits pbar +- 3 sqrt(pbar (1 - pbar) / n_i)
+#   u chart: ubar = sum(c_i) / sum(n_i), limits ubar +- 3 sqrt(ubar / n_i)
+# A negative lower limit is set to 0, and on the p chart an upper limit above 1 is set to 1,
+# since a proportion can never be outside [0, 1]: the qcc R package (limits.p uses pmax(0, .) and
+# pmin(1, .)) and Minitab do the same. The cap never changes a signal, because no point can pass 1.
+# Sources: Montgomery, Introduction to Statistical Quality
+# Control, 7th ed. (2013), sections 7.2.1, 7.2.2 (variable sample size) and 7.3.1;
+# NIST/SEMATECH e-Handbook of Statistical Methods, sections 6.3.3.1 and 6.3.3.2;
+# Minitab, P chart and U chart, methods and formulas.
+def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: bool) -> pd.DataFrame:
+    """Counts and sizes per sample, with the data row number (1 based) kept as the sample label."""
+    for c in (conteo, tamano):
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    datos = pd.DataFrame({"c": pd.to_numeric(df[conteo], errors="coerce"),
+                          "n": pd.to_numeric(df[tamano], errors="coerce")})
+    # The text "inf" or "-inf" becomes infinity, which is not a count or a size: it is dropped like a
+    # blank, with the same warning, as columna() does (PR #38).
+    datos = datos.where(np.isfinite(datos))
+    datos.index = datos.index + 1
+    faltantes = int(datos.isna().any(axis=1).sum())
+    if faltantes:
+        print(f"Aviso: {faltantes} filas con un valor vacío, no numérico o infinito en '{conteo}' o '{tamano}' "
+              "se ignoraron.", file=sys.stderr)
+    datos = datos.dropna()
+    if len(datos) < 2:
+        sys.exit("Error: se necesitan al menos 2 muestras para calcular límites de control.")
+    malas = list(datos.index[datos["n"] <= 0])
+    if malas:
+        sys.exit(f"Error: '{tamano}' debe ser mayor que 0. Revisa las filas de datos {malas}.")
+    malas = list(datos.index[(datos["c"] < 0) | (datos["c"] != datos["c"].round())])
+    if malas:
+        sys.exit(f"Error: '{conteo}' debe ser un conteo entero de 0 o más. Revisa las filas de datos {malas}.")
+    if tamano_entero:
+        malas = list(datos.index[datos["n"] != datos["n"].round()])
+        if malas:
+            sys.exit(f"Error: '{tamano}' debe ser un número entero de piezas. Revisa las filas de datos {malas}.")
+    return datos
+
+
+def carta_atributos(a, tipo: str) -> dict:
+    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2."""
+    if tipo == "p":
+        conteo, tamano = a.defectuosos, a.tamano
+    else:
+        conteo, tamano = a.defectos, a.unidades
+    datos = datos_atributos(leer(a.archivo), conteo, tamano, tamano_entero=(tipo == "p"))
+    c, n = datos["c"].to_numpy(dtype=float), datos["n"].to_numpy(dtype=float)
+    if tipo == "p":
+        malas = list(datos.index[c > n])
+        if malas:
+            sys.exit(f"Error: hay más defectuosos que piezas inspeccionadas en las filas de datos {malas}.")
+    if not (np.isfinite(c.sum()) and np.isfinite(n.sum())):
+        # Finite values so large that their sum overflows: no valid chart can come out of them.
+        sys.exit(f"Error: los valores de '{conteo}' o '{tamano}' son demasiado grandes para sumarlos. "
+                 "Revisa que los datos no tengan valores fuera de escala.")
+    lc = float(c.sum() / n.sum())
+    if lc == 0:
+        sys.exit(f"Error: no hay ningún {'defectuoso' if tipo == 'p' else 'defecto'} en los datos, así que "
+                 "la línea central es 0 y no se pueden calcular límites. Junta más muestras o muestras más grandes.")
+    if tipo == "p" and lc == 1:
+        sys.exit("Error: todas las piezas son defectuosas, así que p promedio es 1 y no se pueden calcular "
+                 "límites. Revisa los datos o la definición de defectuoso.")
+    sigma = np.sqrt(lc * (1 - lc) / n) if tipo == "p" else np.sqrt(lc / n)
+    tope = 1.0 if tipo == "p" else math.inf  # a proportion cannot pass 1, see the sources above
+    lcs, lci = np.minimum(tope, lc + 3 * sigma), np.maximum(0.0, lc - 3 * sigma)
+    valores = c / n
+    muestras = [int(m) for m in datos.index]
+
+    def tam(x):
+        return int(x) if float(x).is_integer() else r(x, 6)
+
+    fuera = [{"muestra": muestras[i], "n": tam(n[i]), tipo: r(valores[i], 6),
+              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)}
+             for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
+    corridas = [muestras[i] for i in corridas_mismo_lado(valores, lc)]
+    tamanos = sorted(set(n.tolist()))
+    if len(tamanos) == 1:
+        carta = {"LC": r(lc, 6), "LCS": r(lcs[0], 6), "LCI": r(lci[0], 6)}
+        tamano_txt = tam(tamanos[0])
+    else:
+        carta = {"LC": r(lc, 6), "limites_por_tamano": [
+            {"n": tam(t), "LCS": r(min(tope, lc + 3 * s), 6), "LCI": r(max(0.0, lc - 3 * s), 6)}
+            for t in tamanos
+            for s in [math.sqrt(lc * (1 - lc) / t) if tipo == "p" else math.sqrt(lc / t)]]}
+        tamano_txt = f"variable ({tam(tamanos[0])} a {tam(tamanos[-1])})"
+    avisos = []
+    if len(valores) < 20:
+        avisos.append(f"Solo hay {len(valores)} muestras; se recomiendan 20 a 25 o más para fijar límites confiables.")
+    estable = not fuera and not corridas
+    res = {"tipo": tipo, "muestras": len(valores),
+           ("tamano_muestra" if tipo == "p" else "unidades_por_muestra"): tamano_txt,
+           ("total_inspeccionado" if tipo == "p" else "total_unidades"): tam(n.sum()),
+           ("total_defectuosos" if tipo == "p" else "total_defectos"): int(c.sum()),
+           f"carta_{tipo}": carta,
+           "regla1_puntos_fuera_de_limites": fuera or "ninguno",
+           "regla2_9_seguidos_mismo_lado_termina_en_muestra": corridas or "ninguno"}
+    if avisos:
+        res["avisos"] = avisos
+    res["conclusion"] = ("Proceso estable (sin señales de causas especiales)" if estable
+                         else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad")
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib.ticker import MaxNLocator
+        fig, ax = plt.subplots(figsize=(10, 4))
+        i = np.array(muestras)  # same labels as the text output
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.plot(i, valores, "o-", ms=3)
+        ax.axhline(lc, c="g")
+        for lim_ in (lcs, lci):
+            ax.plot(i, lim_, ls="--", c="r", drawstyle="steps-mid")
+        ax.set_title(f"Carta {tipo}: {conteo} / {tamano}")
+        ax.set_xlabel("Muestra (fila de datos, en orden del archivo)")
+        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
+def cmd_carta_p(a):
+    return carta_atributos(a, "p")
+
+
+def cmd_carta_u(a):
+    return carta_atributos(a, "u")
+
+
 # ----------------------------------------------------------------------- CLI
 def main():
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
@@ -1135,6 +1769,12 @@ def main():
     s.add_argument("--oportunidades", type=int, default=1)
     s = nuevo("carta-imr", cmd_carta_imr, "Carta de control I-MR")
     s.add_argument("--col", required=True); s.add_argument("--grafica", help="Ruta PNG de salida")
+    for nombre, fn, ayuda in (("carta-xbar-r", cmd_carta_xbar_r, "Carta de control Xbar-R (subgrupos de 2 a 9)"),
+                              ("carta-xbar-s", cmd_carta_xbar_s, "Carta de control Xbar-S (subgrupos de 10 o más)")):
+        s = nuevo(nombre, fn, ayuda)
+        s.add_argument("--col", required=True)
+        s.add_argument("--subgrupo", required=True, help="Columna que identifica el subgrupo, en orden de tiempo")
+        s.add_argument("--grafica", help="Ruta PNG de salida")
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
@@ -1147,10 +1787,32 @@ def main():
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
     s = nuevo("anova", cmd_anova, "ANOVA de 1 factor")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("tamano-muestra", cmd_tamano_muestra, "Tamaño de muestra y potencia", archivo=False)
+    s.add_argument("--prueba", required=True, choices=list(PRUEBAS_MUESTRA),
+                   help="t1, pareada, t2, prop1, prop2, anova o margen")
+    s.add_argument("--diferencia", type=float, help="Diferencia mínima que importa detectar (en unidades de la Y)")
+    s.add_argument("--sigma", type=float, help="Desviación estándar estimada (piloto o histórico)")
+    s.add_argument("--p0", type=float, help="Proporción de referencia (prop1)")
+    s.add_argument("--p1", type=float, help="Proporción a detectar (prop1) o del grupo 1 (prop2)")
+    s.add_argument("--p2", type=float, help="Proporción del grupo 2 (prop2)")
+    s.add_argument("--grupos", type=int, help="Número de grupos (anova)")
+    s.add_argument("--margen", type=float, help="Margen de error deseado para la media (margen)")
+    s.add_argument("--alfa", type=float, default=ALFA)
+    s.add_argument("--potencia", type=float, help="Potencia objetivo, 0.80 si no se da (no aplica a margen)")
+    s.add_argument("--n", type=int, help="Tamaño de muestra existente (por grupo): calcula la potencia lograda")
+    s.add_argument("--unilateral", action="store_true", help="Prueba de una cola en la dirección de la diferencia")
     s = nuevo("chi2", cmd_chi2, "Chi-cuadrada de independencia")
     s.add_argument("--fila", required=True); s.add_argument("--columna", required=True)
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
     s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
+    s = nuevo("carta-p", cmd_carta_p, "Carta de control p (proporción de defectuosos, tamaño variable)")
+    s.add_argument("--defectuosos", required=True, help="Columna con el número de piezas defectuosas por muestra")
+    s.add_argument("--tamano", required=True, help="Columna con el número de piezas inspeccionadas por muestra")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
+    s = nuevo("carta-u", cmd_carta_u, "Carta de control u (defectos por unidad, tamaño variable)")
+    s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
+    s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
 
     s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
     s.add_argument("--categoria", required=True)
