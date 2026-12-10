@@ -131,3 +131,15 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Las pruebas t y ANOVA usan la potencia exacta (t y F no centrales). Las proporciones usan la aproximación normal; con n·p < 5 el script avisa.
 * La prueba de 1 proporción de Minitab es exacta (binomial) por defecto y con n chico tiene menos potencia que la aproximación normal del script, igual que la fórmula de potencia de Minitab. Ejemplos: de 0.5 a 0.65 el script da 85 y la binomial exacta necesita 90; de 0.10 a 0.30 da 24 y necesita 29. Con n chico, suma unos datos o confirma con un método exacto.
 * Cada prueba usa solo sus opciones: si das una que no le aplica (por ejemplo `--unilateral` con `anova` o `margen`, `--potencia` con `margen`, `--grupos` con una t), el script se detiene con un error en vez de ignorarla.
+
+## Filas ignoradas y avisos de lectura
+
+* Todo comando que lee un archivo agrega a su salida `filas_ignoradas`: `cantidad`, y en `detalle` la columna, la fila del archivo (la fila 1 es el encabezado) y el valor de cada celda que no se pudo leer como número. Un valor `null` es una celda en blanco o con NA, n/a o null, y los valores largos se cortan a 40 caracteres
+* `detalle` muestra hasta 50 celdas; `cantidad` siempre es el total
+* Una celda de texto como `n/d` o `50 pzas`, un `inf` o una celda en blanco se ignoran, y el `n` del resultado baja
+* En un CSV con `;` la coma es el decimal. Si una celda como `1.200` puede usar el punto como separador de miles, el script la lee como 1.2 y lo dice en `avisos_lectura`, con las filas pero sin los valores. Confirma con quien captó los datos
+* Una celda como `1.234,5` se ignora y aparece en `filas_ignoradas`
+* En un CSV con `;`, un decimal escrito con punto como `1.250` se lee como 1.25 y puede avisar como posible separador de miles. Un número que empieza en 0, como `0.125`, no avisa. El aviso solo sale para las columnas que usa el comando
+* Las celdas vacías de parte, evaluador, categoría o de las columnas de una tabla cruzada también aparecen en `filas_ignoradas`. `kappa` y `gage-rr` se detienen si se ignora una fila, porque el estudio queda desbalanceado, y su error dice cuántas y cuáles filas del archivo
+* Las líneas vacías de un CSV no cuentan: el número de fila es el de la línea del archivo
+* `pareto` ya no devuelve su propio contador `filas_ignoradas`: usa el mismo campo que los demás comandos

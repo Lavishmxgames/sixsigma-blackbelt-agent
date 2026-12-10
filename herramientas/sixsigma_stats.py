@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
 import sys
 from functools import lru_cache
 import unicodedata
@@ -33,41 +32,110 @@ def leer(ruta: str) -> pd.DataFrame:
         encabezado = f.readline()
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
-    df = pd.read_csv(p, sep=sep, decimal="," if sep == ";" else ".", encoding="utf-8-sig")
     if sep == ";":
-        df = df.apply(_coma_decimal)
-    return df
+        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
+                                          **_SIN_NA_DE_TEXTO))
+        return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
+    return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
+                                          **_SIN_NA_DE_TEXTO))
 
 
-_NUMERO_CON_COMA = r"[-+]?\d*,\d+(?:[eE][-+]?\d+)?"
+# Only an empty cell is missing when reading. A literal "NA" or "null" stays as text, so a row made of
+# them is not mistaken for a blank line: numerico() ignores it and reports it with its file row.
+_SIN_NA_DE_TEXTO = {"keep_default_na": False, "na_values": [""]}
 
 
-def _coma_decimal(s: pd.Series) -> pd.Series:
-    """In a ';' CSV, pandas leaves a column as text when one cell is text (for example "n/d"), and then
-    its numbers keep the decimal comma ("10,1"). Where most cells look like numbers, the comma becomes a
-    dot so the numeric cells can be read. The text cells stay as they are, so they can be reported.
+def _sin_lineas_vacias(df: pd.DataFrame) -> pd.DataFrame:
+    """pandas skips blank lines and then the row number of a cell is not its line in the file. The blank
+    lines are read as empty rows and dropped here, and the others keep their number (row = index + 2)."""
+    return df.dropna(how="all")
+
+
+# Cells ignored while reading numbers and warnings about the file, reported in the output of every
+# command that reads a file (issue #45): the agent reads the --json output, not stderr.
+_IGNORADAS: dict[tuple, dict] = {}
+_AVISOS_LECTURA: dict[str, str] = {}  # column -> warning
+_COLUMNAS_USADAS: set[str] = set()
+MAX_DETALLE_IGNORADAS = 50
+MAX_LARGO_VALOR = 40  # a free text cell is cut, so one long cell cannot fill the output 50 times
+
+_MILES_CON_PUNTO = r"[-+]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?"  # 0.125 cannot be a thousands number
+
+
+def _columna_europea(s: pd.Series, nombre: str) -> pd.Series:
+    """Column of a ';' CSV, read as text. Decimal commas become dots when most cells are numbers, and
+    text cells (for example "n/d") stay as they are so they can be reported. A cell such as "1.200"
+    may use the dot as a thousands separator, and is read as 1.2: it is warned about, not guessed.
     Limit: a group column that mixes labels such as "1,5" with text labels would have "1,5" renamed "1.5"."""
-    if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_datetime64_any_dtype(s):
-        return s
     celdas = s.dropna().astype(str).str.strip()
-    con_coma = celdas.str.fullmatch(_NUMERO_CON_COMA)
-    if len(celdas) == 0 or not con_coma.any():
+    if len(celdas) == 0:
         return s
-    numericas = pd.to_numeric(celdas.str.replace(",", ".", regex=False), errors="coerce").notna()
-    if numericas.mean() <= 0.5:
+    normal = celdas.str.replace(",", ".", regex=False)
+    numerica = pd.to_numeric(normal, errors="coerce").notna()
+    if numerica.mean() <= 0.5:
         return s  # a text column such as a group name: leave it alone
-    return s.map(lambda v: v.strip().replace(",", ".") if isinstance(v, str) and re.fullmatch(_NUMERO_CON_COMA, v.strip()) else v)
+    miles = celdas[celdas.str.fullmatch(_MILES_CON_PUNTO)]
+    if len(miles):
+        filas = ", ".join(str(int(i) + 2) for i in miles.index[:5])
+        _AVISOS_LECTURA[nombre] = (
+            f"{len(miles)} celdas de '{nombre}' parecen usar punto como separador de miles (filas {filas}"
+            f"{', ...' if len(miles) > 5 else ''}). Con coma decimal el punto se lee como decimal, así que "
+            "'1.200' se lee como 1.2. Revisa esas celdas con quien captó los datos.")
+    limpia = s.map(lambda v: v.strip().replace(",", ".") if isinstance(v, str) else v)
+    es_numero = pd.to_numeric(limpia, errors="coerce").notna()
+    if (es_numero | s.isna()).all():
+        return pd.to_numeric(limpia)
+    return s.where(~es_numero, limpia)  # numeric cells get the dot, text cells stay as they were
+
+
+def _recortar(valor: str) -> str:
+    return valor if len(valor) <= MAX_LARGO_VALOR else valor[:MAX_LARGO_VALOR] + "..."
 
 
 def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
     """Numbers of a column. Text and blanks become NaN. The text "inf" or "-inf" becomes infinity,
     which is not a measurement and breaks every statistic: it is dropped like a blank, with a warning
-    (unless the caller already warns about every ignored value)."""
+    (unless the caller already warns about every ignored value). Every ignored cell is kept in
+    _IGNORADAS with its file row and its value, for the output of the command."""
+    _COLUMNAS_USADAS.add(str(s.name))
     n = pd.to_numeric(s, errors="coerce")
     infinitos = int(np.isinf(n).sum())
     if infinitos and avisar:
         print(f"Aviso: {infinitos} valores infinitos en '{s.name}' se ignoraron.", file=sys.stderr)
+    malos = (n.isna() | np.isinf(n)).to_numpy()
+    for idx, valor in zip(s.index[malos], s[malos]):
+        fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx  # row 1 of the file is the header
+        _IGNORADAS[(s.name, fila)] = {"columna": str(s.name), "fila": fila,
+                                      "valor": None if pd.isna(valor) else _recortar(str(valor))}
     return n.where(np.isfinite(n))
+
+
+def informe_lectura(res: dict) -> dict:
+    """Adds to a result what was ignored or doubtful while reading the file."""
+    filas = sorted(_IGNORADAS.values(), key=lambda d: (str(d["columna"]), isinstance(d["fila"], str), d["fila"]
+                                                       if isinstance(d["fila"], int) else 0, str(d["fila"])))
+    res["filas_ignoradas"] = {
+        "cantidad": len(filas),
+        "detalle": filas[:MAX_DETALLE_IGNORADAS],
+        "nota": "fila es el número de fila del archivo (la fila 1 es el encabezado); valor null es una celda en blanco o con NA, n/a o null. Los valores largos se cortan a 40 caracteres. "
+                "Revisa estas filas antes de interpretar el resultado.",
+    }
+    if len(filas) > MAX_DETALLE_IGNORADAS:
+        res["filas_ignoradas"]["detalle_truncado"] = f"se muestran las primeras {MAX_DETALLE_IGNORADAS}"
+    avisos = [m for c, m in _AVISOS_LECTURA.items() if c in _COLUMNAS_USADAS]
+    if avisos:
+        res["avisos_lectura"] = avisos
+    return res
+
+
+def registrar_vacias(df: pd.DataFrame, columnas) -> None:
+    """Blank cells that a command drops without converting the column to numbers (a part, an appraiser, a
+    category): they are reported like any other ignored cell."""
+    for c in columnas:
+        _COLUMNAS_USADAS.add(str(c))
+        for idx in df.index[df[c].isna()]:
+            fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx
+            _IGNORADAS.setdefault((c, fila), {"columna": str(c), "fila": fila, "valor": None})
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
@@ -240,6 +308,7 @@ def cmd_normalidad(a):
 
 def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[float, str]:
     if subgrupo:
+        registrar_vacias(df, [subgrupo])
         g = pd.DataFrame({subgrupo: df[subgrupo], col: numerico(df[col], avisar=False)}).dropna().groupby(subgrupo)[col]
         ss = sum(((v - v.mean()) ** 2).sum() for _, v in g)
         gl = sum(len(v) - 1 for _, v in g)
@@ -791,6 +860,7 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
     for c in (col, subgrupo):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    registrar_vacias(df, [subgrupo])
     datos = pd.DataFrame({"g": df[subgrupo], "y": numerico(df[col], avisar=False)})
     faltantes = int(datos.isna().any(axis=1).sum())
     if faltantes:
@@ -951,7 +1021,9 @@ def cmd_carta_xbar_s(a):
 
 
 def cmd_gage_rr(a):
-    df = leer(a.archivo)[[a.parte, a.operador, a.medicion]].dropna()
+    df = leer(a.archivo)[[a.parte, a.operador, a.medicion]]
+    registrar_vacias(df, [a.parte, a.operador])
+    df = df.dropna(subset=[a.parte, a.operador])
     df[a.medicion] = numerico(df[a.medicion])
     antes = len(df)
     df = df.dropna()
@@ -1139,6 +1211,7 @@ def cmd_kappa(a):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
     df = df[cols].copy()
+    registrar_vacias(df, [a.parte, a.evaluador, a.resultado])
     vacias = df[[a.parte, a.evaluador, a.resultado]].isna().any(axis=1)
     if vacias.all():
         sys.exit("Error: no hay filas completas con parte, evaluador y resultado.")
@@ -1168,7 +1241,9 @@ def cmd_kappa(a):
         lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
         sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
                  f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
-                 "Revisa calificaciones faltantes o repetidas.")
+                 "Revisa calificaciones faltantes o repetidas."
+                 + (f" Se ignoraron {int(vacias.sum())} filas con parte, evaluador o resultado vacío (filas del archivo: "
+                    f"{', '.join(str(int(i) + 2) for i in vacias.index[vacias][:10])})." if vacias.any() else ""))
     ensayos = int(reps.iloc[0])
     categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
 
@@ -1310,6 +1385,7 @@ def cmd_prueba_t(a):
                 "t": r(t), "p": r(p, 6), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
     if not a.grupo:
         sys.exit("Error: usa --objetivo (1 muestra) o --grupo (2 muestras)")
+    registrar_vacias(df, [a.grupo])
     grupos = {k: numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     if len(grupos) != 2:
         sys.exit(f"Error: --grupo debe tener exactamente 2 niveles; tiene {list(grupos)}. Usa 'anova' para 3 o más.")
@@ -1337,6 +1413,7 @@ def cmd_pareada(a):
 
 def cmd_anova(a):
     df = leer(a.archivo)
+    registrar_vacias(df, [a.grupo])
     grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     f, p = stats.f_oneway(*grupos.values())
     return {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
@@ -1591,6 +1668,7 @@ def cmd_tamano_muestra(a):
 
 def cmd_chi2(a):
     df = leer(a.archivo)
+    registrar_vacias(df, [a.fila, a.columna])  # crosstab drops a row with an empty cell without a word
     tabla = pd.crosstab(df[a.fila], df[a.columna])
     chi, p, gl, esperados = stats.chi2_contingency(tabla)
     res = {"tipo": "chi-cuadrada de independencia", "H0": f"'{a.fila}' y '{a.columna}' son independientes",
@@ -1992,6 +2070,7 @@ def cmd_pareto(a):
     if pd.api.types.is_float_dtype(categoria) and (categoria.dropna() % 1 == 0).all():
         categoria = categoria.astype("Int64")
     categoria = categoria.astype("string").str.strip().replace("", pd.NA)
+    registrar_vacias(pd.DataFrame({a.categoria: categoria}), [a.categoria])
     cantidad = numerico(df[a.cantidad], avisar=False) if a.cantidad else pd.Series(1, index=df.index)
     validas = categoria.notna() & cantidad.notna()
     ignoradas = int((~validas).sum())
@@ -2010,7 +2089,7 @@ def cmd_pareto(a):
     # Incluye la categoría con la que se alcanza el 80 %.
     hasta_80 = int((acumulado < 80 - 1e-9).sum()) + 1
     numero = lambda v: int(v) if float(v).is_integer() else r(v)
-    res = {"total": numero(total), "filas_ignoradas": ignoradas,
+    res = {"total": numero(total),
            "tabla": [{"categoria": str(k), "conteo": numero(v), "pct": r(pct[k], 2),
                       "pct_acumulado": r(acumulado[k], 2)} for k, v in totales.items()],
            "categorias_hasta_80pct": [str(k) for k in totales.index[:hasta_80]]}
@@ -2252,7 +2331,15 @@ def main():
     s.add_argument("--grafica", help="Ruta PNG de salida")
 
     a = ap.parse_args()
-    salida(a.fn(a), a.json)
+    _IGNORADAS.clear()
+    _AVISOS_LECTURA.clear()
+    _COLUMNAS_USADAS.clear()
+    res = a.fn(a)
+    if getattr(a, "archivo", None) and isinstance(res, dict):
+        informe_lectura(res)
+        for aviso in res.get("avisos_lectura", []):
+            print(f"Aviso: {aviso}", file=sys.stderr)
+    salida(res, a.json)
 
 
 if __name__ == "__main__":
