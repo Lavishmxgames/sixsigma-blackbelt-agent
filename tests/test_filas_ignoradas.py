@@ -22,7 +22,7 @@ class FilasIgnoradas(unittest.TestCase):
         ruta = Path(self.dir.name) / "datos.csv"
         ruta.write_text(texto, encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), comando, str(ruta), *args, "--json"],
-                           capture_output=True, text=True, check=True)
+                           capture_output=True, encoding="utf-8", check=True)
         return json.loads(p.stdout), p.stderr
 
     def test_sin_filas_ignoradas_dice_cero(self):
@@ -100,7 +100,7 @@ class FilasIgnoradas(unittest.TestCase):
         ruta = Path(self.dir.name) / "k.csv"
         ruta.write_text("p,e,r\n1,A,ok\n1,B,ok\n2,A,\n2,B,mal\n3,A,ok\n3,B,ok\n", encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), "kappa", str(ruta), "--parte", "p", "--evaluador", "e",
-                            "--resultado", "r", "--json"], capture_output=True, text=True)
+                            "--resultado", "r", "--json"], capture_output=True, encoding="utf-8")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("Se ignoraron 1 filas", p.stderr)
         self.assertIn("filas del archivo: 4", p.stderr)

@@ -55,7 +55,7 @@ class TestEnsayo(unittest.TestCase):
     def cli(self, df, *extra):
         return subprocess.run([sys.executable, str(SCRIPT), "kappa", self.ruta(df), "--parte", "Parte",
                                "--evaluador", "Evaluador", "--resultado", "Resultado", "--estandar", "Estandar",
-                               *extra], capture_output=True, text=True)
+                               *extra], capture_output=True, encoding="utf-8")
 
     def test_hand_value_with_trial_column(self):
         res = self.correr(tabla(FILAS))

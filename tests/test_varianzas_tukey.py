@@ -157,7 +157,7 @@ class Comando(unittest.TestCase):
             ruta = Path(d) / "datos.csv"
             df.to_csv(ruta, index=False)
             return subprocess.run([sys.executable, str(SCRIPT), *args[:1], str(ruta), *args[1:], "--json"],
-                                  capture_output=True, text=True)
+                                  capture_output=True, encoding="utf-8")
 
     def test_varianzas_json_con_filas_ignoradas(self):
         df = pd.DataFrame({"Y": [1, 2, 3, 2, 4, 6, "n/d"], "G": ["A", "A", "A", "B", "B", "B", "B"]})

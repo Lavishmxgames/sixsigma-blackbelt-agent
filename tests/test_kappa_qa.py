@@ -46,7 +46,7 @@ class KappaCase(unittest.TestCase):
         ruta.write_text(texto, encoding="utf-8")
         return subprocess.run([sys.executable, str(SCRIPT), "kappa", str(ruta), "--parte", "Parte",
                                "--evaluador", "Evaluador", "--resultado", "Resultado", *extra],
-                              capture_output=True, text=True)
+                              capture_output=True, encoding="utf-8")
 
 
 class TestThreeCategoryHandExample(KappaCase):

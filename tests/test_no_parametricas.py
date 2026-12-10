@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         ruta = Path(self.dir.name) / "datos.csv"
         ruta.write_text("\n".join(filas) + "\n", encoding="utf-8")
         return subprocess.run([sys.executable, str(SCRIPT), comando, str(ruta), *args, "--json"],
-                              capture_output=True, text=True)
+                              capture_output=True, encoding="utf-8")
 
     def correr(self, comando: str, filas: list[str], *args: str) -> dict:
         p = self.ejecutar(comando, filas, *args)

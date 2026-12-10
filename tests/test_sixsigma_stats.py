@@ -204,7 +204,7 @@ class TestNormalidad(unittest.TestCase):
             ruta = Path(d) / "x.csv"
             ruta.write_text("Y\n" + "\n".join(map(str, NORMAL)) + "\ninf\n", encoding="utf-8")
             proc = subprocess.run([sys.executable, str(SCRIPT), "normalidad", str(ruta), "--col", "Y", "--json"],
-                                  capture_output=True, text=True, check=True)
+                                  capture_output=True, encoding="utf-8", check=True)
         res = json.loads(proc.stdout)
         self.assertEqual(res["n"], 30)
         self.assertEqual(res["veredicto"], "normal")
@@ -917,7 +917,7 @@ class TestCartasAtributos(ConCsv):
         ruta = Path(self.dir.name) / "p.csv"
         ruta.write_text("Def,N\n2,100\n6,100\n")
         out = subprocess.run([sys.executable, str(SCRIPT), "carta-p", str(ruta), "--defectuosos", "Def",
-                              "--tamano", "N", "--json"], capture_output=True, text=True, check=True).stdout
+                              "--tamano", "N", "--json"], capture_output=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(out)["carta_p"]["LC"], 0.04)
 
     def texto(self, tipo, contenido):
@@ -1103,7 +1103,7 @@ class TestLeer(ConCsv):
 class TestCli(unittest.TestCase):
     def test_json_output(self):
         out = subprocess.run([sys.executable, str(SCRIPT), "sigma", "--defectos", "10", "--unidades", "1000", "--json"],
-                             capture_output=True, text=True, check=True).stdout
+                             capture_output=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(out)["DPMO"], 10_000.0)
 
     def test_missing_column_is_a_clear_error(self):
@@ -1111,7 +1111,7 @@ class TestCli(unittest.TestCase):
             ruta = Path(d) / "x.csv"
             ruta.write_text("A\n1\n2\n")
             res = subprocess.run([sys.executable, str(SCRIPT), "resumen", str(ruta), "--col", "B"],
-                                 capture_output=True, text=True)
+                                 capture_output=True, encoding="utf-8")
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("no existe la columna", res.stderr)
 
@@ -1120,7 +1120,7 @@ class TestCli(unittest.TestCase):
             ruta = Path(d) / "x.csv"
             ruta.write_text("Lote,Y\n1,9\n1,11\n2,10\n2,12\n")
             out = subprocess.run([sys.executable, str(SCRIPT), "carta-xbar-r", str(ruta), "--col", "Y",
-                                  "--subgrupo", "Lote", "--json"], capture_output=True, text=True, check=True).stdout
+                                  "--subgrupo", "Lote", "--json"], capture_output=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(out)["carta_Xbar"]["LC"], 10.5)
 
 

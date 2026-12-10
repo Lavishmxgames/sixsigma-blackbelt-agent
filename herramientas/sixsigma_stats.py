@@ -3066,7 +3066,26 @@ def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
                     "Interpreta los pares solo si el ANOVA es significativo."}
 
 
+def usar_utf8_en_la_salida() -> None:
+    """Make stdout and stderr write UTF-8, whatever the console code page is.
+
+    On Windows without PYTHONUTF8, a pipe or a redirect uses the ANSI code page (cp1252) and printing
+    "≥" or "λ" raises UnicodeEncodeError (issue #94). Streams that cannot be reconfigured (replaced by
+    a test, a notebook or a wrapper that is not a TextIOWrapper) are left as they are. Where the
+    encoding is already UTF-8 (Linux, macOS, PYTHONUTF8=1) nothing changes.
+    """
+    for flujo in (sys.stdout, sys.stderr):
+        reconfigurar = getattr(flujo, "reconfigure", None)
+        if reconfigurar is None:
+            continue
+        try:
+            reconfigurar(encoding="utf-8")
+        except (ValueError, OSError):
+            pass
+
+
 def main():
+    usar_utf8_en_la_salida()
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

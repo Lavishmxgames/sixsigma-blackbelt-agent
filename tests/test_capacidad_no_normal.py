@@ -415,7 +415,7 @@ class TestCli(unittest.TestCase):
             ruta = Path(d) / "x.csv"
             pd.DataFrame({"Y": lognormales()}).to_csv(ruta, index=False)
             return subprocess.run([sys.executable, str(SCRIPT), "capacidad", str(ruta), "--col", "Y", "--lse", "15", *args],
-                                  capture_output=True, text=True)
+                                  capture_output=True, encoding="utf-8")
 
     def test_percentiles_without_a_name_means_auto(self):
         res = self.correr("--percentiles", "--json")
