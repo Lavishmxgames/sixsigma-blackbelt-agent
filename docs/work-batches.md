@@ -54,3 +54,8 @@ Español: [work-batches.es.md](work-batches.es.md)
 
 * A new issue is labeled within one working day and placed in a batch
 * Without a blocker line it is not ready, and it stays in `tanda: backlog`
+
+## The board
+
+* A private GitHub Project shows the open issues and pull requests with the fields Tanda, Carril and Tamaño
+* The labels rule: the board is filled from them, see [project-board.md](project-board.md)
