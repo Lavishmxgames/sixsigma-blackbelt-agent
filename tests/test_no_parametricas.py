@@ -316,5 +316,37 @@ class SugerenciaDeNoParametrica(Base):
         self.assertAlmostEqual(res["mann_whitney_p (no paramétrica)"], 0.2544, places=4)
 
 
+class MuestrasChicasConEmpates(Base):
+    """With ties the p value is a normal approximation that can fall below alfa even when the smallest
+    possible exact p value is not: the output must say it cannot conclude (review of PR 98)."""
+
+    def test_mann_whitney_with_ties_cannot_reject_with_seven_values(self):
+        # 7 values: C(7, 3) = 35 arrangements of the ranks, so the smallest two sided p is 2 / 35 = 0.0571.
+        res = self.correr("mann-whitney", self.dos_grupos([1, 1, 2], [3, 4, 5, 6]), "--col", "x", "--grupo", "g")
+        self.assertAlmostEqual(res["p"], 0.04975, places=4)  # the approximation, below 0.05
+        self.assertEqual(res["metodo"], "aproximación normal")
+        self.assertTrue(any("0.05714" in n and "no puede rechazar H0" in n for n in res["notas"]), res["notas"])
+        self.assertNotIn("se rechaza H0", res["decision"])
+        self.assertIn("no se puede concluir", res["decision"])
+        self.assertNotIn("difieren", res["lectura"].replace("difieran", ""))
+        self.assertIn("No se puede concluir", res["lectura"])
+
+    def test_wilcoxon_with_ties_cannot_reject_with_five_pairs(self):
+        # 5 differences: 2^5 = 32 sign patterns, so the smallest two sided p is 2 / 32 = 0.0625.
+        res = self.correr("wilcoxon", Wilcoxon.pares([0] * 5, [1, 1, 1, 1, 1.5]), "--antes", "antes",
+                          "--despues", "despues")
+        self.assertAlmostEqual(res["p"], 0.0477, places=3)
+        self.assertEqual(res["empates"], 3)  # five values with two distinct ones: 5 - 2
+        self.assertTrue(any("0.0625" in n and "no puede rechazar H0" in n for n in res["notas"]), res["notas"])
+        self.assertNotIn("se rechaza H0", res["decision"])
+        self.assertIn("no se puede concluir", res["decision"])
+        self.assertIn("No se puede concluir", res["lectura"])
+
+    def test_notes_tell_that_minitab_uses_the_normal_approximation(self):
+        res = self.correr("mann-whitney", self.dos_grupos([1, 2, 3], [4, 5, 6, 7]), "--col", "x", "--grupo", "g")
+        self.assertAlmostEqual(res["p"], 0.0571, places=4)  # exact: 2 / C(7, 3) = 2 / 35
+        self.assertTrue(any("Minitab" in n for n in res["notas"]), res["notas"])
+
+
 if __name__ == "__main__":
     unittest.main()

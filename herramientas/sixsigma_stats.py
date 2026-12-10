@@ -1615,7 +1615,7 @@ def cmd_anova(a):
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
             "F": r(f), "p": r(p, 6), "decision": decision(p),
             "levene_p (varianzas iguales)": r(stats.levene(*grupos.values()).pvalue),
-            "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6),
+            "kruskal_wallis_p (no paramétrica)": r(kruskal_wallis(list(grupos.values()))["p"], 6),
             "normalidad_residuos": residuos}
     if sugerencia:
         res["sugerencia"] = sugerencia
@@ -1627,7 +1627,7 @@ def cmd_anova(a):
 # References:
 # * Mann-Whitney: U1 = R1 - n1 (n1 + 1) / 2, with R1 the rank sum of the first group, W = R1 as Minitab
 #   reports it. Exact p value (permutations of the ranks) without ties and with n1 + n2 < 50, the rule of
-#   R's wilcox.test; otherwise the normal approximation with continuity correction and the correction of the
+#   R's wilcox.test (Minitab documents the normal approximation instead); otherwise the normal approximation with continuity correction and the correction of the
 #   variance for ties (Hollander and Wolfe, Nonparametric Statistical Methods, 2nd ed., sec. 4.1;
 #   Minitab, Methods and formulas for Mann-Whitney Test). Published example: Hollander and Wolfe, p. 69,
 #   U = 35 (printed as W by R), two sided exact p = 0.2544.
@@ -1639,8 +1639,11 @@ def cmd_anova(a):
 #   (average ranks for ties) and W+ is the rank sum of the positive differences, as R's V and Minitab's
 #   statistic. Exact p value without ties and with 50 or fewer differences, otherwise the normal
 #   approximation with continuity correction (Hollander and Wolfe, sec. 3.1; Minitab, Methods and formulas
-#   for 1-Sample Wilcoxon). Published example: Hollander and Wolfe, p. 29 (depression scores), W+ = 40,
+#   for 1-Sample Wilcoxon). The exact rule is R's; Minitab documents the normal approximation. Published example: Hollander and Wolfe, p. 29 (depression scores), W+ = 40,
 #   two sided exact p = 0.03906.
+# Smallest possible two sided p value, with or without ties: 2 / C(n1 + n2, n1) for Mann-Whitney and
+# 2 / 2^n for Wilcoxon (the most extreme arrangement of the ranks; ties can only make it larger).
+# When it is alfa or more, the test cannot reject H0 whatever the p value printed says.
 # The two sided p value is the only one given: a one sided reading has to be decided before seeing the data.
 N_EXACTO_MAX = 50  # exact p values below this size, as R's wilcox.test
 
@@ -1651,6 +1654,12 @@ def _p_minimo_informado(p_min: float) -> str | None:
         return (f"Con este tamaño de muestra el menor valor p posible es {p_min:.4g}, que no es menor que "
                 f"{ALFA}: la prueba no puede rechazar H0 sin importar los datos. Junta más datos")
     return None
+
+
+def decision_no_concluyente(p: float, p_min: float, alfa: float = ALFA) -> str:
+    """Decision text when the smallest possible p value is alfa or more: H0 cannot be rejected or decided."""
+    return (f"p={p:.4g}, pero el menor valor p posible con estos datos es {p_min:.4g} (no menor que {alfa}): "
+            "no se puede concluir, ni rechazar H0 ni afirmar que no hay diferencia. Junta más datos")
 
 
 def mann_whitney(g1, g2) -> dict:
@@ -1670,11 +1679,11 @@ def mann_whitney(g1, g2) -> dict:
     u1 = float(res.statistic)  # U of the first sample
     w = u1 + n1 * (n1 + 1) / 2
     notas = []
+    p_min = 2 / math.comb(n1 + n2, n1)
     if exacta:
-        notas.append("Sin empates y con menos de 50 datos: valor p exacto (todas las formas de repartir los rangos)")
-        aviso = _p_minimo_informado(2 / math.comb(n1 + n2, n1))
-        if aviso:
-            notas.append(aviso)
+        notas.append("Sin empates y con menos de 50 datos: valor p exacto (todas las formas de repartir los rangos). "
+                     "Minitab documenta la aproximación normal con corrección de continuidad, así que su valor p "
+                     "puede diferir un poco en muestras pequeñas")
     else:
         motivo = (f"hay {empates} valores repetidos (empates)" if empates
                   else f"hay {n1 + n2} datos, 50 o más")
@@ -1682,7 +1691,11 @@ def mann_whitney(g1, g2) -> dict:
         if empates and min(n1, n2) < 8:
             notas.append("Con empates y menos de 8 datos en un grupo la aproximación normal es débil: "
                          "toma el valor p como orientación")
-    return {"n1": n1, "n2": n2, "U": u1, "W": w, "p": float(res.pvalue), "empates": int(empates),
+    aviso = _p_minimo_informado(p_min)
+    if aviso:
+        notas.append(aviso)
+    return {"n1": n1, "n2": n2, "U": u1, "W": w, "p": float(res.pvalue), "p_minimo": p_min,
+            "concluyente": p_min < ALFA, "empates": int(empates),
             "metodo": "exacto" if exacta else "aproximación normal", "notas": notas}
 
 
@@ -1722,11 +1735,11 @@ def wilcoxon_pareado(d) -> dict | None:
     if ceros:
         notas.append(f"{ceros} diferencias iguales a 0 se descartaron antes de ordenar: no indican dirección. "
                      f"n efectivo = {len(d)}")
+    p_min = 2 / 2 ** len(d)
     if exacta:
-        notas.append("Sin empates en las diferencias y con 50 o menos: valor p exacto")
-        aviso = _p_minimo_informado(2 / 2 ** len(d))
-        if aviso:
-            notas.append(aviso)
+        notas.append("Sin empates en las diferencias y con 50 o menos: valor p exacto. Minitab documenta la "
+                     "aproximación normal con corrección de continuidad, así que su valor p puede diferir un "
+                     "poco en muestras pequeñas")
     else:
         motivo = (f"hay {empates} diferencias con el mismo valor absoluto (empates)" if empates
                   else f"hay {len(d)} diferencias, más de {N_EXACTO_MAX}")
@@ -1734,8 +1747,12 @@ def wilcoxon_pareado(d) -> dict | None:
         if empates and len(d) < 10:
             notas.append("Con empates y menos de 10 diferencias la aproximación normal es débil: "
                          "toma el valor p como orientación")
+    aviso = _p_minimo_informado(p_min)
+    if aviso:
+        notas.append(aviso)
     return {"n_efectivo": len(d), "diferencias_cero": ceros, "W_mas": float(rangos[d > 0].sum()),
-            "W_menos": float(rangos[d < 0].sum()), "p": p, "empates": int(empates),
+            "W_menos": float(rangos[d < 0].sum()), "p": p, "p_minimo": p_min,
+            "concluyente": p_min < ALFA, "empates": int(empates),
             "metodo": "exacto" if exacta else "aproximación normal", "notas": notas}
 
 
@@ -1768,14 +1785,18 @@ def cmd_mann_whitney(a):
     except ValueError as e:
         sys.exit(f"Error: {e}")
     p = m["p"]
+    concluyente = m["concluyente"]
     return {"tipo": "Mann-Whitney (2 grupos independientes, bilateral)",
             "H0": "las dos distribuciones son iguales (las medianas son iguales si tienen la misma forma)",
             "grupos": {n1: {"n": m["n1"], "mediana": r(g1.median())},
                        n2: {"n": m["n2"], "mediana": r(g2.median())}},
             "diferencia_medianas": r(g1.median() - g2.median()),
             "estadistico": {"U": r(m["U"]), "W (suma de rangos del primer grupo)": r(m["W"])},
-            "p": r_p(p), "metodo": m["metodo"], "empates": m["empates"], "decision": decision(p),
-            "lectura": (f"Los grupos {n1} y {n2} difieren (medianas {r(g1.median())} y {r(g2.median())})."
+            "p": r_p(p), "metodo": m["metodo"], "empates": m["empates"],
+            "decision": decision(p) if concluyente else decision_no_concluyente(p, m["p_minimo"]),
+            "lectura": (f"No se puede concluir: con {m['n1'] + m['n2']} datos el menor valor p posible es "
+                        f"{m['p_minimo']:.4g}, no menor que {ALFA}" if not concluyente else
+                        f"Los grupos {n1} y {n2} difieren (medianas {r(g1.median())} y {r(g2.median())})."
                         if p < ALFA else
                         f"No hay evidencia de que los grupos {n1} y {n2} difieran (medianas {r(g1.median())} y "
                         f"{r(g2.median())})."),
@@ -1823,6 +1844,7 @@ def cmd_wilcoxon(a):
     if w is None:
         sys.exit("Error: todas las diferencias son 0 (o no hay pares completos): no hay nada que ordenar")
     p = w["p"]
+    concluyente = w["concluyente"]
     mediana = d.median()
     return {"tipo": "Wilcoxon de rangos con signo (pareada, bilateral)", "H0": "la mediana de las diferencias es 0",
             "n_pares": int(len(d)), "mediana_antes": r(df[a.antes].median()),
@@ -1830,8 +1852,10 @@ def cmd_wilcoxon(a):
             "estadistico": {"W+ (suma de rangos de las diferencias positivas)": r(w["W_mas"]),
                             "W- (suma de rangos de las negativas)": r(w["W_menos"])},
             "n_efectivo": w["n_efectivo"], "p": r_p(p), "metodo": w["metodo"], "empates": w["empates"],
-            "decision": decision(p),
-            "lectura": (f"El cambio es significativo: la mediana de las diferencias es {r(mediana)}."
+            "decision": decision(p) if concluyente else decision_no_concluyente(p, w["p_minimo"]),
+            "lectura": (f"No se puede concluir: con {w['n_efectivo']} diferencias el menor valor p posible es "
+                        f"{w['p_minimo']:.4g}, no menor que {ALFA}" if not concluyente else
+                        f"El cambio es significativo: la mediana de las diferencias es {r(mediana)}."
                         if p < ALFA else
                         f"No hay evidencia de cambio (mediana de las diferencias {r(mediana)})."),
             "notas": w["notas"],
