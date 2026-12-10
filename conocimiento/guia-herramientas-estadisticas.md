@@ -52,7 +52,7 @@ Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar 
 
 Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un equipo.
 
-* **Datos:** una fila por calificación, con columnas de parte, evaluador, resultado y, si existe, el estándar (la respuesta correcta). Cada evaluador califica cada parte el mismo número de veces, sin ver sus respuestas anteriores. Los ensayos se numeran en el orden del archivo.
+* **Datos:** una fila por calificación, con columnas de parte, evaluador, resultado y, si existe, el estándar (la respuesta correcta). Cada evaluador califica cada parte el mismo número de veces, sin ver sus respuestas anteriores. Pide siempre una columna con el número de ensayo y pásala con `--ensayo`, como en Minitab: así el resultado no depende del orden de las filas. Sin ella, los ensayos se numeran en el orden del archivo, el kappa contra el estándar puede cambiar al reordenar (en un caso de 10 partes pasó de 0.670 a 0.691) y el comando avisa. Si un evaluador repite un número de ensayo en la misma parte, el comando se detiene con un error.
 * **Diseño recomendado:** partes buenas y malas, incluidas algunas cercanas al límite, al menos 2 evaluadores y 2 ensayos. Con pocas partes el intervalo de confianza del % de acuerdo es muy amplio.
 * **Comando:** `kappa` en el skill `analisis-estadistico`.
 

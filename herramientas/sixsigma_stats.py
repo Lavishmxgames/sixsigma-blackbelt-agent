@@ -1221,25 +1221,54 @@ def cmd_kappa(a):
       pairing them would make kappa depend on the row order
     * All appraisers vs standard: % of parts where every rating equals the standard, and the mean of
       the per trial kappas of every appraiser against the standard (Minitab, same source)
-    Trials are numbered in file order within each part and appraiser. The study must be balanced.
+    Trials: with --ensayo the trial number of each rating comes from that column, so the result does not
+    depend on the row order (Minitab asks for the trial column too). Without it, trials are numbered in
+    file order within each part and appraiser, and the per trial kappas against the standard can change
+    when the rows are shuffled (a warning says so). The study must be balanced.
     """
     df = leer(a.archivo)
-    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else [])
+    ensayo = getattr(a, "ensayo", None)
+    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else []) + ([ensayo] if ensayo else [])
     for c in cols:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    if len(set(cols)) != len(cols):
+        sys.exit("Error: parte, evaluador, resultado, estándar y ensayo deben ser columnas distintas.")
     df = df[cols].copy()
-    registrar_vacias(df, [a.parte, a.evaluador, a.resultado])
-    vacias = df[[a.parte, a.evaluador, a.resultado]].isna().any(axis=1)
+    obligatorias = [a.parte, a.evaluador, a.resultado] + ([ensayo] if ensayo else [])
+    registrar_vacias(df, obligatorias)
+    vacias = df[obligatorias].isna().any(axis=1)
     if vacias.all():
-        sys.exit("Error: no hay filas completas con parte, evaluador y resultado.")
+        sys.exit("Error: no hay filas completas con parte, evaluador y resultado"
+                 + (" y ensayo." if ensayo else "."))
     if vacias.any():
-        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador o resultado vacío se ignoraron.",
-              file=sys.stderr)
+        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador, resultado"
+              f"{' o ensayo' if ensayo else ''} vacío se ignoraron.", file=sys.stderr)
     df = df[~vacias].copy()
     for c in cols:
         df[c] = df[c].map(lambda v: v if pd.isna(v) else etiqueta(v))
-    df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+    avisos_ensayo: list = []  # kept out of "alertas": it is a warning about the input, not a finding
+    if ensayo:
+        # The trial number comes from the file, so shuffling the rows changes nothing.
+        repetidos = df[df.duplicated([a.parte, a.evaluador, ensayo], keep=False)]
+        if len(repetidos):
+            casos = repetidos.groupby([a.parte, a.evaluador, ensayo]).apply(
+                lambda g: f"parte {g.name[0]}, evaluador {g.name[1]}, ensayo {g.name[2]} "
+                          f"(filas del archivo: {', '.join(str(int(i) + 2) for i in g.index[:5])})",
+                include_groups=False)
+            lista = "; ".join(casos[:10]) + (f"; y {len(casos) - 10} más" if len(casos) > 10 else "")
+            sys.exit("Error: un evaluador repite el mismo número de ensayo en la misma parte: " + lista
+                     + ". Cada calificación necesita un ensayo distinto; corrige la columna "
+                     f"'{ensayo}'.")
+        df["_ensayo"] = df[ensayo]
+    else:
+        df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+        if df.groupby([a.parte, a.evaluador]).size().max() > 1:
+            aviso = ("No se dio --ensayo: el orden de las filas del archivo define el número de ensayo de cada "
+                     "calificación. Si el orden cambia, el kappa contra el estándar puede cambiar. "
+                     "Agrega una columna de ensayo y usa --ensayo.")
+            avisos_ensayo.append(aviso)
+            print(f"Aviso: {aviso}", file=sys.stderr)
     parecidas = etiquetas_parecidas(list(df[a.resultado]) + (list(df[a.estandar].dropna()) if a.estandar else []))
     aviso_etiquetas = None
     if parecidas:
@@ -1263,6 +1292,15 @@ def cmd_kappa(a):
                  + (f" Se ignoraron {int(vacias.sum())} filas con parte, evaluador o resultado vacío (filas del archivo: "
                     f"{', '.join(str(int(i) + 2) for i in vacias.index[vacias][:10])})." if vacias.any() else ""))
     ensayos = int(reps.iloc[0])
+    if ensayo:
+        # Every part and appraiser must carry the same trial numbers, or the trials are not comparable.
+        juegos = df.groupby([a.parte, a.evaluador])["_ensayo"].agg(frozenset)
+        if juegos.nunique() != 1:
+            esperado = juegos.value_counts().idxmax()
+            malas = [f"parte {p}, evaluador {e}: {sorted(j, key=str)}" for (p, e), j in juegos.items()
+                     if j != esperado]
+            sys.exit("Error: todos los evaluadores deben tener los mismos números de ensayo en cada parte. "
+                     f"Se esperaba {sorted(esperado, key=str)} y hay otros en: " + "; ".join(malas[:10]) + ".")
     categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
 
     estandar = None
@@ -1295,6 +1333,8 @@ def cmd_kappa(a):
     res: dict = {"diseno": {"partes": len(partes), "evaluadores": len(evaluadores), "ensayos": ensayos,
                             "categorias": categorias, "con_estandar": bool(a.estandar)}}
     alertas = [aviso_etiquetas] if aviso_etiquetas else []
+    if avisos_ensayo:
+        res["aviso_ensayo"] = avisos_ensayo[0]
     # Owner's rule (issue #55, decided 2026-12-09): the system is NOT acceptable when any appraiser has
     # kappa < 0.7, even if the global kappa is acceptable. It counts, per appraiser: kappa against the
     # standard (only with a standard) and kappa within themselves (repeatability, with or without
@@ -2305,6 +2345,7 @@ def main():
     s = nuevo("kappa", cmd_kappa, "Concordancia por atributos (Kappa de Fleiss y Cohen)")
     s.add_argument("--parte", required=True); s.add_argument("--evaluador", required=True)
     s.add_argument("--resultado", required=True); s.add_argument("--estandar", help="Columna del valor de referencia")
+    s.add_argument("--ensayo", help="Columna con el número de ensayo de cada calificación (opcional)")
     s = nuevo("prueba-t", cmd_prueba_t, "Prueba t de 1 o 2 muestras")
     s.add_argument("--col", required=True); s.add_argument("--grupo"); s.add_argument("--objetivo", type=float)
     s = nuevo("pareada", cmd_pareada, "Prueba t pareada (antes/después)")
