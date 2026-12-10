@@ -39,7 +39,7 @@ def forbidden(base: str, head: str) -> list[str]:
     paths = git_paths("ls-tree", "-r", "-z", "--full-tree", "--name-only", head)
     # -m also shows what a merge commit brings in, --no-renames reports a moved file as added
     paths |= git_paths("log", "-m", "--no-renames", "--diff-filter=d", "--name-only",
-                       "--ignore-submodules=none", "--format=", "-z", f"{base}..{head}")
+                       "--ignore-submodules=none", "--no-relative", "--format=", "-z", f"{base}..{head}")
     return sorted(p for p in (path.lstrip("\n") for path in paths) if not allowed(p))
 
 

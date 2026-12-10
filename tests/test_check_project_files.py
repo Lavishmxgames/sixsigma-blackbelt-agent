@@ -77,7 +77,7 @@ class PullRequestTest(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def run_check(self, base=None, head="HEAD"):
-        return subprocess.run([sys.executable, str(SCRIPT), base or self.base, head],
+        return subprocess.run([sys.executable, str(SCRIPT), self.base if base is None else base, head],
                               cwd=self.dir, env=self.env, capture_output=True, text=True)
 
     def test_clean_pr_passes(self):
@@ -92,6 +92,22 @@ class PullRequestTest(unittest.TestCase):
         result = self.run_check()
         self.assertEqual(result.returncode, 1)
         self.assertIn(r"'proyectos/2026-inventado/datos/a\xf1o.csv'", result.stdout)
+
+    def test_message_asks_not_to_rewrite_the_branch(self):
+        self.write("proyectos/2026-inventado/estado.md")
+        self.commit()
+        self.assertIn("Do not force push", self.run_check().stdout)
+
+    def test_history_is_complete_from_a_subfolder_with_diff_relative(self):
+        self.write("docs/a.md")
+        self.write("proyectos/2026-inventado/estado.md")
+        self.commit()
+        (self.dir / "proyectos/2026-inventado/estado.md").unlink()
+        self.commit()
+        self.git("config", "diff.relative", "true")
+        result = subprocess.run([sys.executable, str(SCRIPT), self.base, "HEAD"], cwd=self.dir / "docs",
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
 
     def test_extra_file_in_template_fails(self):
         self.write("proyectos/_plantilla-proyecto/datos/medidas.csv")
@@ -164,6 +180,8 @@ class PullRequestTest(unittest.TestCase):
     def test_unreadable_input_does_not_pass(self):
         self.assertEqual(self.run_check(base="0" * 40).returncode, 2)
         self.assertEqual(self.run_check(head="").returncode, 2)
+        self.assertEqual(self.run_check(base="").returncode, 2)
+        self.assertEqual(self.run_check(base="").returncode, 2)
 
 
 if __name__ == "__main__":
