@@ -297,7 +297,7 @@ class TestArchivo(unittest.TestCase):
         ruta = Path(self.dir.name) / "datos.csv"
         ruta.write_text(texto, encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), "prueba-proporciones", str(ruta), *extra, "--json"],
-                           capture_output=True, text=True)
+                           capture_output=True, encoding="utf-8")
         if ok:
             self.assertEqual(p.returncode, 0, p.stderr)
             return json.loads(p.stdout)
@@ -356,7 +356,7 @@ class TestArchivo(unittest.TestCase):
 
     def test_counts_through_the_cli(self):
         p = subprocess.run([sys.executable, str(SCRIPT), "prueba-proporciones", "--eventos", "60", "--n", "100",
-                            "--p0", "0.5", "--json"], capture_output=True, text=True)
+                            "--p0", "0.5", "--json"], capture_output=True, encoding="utf-8")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertAlmostEqual(json.loads(p.stdout)["p"], 0.0455003, places=4)
 

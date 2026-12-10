@@ -169,12 +169,12 @@ class LambdaMinitab(ConCsv):
         ruta = self.csv_grupos(y, g)
         sal = subprocess.run([sys.executable, str(SCRIPT), "capacidad", ruta, "--col", "Y", "--lie", "0.8",
                               "--lse", "14", "--subgrupo", "Lote", "--transformacion", "box-cox",
-                              "--lambda-metodo", "minitab"], capture_output=True, text=True)
+                              "--lambda-metodo", "minitab"], capture_output=True, encoding="utf-8")
         self.assertEqual(sal.returncode, 0, sal.stderr)
         self.assertIn("minitab", sal.stdout)
         mal = subprocess.run([sys.executable, str(SCRIPT), "capacidad", ruta, "--col", "Y", "--lse", "14",
                               "--transformacion", "box-cox", "--lambda-metodo", "otro"],
-                             capture_output=True, text=True)
+                             capture_output=True, encoding="utf-8")
         self.assertNotEqual(mal.returncode, 0)
 
 

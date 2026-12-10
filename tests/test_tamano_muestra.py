@@ -201,7 +201,7 @@ class TestPotenciaConNSinNRequerido(unittest.TestCase):
 class TestCliTamano(unittest.TestCase):
     def test_json_output(self):
         out = subprocess.run([sys.executable, str(SCRIPT), "tamano-muestra", "--prueba", "t2", "--diferencia", "0.5",
-                              "--sigma", "1", "--json"], capture_output=True, text=True, check=True).stdout
+                              "--sigma", "1", "--json"], capture_output=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(out)["n_por_grupo_requerido"], 64)
 
     def test_cli_rejects_nan_and_power_with_margin(self):
@@ -210,7 +210,7 @@ class TestCliTamano(unittest.TestCase):
                               "--potencia no aplica")):
             with self.subTest(texto=texto):
                 proc = subprocess.run([sys.executable, str(SCRIPT), "tamano-muestra", *extra],
-                                      capture_output=True, text=True)
+                                      capture_output=True, encoding="utf-8")
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertIn(texto, proc.stderr)
 

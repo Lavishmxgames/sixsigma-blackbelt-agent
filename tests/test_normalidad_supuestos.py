@@ -32,7 +32,7 @@ class NormalidadDeSupuestos(unittest.TestCase):
         ruta = Path(self.dir.name) / "datos.csv"
         ruta.write_text("\n".join(filas) + "\n", encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), comando, str(ruta), *args, "--json"],
-                           capture_output=True, text=True, check=True)
+                           capture_output=True, encoding="utf-8", check=True)
         return json.loads(p.stdout)
 
     def test_prueba_t_de_dos_muestras_reporta_cada_grupo(self):
