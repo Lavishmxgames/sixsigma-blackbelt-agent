@@ -4,7 +4,7 @@
 
 | Y \ X | X discreta (grupos) | X continua |
 |---|---|---|
-| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o Mann-Whitney si no normal) · 2 mediciones del mismo objeto: **t pareada** · 3+ grupos: **ANOVA** (o Kruskal-Wallis) · varianzas: **Levene** | **Correlación / regresión** |
+| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`) · varianzas: **Levene** | **Correlación / regresión** |
 | **Y discreta** (pasa/falla, categorías) | **Chi-cuadrada** · proporciones: **prueba de proporciones** | **Regresión logística** |
 
 ## Por fase
@@ -106,6 +106,25 @@ Comandos `doe-diseno` y `doe` de `herramientas/sixsigma_stats.py`.
 * El diseño debe estar completo y balanceado. Si falta una corrida, se repite; el script no estima con huecos.
 * Más de 7 factores o pocas corridas posibles: diseño fraccionado, que este script todavía no genera.
 
+## Pruebas de proporciones
+
+Comando `prueba-proporciones` de `herramientas/sixsigma_stats.py`.
+
+| Pregunta | Qué hacer |
+|---|---|
+| ¿La proporción de defectuosos es distinta del objetivo? | 1 proporción: `--col`, `--exito` y `--p0` (o `--eventos` y `--n`) |
+| ¿Dos líneas, turnos o antes y después tienen la misma proporción? | 2 proporciones: agrega `--grupo` (o `--eventos2` y `--n2`) |
+| ¿Quiero saber si mejoró (bajó)? | `--alternativa menor` o `mayor`, definida antes de ver los datos |
+
+* Método según los datos: la aproximación normal si n·p0 y n·(1-p0) (1 proporción) o las 4 frecuencias esperadas (2 proporciones) son al menos 5. Con menos, la prueba exacta binomial (1 proporción) o la de Fisher (2 proporciones). El resultado dice cuál usó y por qué.
+* Con proporciones chicas (defectos de 1 a 2 %) y muestras de decenas, casi siempre aplica el método exacto: no uses la normal.
+* El intervalo de 1 proporción es de Clopper-Pearson con el método exacto y de Wald con el normal. El de la diferencia es siempre de Wald. La z de 2 proporciones usa la proporción agrupada (libro de texto) y el exacto es binomtest de scipy con Clopper-Pearson; Fisher usa la regla de dos colas de scipy.
+* En 1 proporción exacta de dos colas, el valor p y el intervalo de Clopper-Pearson pueden no coincidir en casos límite. El valor p suma las probabilidades de ambas colas que no superan la observada; el intervalo deja alfa/2 en cada cola. Ejemplo: 4 de 5 contra p0 = 0.3 da p = 0.0308 (rechaza con alfa 0.05) y el intervalo es 0.2836 a 0.9949, que incluye 0.3. No es un error del script: reporta ambos. Si no coinciden, reporta primero el valor p exacto y lee el intervalo como información complementaria.
+* Sin corrección por continuidad.
+* Los resultados pueden diferir de Minitab (por defecto usa proporciones separadas en la z de 2 proporciones y Blaker ajustado en el exacto de 1 proporción) y no se comparó con él.
+* No rechazar H0 con pocos datos no prueba que las proporciones sean iguales: revisa el intervalo y corre `tamano-muestra` con `--n`.
+* Una columna de resultados debe tener 2 valores. Con más, corrige los datos: contar "todo lo demás" como bueno esconde errores de captura.
+
 ## Tamaño de muestra y potencia
 
 Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
@@ -145,6 +164,13 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Las líneas vacías de un CSV no cuentan: el número de fila es el de la línea del archivo
 * `pareto` ya no devuelve su propio contador `filas_ignoradas`: usa el mismo campo que los demás comandos
 
+## Varianzas iguales y comparaciones de Tukey
+
+* `varianzas` da Levene con la mediana (poco sensible a la falta de normalidad) y Bartlett (más potente, pero solo con datos normales). Si no coinciden, manda Levene
+* Con varianzas distintas, la t de 2 muestras de `prueba-t` ya usa Welch por defecto y no las supone iguales
+* `anova --tukey` compara todos los pares con intervalos simultáneos del 95 % (Tukey-Kramer, vale con grupos desiguales). Si el intervalo de un par no contiene el 0, ese par difiere. El p ajustado ya cuenta el número de comparaciones
+* Verificado contra `scipy` y `statsmodels` y contra el ejemplo de grabado por plasma de Montgomery, *Design and Analysis of Experiments*, tabla 3.1. No se comparó con Minitab
+
 ## Normalidad de los supuestos de las pruebas
 
 * Las pruebas t, ANOVA y t pareada suponen normalidad. El script la prueba con la misma regla de Anderson-Darling y Shapiro-Wilk, sobre lo que cada prueba supone:
@@ -152,5 +178,16 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
   * `anova`: los residuos (cada dato menos la media de su grupo), en `normalidad_residuos`
   * `pareada`: las diferencias, en `normalidad_diferencias`
   * `regresion`: los residuos del modelo. Con un ajuste perfecto dice que la prueba no aplica
-* Con `no normal` o `no concluyente`, compara con la prueba no paramétrica que el mismo resultado ya trae
+* Con `no normal` o `no concluyente`, el resultado trae el campo `sugerencia` con el comando no paramétrico que corresponde: `mann-whitney`, `kruskal` o `wilcoxon`. Córrelo y compara los dos resultados
+
+## Pruebas no paramétricas
+
+* `mann-whitney` (2 grupos independientes), `kruskal` (3 o más grupos) y `wilcoxon` (pareada) trabajan con rangos y no suponen normalidad
+* Dan la mediana de cada grupo, el estadístico, el valor p bilateral y una lectura. Los valores coinciden con `scipy.stats` y con ejemplos publicados de Hollander y Wolfe, Nonparametric Statistical Methods
+* Empates: con empates el valor p exacto no existe, y el script usa la aproximación normal con corrección de continuidad y de empates (en `kruskal`, H corregido por empates)
+* Muestras pequeñas: sin empates y con menos de 50 datos el valor p es exacto. Con pocos datos el menor valor p posible puede ser mayor que 0.05, y la salida lo avisa, también con empates: con 5 pares, `wilcoxon` nunca baja de 0.0625, y si el valor p sale menor que 0.05 pero el menor posible no lo es, la salida dice que no se puede concluir y no rechaza H0
+* Diferencia con Minitab: sin empates y con menos de 50 datos estos comandos dan el valor p exacto (la regla de `wilcox.test` de R), mientras que Minitab documenta la aproximación normal con corrección de continuidad. Un Green Belt que compare con Minitab puede ver diferencias pequeñas en muestras chicas (por ejemplo 0.4025 contra 0.3961, o con [1, 2, 3] contra [4, 5, 6, 7] 0.0571 contra 0.0518). Ninguna de las dos es un error
+* `kruskal` usa la chi-cuadrada, que es débil con grupos de menos de 5 datos. No dice cuál grupo difiere
+* Solo hablan de medianas si los grupos tienen la misma forma de distribución. Si no, dicen si un grupo tiende a dar valores mayores. `wilcoxon` supone diferencias simétricas
+* Con menos potencia que la prueba t cuando los datos sí son normales: úsalas cuando la normalidad no se sostiene, no por costumbre
 * Un grupo con menos de 3 datos no tiene veredicto

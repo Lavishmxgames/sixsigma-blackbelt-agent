@@ -1567,25 +1567,41 @@ def cmd_prueba_t(a):
     (n1, g1), (n2, g2) = grupos.items()
     lev_p = stats.levene(g1, g2).pvalue
     t, p = stats.ttest_ind(g1, g2, equal_var=False)
-    u_p = stats.mannwhitneyu(g1, g2).pvalue
-    return {"tipo": "t de 2 muestras (Welch, varianzas no asumidas iguales)", "H0": "las medias son iguales",
+    mw = mann_whitney(g1, g2) if np.ptp(np.concatenate([g1, g2])) > 0 else None
+    u_p = mw["p"] if mw else None
+    normalidad = {str(n1): normalidad_supuesto(g1), str(n2): normalidad_supuesto(g2)}
+    sugerencia = sugerencia_no_parametrica([v.get("veredicto") for v in normalidad.values()], "mann-whitney",
+                                           a.archivo, f"--col {a.col} --grupo {a.grupo}")
+    res = {"tipo": "t de 2 muestras (Welch, varianzas no asumidas iguales)",
+           "nota_varianzas": "Welch es el método por defecto: no supone varianzas iguales. Para probarlas usa `varianzas`",
+           "H0": "las medias son iguales",
             "grupos": {str(n1): {"n": len(g1), "media": r(g1.mean()), "desv": r(g1.std())},
                        str(n2): {"n": len(g2), "media": r(g2.mean()), "desv": r(g2.std())}},
             "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
-            "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r(u_p, 6),
-            "normalidad_por_grupo": {str(n1): normalidad_supuesto(g1), str(n2): normalidad_supuesto(g2)}}
+            "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r_p(u_p) if mw else None,
+            "normalidad_por_grupo": normalidad}
+    if sugerencia:
+        res["sugerencia"] = sugerencia
+    return res
 
 
 def cmd_pareada(a):
     df = leer(a.archivo)[[a.antes, a.despues]].apply(numerico).dropna()
     d = df[a.despues] - df[a.antes]
     t, p = stats.ttest_rel(df[a.despues], df[a.antes])
-    w_p = stats.wilcoxon(d).pvalue if len(d) > 5 else None
-    return {"tipo": "t pareada", "H0": "la diferencia media es 0", "n": int(len(d)),
+    w = wilcoxon_pareado(d.to_numpy()) if len(d) > 5 else None
+    w_p = w["p"] if w else None
+    normalidad = normalidad_supuesto(d)
+    sugerencia = sugerencia_no_parametrica([normalidad.get("veredicto")], "wilcoxon", a.archivo,
+                                           f"--antes {a.antes} --despues {a.despues}")
+    res = {"tipo": "t pareada", "H0": "la diferencia media es 0", "n": int(len(d)),
             "media_antes": r(df[a.antes].mean()), "media_despues": r(df[a.despues].mean()),
             "diferencia_media (después-antes)": r(d.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
-            "wilcoxon_p (no paramétrica)": r(w_p, 6),
-            "normalidad_diferencias": normalidad_supuesto(d)}
+            "wilcoxon_p (no paramétrica)": r_p(w_p) if w_p is not None else None,
+            "normalidad_diferencias": normalidad}
+    if sugerencia:
+        res["sugerencia"] = sugerencia
+    return res
 
 
 def cmd_anova(a):
@@ -1593,14 +1609,269 @@ def cmd_anova(a):
     registrar_vacias(df, [a.grupo])
     grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     f, p = stats.f_oneway(*grupos.values())
-    return {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
+    residuos = normalidad_residuos(np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
+                                   np.concatenate([v.to_numpy() for v in grupos.values()]))
+    sugerencia = sugerencia_no_parametrica([residuos.get("veredicto")], "kruskal", a.archivo,
+                                           f"--col {a.col} --grupo {a.grupo}")
+    res = {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
             "F": r(f), "p": r(p, 6), "decision": decision(p),
             "levene_p (varianzas iguales)": r(stats.levene(*grupos.values()).pvalue),
-            "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6),
-            "normalidad_residuos": normalidad_residuos(
-                np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
-                np.concatenate([v.to_numpy() for v in grupos.values()]))}
+            "kruskal_wallis_p (no paramétrica)": r(kruskal_wallis(list(grupos.values()))["p"], 6),
+            "normalidad_residuos": residuos}
+    if sugerencia:
+        res["sugerencia"] = sugerencia
+    if getattr(a, "tukey", False):
+        res["tukey"] = tukey_pares(grupos)
+        p_levene = stats.levene(*grupos.values()).pvalue
+        if p_levene < ALFA:
+            res["tukey"]["nota_varianzas"] = (
+                f"Levene da p={r_p(p_levene)} < {ALFA}: Tukey supone varianzas iguales, así que estos intervalos "
+                "pueden ser engañosos. Revisa con `varianzas` y trata los pares como orientativos")
+    return res
+
+
+# ------------------------------------------------------- pruebas no paramétricas
+# Rank based tests for data that fail the normality check of prueba-t, anova and pareada (issue #65).
+# References:
+# * Mann-Whitney: U1 = R1 - n1 (n1 + 1) / 2, with R1 the rank sum of the first group, W = R1 as Minitab
+#   reports it. Exact p value (permutations of the ranks) without ties and with n1 + n2 < 50, the rule of
+#   R's wilcox.test (Minitab documents the normal approximation instead); otherwise the normal approximation with continuity correction and the correction of the
+#   variance for ties (Hollander and Wolfe, Nonparametric Statistical Methods, 2nd ed., sec. 4.1;
+#   Minitab, Methods and formulas for Mann-Whitney Test). Published example: Hollander and Wolfe, p. 69,
+#   U = 35 (printed as W by R), two sided exact p = 0.2544.
+# * Kruskal-Wallis: H = 12 / (N (N + 1)) * sum(R_i^2 / n_i) - 3 (N + 1), divided by 1 - sum(t^3 - t) /
+#   (N^3 - N) for ties, and compared with chi-square with k - 1 degrees of freedom (Hollander and Wolfe,
+#   sec. 6.1; Minitab, Methods and formulas for Kruskal-Wallis Test). Published example: Hollander and
+#   Wolfe, p. 116 (hardness of rubber), H = 0.7714, p = 0.68.
+# * Wilcoxon signed rank: differences equal to zero are dropped, the rest are ranked by absolute value
+#   (average ranks for ties) and W+ is the rank sum of the positive differences, as R's V and Minitab's
+#   statistic. Exact p value without ties and with 50 or fewer differences, otherwise the normal
+#   approximation with continuity correction (Hollander and Wolfe, sec. 3.1; Minitab, Methods and formulas
+#   for 1-Sample Wilcoxon). The exact rule is R's; Minitab documents the normal approximation. Published example: Hollander and Wolfe, p. 29 (depression scores), W+ = 40,
+#   two sided exact p = 0.03906.
+# Smallest possible two sided p value, with or without ties: 2 / C(n1 + n2, n1) for Mann-Whitney and
+# 2 / 2^n for Wilcoxon (the most extreme arrangement of the ranks; ties can only make it larger).
+# When it is alfa or more, the test cannot reject H0 whatever the p value printed says.
+# The two sided p value is the only one given: a one sided reading has to be decided before seeing the data.
+N_EXACTO_MAX = 50  # exact p values below this size, as R's wilcox.test
+
+
+def _p_minimo_informado(p_min: float) -> str | None:
+    """Warning when the smallest p value the test can give is not below alfa: it can never reject H0."""
+    if p_min >= ALFA:
+        return (f"Con este tamaño de muestra el menor valor p posible es {p_min:.4g}, que no es menor que "
+                f"{ALFA}: la prueba no puede rechazar H0 sin importar los datos. Junta más datos")
+    return None
+
+
+def decision_no_concluyente(p: float, p_min: float, alfa: float = ALFA) -> str:
+    """Decision text when the smallest possible p value is alfa or more: H0 cannot be rejected or decided."""
+    return (f"p={p:.4g}, pero el menor valor p posible con estos datos es {p_min:.4g} (no menor que {alfa}): "
+            "no se puede concluir, ni rechazar H0 ni afirmar que no hay diferencia. Junta más datos")
+
+
+def mann_whitney(g1, g2) -> dict:
+    """Mann-Whitney U test for two independent samples, two sided. Returns the statistics, the p value and
+    the notes about ties and small samples. Raises ValueError when there is nothing to rank."""
+    g1, g2 = np.asarray(g1, dtype=float), np.asarray(g2, dtype=float)
+    n1, n2 = len(g1), len(g2)
+    todos = np.concatenate([g1, g2])
+    if n1 == 0 or n2 == 0:
+        raise ValueError("cada grupo necesita al menos 1 dato")
+    if np.ptp(todos) == 0:
+        raise ValueError("todos los valores son iguales: no hay nada que ordenar")
+    empates = len(todos) - len(np.unique(todos))
+    exacta = empates == 0 and n1 + n2 < N_EXACTO_MAX
+    res = stats.mannwhitneyu(g1, g2, alternative="two-sided", method="exact" if exacta else "asymptotic",
+                             use_continuity=True)
+    u1 = float(res.statistic)  # U of the first sample
+    w = u1 + n1 * (n1 + 1) / 2
+    notas = []
+    p_min = 2 / math.comb(n1 + n2, n1)
+    if exacta:
+        notas.append("Sin empates y con menos de 50 datos: valor p exacto (todas las formas de repartir los rangos). "
+                     "Minitab documenta la aproximación normal con corrección de continuidad, así que su valor p "
+                     "puede diferir un poco en muestras pequeñas")
+    else:
+        motivo = (f"hay {empates} valores repetidos (empates)" if empates
+                  else f"hay {n1 + n2} datos, 50 o más")
+        notas.append(f"Valor p por aproximación normal con corrección de continuidad y de empates, porque {motivo}")
+        if empates and min(n1, n2) < 8:
+            notas.append("Con empates y menos de 8 datos en un grupo la aproximación normal es débil: "
+                         "toma el valor p como orientación")
+    aviso = _p_minimo_informado(p_min)
+    if aviso:
+        notas.append(aviso)
+    return {"n1": n1, "n2": n2, "U": u1, "W": w, "p": float(res.pvalue), "p_minimo": p_min,
+            "concluyente": p_min < ALFA, "empates": int(empates),
+            "metodo": "exacto" if exacta else "aproximación normal", "notas": notas}
+
+
+def kruskal_wallis(grupos) -> dict:
+    """Kruskal-Wallis H test for k independent samples (H corrected for ties, chi-square p value)."""
+    grupos = [np.asarray(g, dtype=float) for g in grupos]
+    todos = np.concatenate(grupos)
+    if np.ptp(todos) == 0:
+        raise ValueError("todos los valores son iguales: no hay nada que ordenar")
+    empates = len(todos) - len(np.unique(todos))
+    res = stats.kruskal(*grupos)
+    notas = ["Valor p por la distribución chi-cuadrada con k - 1 grados de libertad (aproximación): "
+             "el script no calcula el valor p exacto"]
+    if empates:
+        notas.append(f"Hay {empates} valores repetidos (empates): H ya trae la corrección por empates")
+    if any(len(g) < 5 for g in grupos):
+        notas.append("Algún grupo tiene menos de 5 datos: la aproximación chi-cuadrada es débil con muestras "
+                     "tan pequeñas, toma el valor p como orientación y junta más datos")
+    return {"H": float(res.statistic), "gl": len(grupos) - 1, "p": float(res.pvalue), "empates": int(empates),
+            "notas": notas}
+
+
+def wilcoxon_pareado(d) -> dict | None:
+    """Wilcoxon signed rank test on the differences d (two sided). None when every difference is zero."""
+    d = np.asarray(d, dtype=float)
+    ceros = int((d == 0).sum())
+    d = d[d != 0]
+    if len(d) == 0:
+        return None
+    empates = len(d) - len(np.unique(np.abs(d)))
+    exacta = empates == 0 and len(d) <= N_EXACTO_MAX
+    rangos = stats.rankdata(np.abs(d))
+    # scipy gets only the nonzero differences, which is the "wilcox" way of treating zeros
+    p = float(stats.wilcoxon(d, alternative="two-sided", method="exact" if exacta else "approx",
+                             correction=True).pvalue)
+    notas = []
+    if ceros:
+        notas.append(f"{ceros} diferencias iguales a 0 se descartaron antes de ordenar: no indican dirección. "
+                     f"n efectivo = {len(d)}")
+    p_min = 2 / 2 ** len(d)
+    if exacta:
+        notas.append("Sin empates en las diferencias y con 50 o menos: valor p exacto. Minitab documenta la "
+                     "aproximación normal con corrección de continuidad, así que su valor p puede diferir un "
+                     "poco en muestras pequeñas")
+    else:
+        motivo = (f"hay {empates} diferencias con el mismo valor absoluto (empates)" if empates
+                  else f"hay {len(d)} diferencias, más de {N_EXACTO_MAX}")
+        notas.append(f"Valor p por aproximación normal con corrección de continuidad y de empates, porque {motivo}")
+        if empates and len(d) < 10:
+            notas.append("Con empates y menos de 10 diferencias la aproximación normal es débil: "
+                         "toma el valor p como orientación")
+    aviso = _p_minimo_informado(p_min)
+    if aviso:
+        notas.append(aviso)
+    return {"n_efectivo": len(d), "diferencias_cero": ceros, "W_mas": float(rangos[d > 0].sum()),
+            "W_menos": float(rangos[d < 0].sum()), "p": p, "p_minimo": p_min,
+            "concluyente": p_min < ALFA, "empates": int(empates),
+            "metodo": "exacto" if exacta else "aproximación normal", "notas": notas}
+
+
+def _grupos_numericos(df: pd.DataFrame, col: str, grupo: str) -> dict:
+    """Numbers of col per level of grupo. Blank cells are reported; a level with no numbers is left out."""
+    for nombre in (col, grupo):
+        if nombre not in df.columns:
+            sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
+    registrar_vacias(df, [grupo])
+    todos = {str(k): numerico(v).dropna() for k, v in df.groupby(grupo)[col]}
+    return {k: v for k, v in todos.items() if len(v)}
+
+
+def sugerencia_no_parametrica(veredictos: list, comando: str, archivo: str, opciones: str) -> str | None:
+    """Suggests the non parametric command when a normality verdict is "no normal" or "no concluyente"."""
+    if any(normalidad_dudosa({"veredicto": v}) for v in veredictos):
+        return ("La normalidad no está confirmada: no presentes el valor p paramétrico como definitivo. "
+                f"Confirma con la prueba no paramétrica: sixsigma_stats.py {comando} {archivo} {opciones}")
+    return None
+
+
+def cmd_mann_whitney(a):
+    grupos = _grupos_numericos(leer(a.archivo), a.col, a.grupo)
+    if len(grupos) != 2:
+        sys.exit(f"Error: --grupo debe tener exactamente 2 niveles con datos; tiene {list(grupos)}. "
+                 "Usa 'kruskal' para 3 o más.")
+    (n1, g1), (n2, g2) = grupos.items()
+    try:
+        m = mann_whitney(g1, g2)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    p = m["p"]
+    concluyente = m["concluyente"]
+    return {"tipo": "Mann-Whitney (2 grupos independientes, bilateral)",
+            "H0": "las dos distribuciones son iguales (las medianas son iguales si tienen la misma forma)",
+            "grupos": {n1: {"n": m["n1"], "mediana": r(g1.median())},
+                       n2: {"n": m["n2"], "mediana": r(g2.median())}},
+            "diferencia_medianas": r(g1.median() - g2.median()),
+            "estadistico": {"U": r(m["U"]), "W (suma de rangos del primer grupo)": r(m["W"])},
+            "p": r_p(p), "metodo": m["metodo"], "empates": m["empates"],
+            "decision": decision(p) if concluyente else decision_no_concluyente(p, m["p_minimo"]),
+            "lectura": (f"No se puede concluir: con {m['n1'] + m['n2']} datos el menor valor p posible es "
+                        f"{m['p_minimo']:.4g}, no menor que {ALFA}" if not concluyente else
+                        f"Los grupos {n1} y {n2} difieren (medianas {r(g1.median())} y {r(g2.median())})."
+                        if p < ALFA else
+                        f"No hay evidencia de que los grupos {n1} y {n2} difieran (medianas {r(g1.median())} y "
+                        f"{r(g2.median())})."),
+            "notas": m["notas"],
+            "supuestos": "Datos independientes. Para decir que comparas medianas, los dos grupos deben tener la "
+                         "misma forma de distribución; si no, la prueba dice si un grupo tiende a dar valores "
+                         "mayores que el otro",
+            "normalidad_por_grupo": {n1: normalidad_supuesto(g1), n2: normalidad_supuesto(g2)},
+            "fuente": "Hollander y Wolfe, Nonparametric Statistical Methods, sec. 4.1; Minitab, Mann-Whitney"}
+
+
+def cmd_kruskal(a):
+    grupos = _grupos_numericos(leer(a.archivo), a.col, a.grupo)
+    if len(grupos) < 3:
+        sys.exit(f"Error: --grupo debe tener 3 o más niveles con datos; tiene {list(grupos)}. "
+                 "Con 2 niveles usa 'mann-whitney'.")
+    try:
+        k = kruskal_wallis(list(grupos.values()))
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    p = k["p"]
+    return {"tipo": "Kruskal-Wallis (3 o más grupos independientes)",
+            "H0": "todos los grupos tienen la misma distribución (las medianas son iguales si tienen la misma forma)",
+            "grupos": {n: {"n": len(v), "mediana": r(v.median())} for n, v in grupos.items()},
+            "estadistico": {"H (corregido por empates)": r(k["H"]), "gl": k["gl"]},
+            "p": r_p(p), "metodo": "chi-cuadrada", "empates": k["empates"], "decision": decision(p),
+            "lectura": ("Al menos un grupo difiere de los demás: compara las medianas de arriba. Kruskal-Wallis "
+                        "no dice cuál grupo es distinto" if p < ALFA else
+                        "No hay evidencia de que algún grupo difiera de los demás"),
+            "notas": k["notas"],
+            "supuestos": "Datos independientes y grupos con la misma forma de distribución para leerlo como "
+                         "comparación de medianas",
+            "normalidad_por_grupo": {n: normalidad_supuesto(v) for n, v in grupos.items()},
+            "fuente": "Hollander y Wolfe, Nonparametric Statistical Methods, sec. 6.1; Minitab, Kruskal-Wallis"}
+
+
+def cmd_wilcoxon(a):
+    df = leer(a.archivo)
+    for nombre in (a.antes, a.despues):
+        if nombre not in df.columns:
+            sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
+    df = df[[a.antes, a.despues]].apply(numerico).dropna()
+    d = df[a.despues] - df[a.antes]
+    w = wilcoxon_pareado(d.to_numpy())
+    if w is None:
+        sys.exit("Error: todas las diferencias son 0 (o no hay pares completos): no hay nada que ordenar")
+    p = w["p"]
+    concluyente = w["concluyente"]
+    mediana = d.median()
+    return {"tipo": "Wilcoxon de rangos con signo (pareada, bilateral)", "H0": "la mediana de las diferencias es 0",
+            "n_pares": int(len(d)), "mediana_antes": r(df[a.antes].median()),
+            "mediana_despues": r(df[a.despues].median()), "mediana_diferencias (después-antes)": r(mediana),
+            "estadistico": {"W+ (suma de rangos de las diferencias positivas)": r(w["W_mas"]),
+                            "W- (suma de rangos de las negativas)": r(w["W_menos"])},
+            "n_efectivo": w["n_efectivo"], "p": r_p(p), "metodo": w["metodo"], "empates": w["empates"],
+            "decision": decision(p) if concluyente else decision_no_concluyente(p, w["p_minimo"]),
+            "lectura": (f"No se puede concluir: con {w['n_efectivo']} diferencias el menor valor p posible es "
+                        f"{w['p_minimo']:.4g}, no menor que {ALFA}" if not concluyente else
+                        f"El cambio es significativo: la mediana de las diferencias es {r(mediana)}."
+                        if p < ALFA else
+                        f"No hay evidencia de cambio (mediana de las diferencias {r(mediana)})."),
+            "notas": w["notas"],
+            "supuestos": "Pares independientes entre sí y diferencias con distribución simétrica alrededor de su "
+                         "mediana; sin simetría el resultado es solo orientativo",
+            "normalidad_diferencias": normalidad_supuesto(d),
+            "fuente": "Hollander y Wolfe, Nonparametric Statistical Methods, sec. 3.1; Minitab, 1-Sample Wilcoxon"}
 
 
 # ------------------------------------------------- tamaño de muestra y potencia
@@ -1856,6 +2127,257 @@ def cmd_chi2(a):
     if (esperados < 5).any():
         res["advertencia"] = "Hay frecuencias esperadas < 5; el resultado puede no ser confiable."
     return res
+
+
+# ------------------------------------------------------ pruebas de proporciones
+# One and two proportion tests with a confidence interval. This is NOT a copy of Minitab's Stat > Basic
+# Statistics > 1 Proportion and 2 Proportions: results can differ from Minitab and no comparison with
+# Minitab was done. Minitab's 2 proportion z uses separate p estimates by default (pooled only as an
+# option for a hypothesized difference of 0) and its default exact method for 1 proportion is adjusted
+# Blaker (Clopper-Pearson for one sided alternatives). Here:
+# * 1 proportion, normal: z = (p_hat - p0) / sqrt(p0 (1 - p0) / n) (Montgomery and Runger, Applied
+#   Statistics and Probability for Engineers, sec. 9-5). Interval p_hat +- z sqrt(p_hat (1 - p_hat) / n)
+#   (Wald, textbook form).
+# * 1 proportion, exact: binomial p value (scipy.stats.binomtest; two sided as the sum of the
+#   probabilities that are not larger than the observed one) and the Clopper-Pearson interval, also for
+#   the two sided case (not Minitab's default adjusted Blaker).
+# * 2 proportions, normal: z = (p1 - p2) / sqrt(p (1 - p) (1/n1 + 1/n2)) with the pooled p under H0, as in
+#   the textbook, and the interval for p1 - p2 with the unpooled standard error
+#   sqrt(p1 q1 / n1 + p2 q2 / n2) (Montgomery and Runger, sec. 10-6).
+# * 2 proportions, Fisher: exact p value of the 2x2 table (scipy.stats.fisher_exact, two sided rule of
+#   scipy). The normal interval for p1 - p2 is shown next to it.
+# * Conditions of the normal approximation: expected successes and failures of at least 5 (Montgomery
+#   and Runger, sec. 9-5 and 10-6). The interval needs 5 observed successes and 5 observed failures.
+# No continuity correction.
+ALTERNATIVAS_PROP = {"distinto": "two-sided", "menor": "less", "mayor": "greater"}
+METODOS_PROP = {1: ("exacto", "normal"), 2: ("fisher", "normal")}
+PROP_MIN_ESPERADO = 5
+
+
+def _ic_normal_prop(estimado: float, ee: float, alfa: float, alternativa: str) -> tuple[float, float]:
+    """Wald interval or one sided bound: estimado +- z * ee, with z at alfa/2 (two sided) or alfa."""
+    z = float(stats.norm.isf(alfa / 2 if alternativa == "distinto" else alfa))
+    bajo = -math.inf if alternativa == "menor" else estimado - z * ee
+    alto = math.inf if alternativa == "mayor" else estimado + z * ee
+    return bajo, alto
+
+
+def _p_normal(z: float, alternativa: str) -> float:
+    if alternativa == "mayor":
+        return float(stats.norm.sf(z))
+    if alternativa == "menor":
+        return float(stats.norm.cdf(z))
+    return float(2 * stats.norm.sf(abs(z)))
+
+
+def _texto_ic(bajo: float, alto: float, conf: float, limitar: bool) -> dict:
+    """Interval for the output. limitar keeps a proportion inside [0, 1]; a difference is not clipped."""
+    if limitar:
+        bajo, alto = (max(bajo, 0.0) if math.isfinite(bajo) else bajo), (min(alto, 1.0) if math.isfinite(alto) else alto)
+    return {"nivel_confianza": r(conf, 4), "inferior": r(bajo, 6) if math.isfinite(bajo) else None,
+            "superior": r(alto, 6) if math.isfinite(alto) else None}
+
+
+def _texto_alt(alternativa: str, izq: str, der: str) -> str:
+    return {"distinto": f"{izq} ≠ {der}", "menor": f"{izq} < {der}", "mayor": f"{izq} > {der}"}[alternativa]
+
+
+def _lectura_p(p: float, alfa: float, afirmacion: str) -> str:
+    if p < alfa:
+        return f"p = {p:.4g} < {alfa}: hay evidencia de que {afirmacion}."
+    return (f"p = {p:.4g} ≥ {alfa}: no hay evidencia suficiente de que {afirmacion}. "
+            "Eso no prueba que sean iguales; con pocos datos la prueba tiene poca potencia (ver tamano-muestra).")
+
+
+def prueba_1_proporcion(x: int, n: int, p0: float, alfa: float, alternativa: str, metodo: str | None) -> dict:
+    """Test of one proportion against p0. metodo None picks the normal approximation when n p0 and
+    n (1 - p0) are at least 5 and the exact binomial test otherwise."""
+    esperados = (n * p0, n * (1 - p0))
+    cumple = min(esperados) >= PROP_MIN_ESPERADO
+    if metodo is None:
+        metodo = "normal" if cumple else "exacto"
+        motivo = ("n·p0 y n·(1-p0) son al menos 5, la aproximación normal es adecuada" if cumple else
+                  "n·p0 o n·(1-p0) es menor que 5, la aproximación normal no es confiable: se usó el método exacto")
+    else:
+        motivo = "método elegido con --metodo"
+    p_hat = x / n
+    avisos = []
+    if metodo == "exacto":
+        prueba = stats.binomtest(x, n, p0, alternative=ALTERNATIVAS_PROP[alternativa])
+        ci = prueba.proportion_ci(confidence_level=1 - alfa, method="exact")
+        p, estadistico, nombre = float(prueba.pvalue), None, "binomial exacta"
+        bajo = 0.0 if alternativa == "menor" else ci.low  # a one sided interval has one bound, the other is 0 or 1
+        alto = 1.0 if alternativa == "mayor" else ci.high
+        nombre_ic = "Clopper-Pearson (exacto)"
+    else:
+        z = (p_hat - p0) / math.sqrt(p0 * (1 - p0) / n)
+        p, estadistico, nombre = _p_normal(z, alternativa), z, "z de 1 proporción (aproximación normal)"
+        bajo, alto = _ic_normal_prop(p_hat, math.sqrt(p_hat * (1 - p_hat) / n), alfa, alternativa)
+        nombre_ic = "normal (Wald)"
+        if not cumple:
+            avisos.append(f"Aproximación normal con n·p0 = {esperados[0]:.3g} y n·(1-p0) = {esperados[1]:.3g}: "
+                          "alguno es menor que 5 y el valor p puede ser inexacto. Usa --metodo exacto.")
+        if min(x, n - x) < PROP_MIN_ESPERADO:
+            avisos.append(f"El intervalo normal tiene {x} éxitos y {n - x} fallos observados: con menos de 5 "
+                          "de cualquiera no es confiable. Usa --metodo exacto.")
+    afirmacion = ("la proporción del proceso difiere del objetivo" if alternativa == "distinto"
+                  else f"la proporción del proceso es {alternativa} que el objetivo")
+    res = {"tipo": "prueba de 1 proporción", "metodo": nombre, "motivo_metodo": motivo,
+           "H0": f"proporción = {p0}", "alternativa": _texto_alt(alternativa, "proporción", f"{p0}"),
+           "n": n, "eventos": x, "proporcion_muestral": r(p_hat, 6), "proporcion_objetivo": p0,
+           "metodo_intervalo": nombre_ic,
+           "intervalo_confianza": _texto_ic(bajo, alto, 1 - alfa, True),
+           "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
+    if avisos:
+        res["advertencias"] = avisos
+    res["interpretacion"] = (f"Con {x} de {n} ({p_hat:.1%}) frente a {p0:.1%}, prueba {nombre}: "
+                             + _lectura_p(p, alfa, afirmacion)
+                             + " Mira el intervalo de confianza: dice cuánto puede valer la proporción real.")
+    return res
+
+
+def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alternativa: str,
+                          metodo: str | None, nombres: tuple[str, str] = ("1", "2")) -> dict:
+    """Test of two proportions. metodo None picks the normal approximation when the four expected counts
+    of the 2x2 table (with the pooled p) are at least 5 and Fisher's exact test otherwise."""
+    p1, p2 = x1 / n1, x2 / n2
+    agrupada = (x1 + x2) / (n1 + n2)
+    esperados = [n * q for n in (n1, n2) for q in (agrupada, 1 - agrupada)]
+    cumple = min(esperados) >= PROP_MIN_ESPERADO
+    if metodo is None:
+        metodo = "normal" if cumple else "fisher"
+        motivo = ("las 4 frecuencias esperadas son al menos 5, la aproximación normal es adecuada" if cumple else
+                  "alguna frecuencia esperada es menor que 5, la aproximación normal no es confiable: se usó Fisher")
+    else:
+        motivo = "método elegido con --metodo"
+    avisos = []
+    odds = None
+    if metodo == "fisher":
+        odds, p = stats.fisher_exact([[x1, n1 - x1], [x2, n2 - x2]], alternative=ALTERNATIVAS_PROP[alternativa])
+        p, estadistico, nombre = float(p), None, "exacta de Fisher"
+    else:
+        if agrupada in (0.0, 1.0):
+            sys.exit("Error: no hay éxitos o no hay fallos en ninguno de los dos grupos, así que la prueba z no "
+                     "se puede calcular. Usa --metodo fisher.")
+        z = (p1 - p2) / math.sqrt(agrupada * (1 - agrupada) * (1 / n1 + 1 / n2))
+        p, estadistico, nombre = _p_normal(z, alternativa), z, "z de 2 proporciones (aproximación normal)"
+        if not cumple:
+            avisos.append(f"Aproximación normal con frecuencias esperadas desde {min(esperados):.3g}: alguna es "
+                          "menor que 5 y el valor p puede ser inexacto. Usa --metodo fisher.")
+        elif min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:
+            # The rule of 5 expected holds (a group sits at the limit) but a group has fewer than 5 observed:
+            # the z p value can still be optimistic. Example 2/10 vs 8/10: z gives 0.0073, Fisher 0.0230.
+            avisos.append("Algún grupo tiene menos de 5 éxitos o 5 fallos observados aunque se cumpla la regla de "
+                          "5 esperados: el valor p de z puede ser optimista. Confírmalo con --metodo fisher.")
+    ee = math.sqrt(p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2)
+    bajo, alto = _ic_normal_prop(p1 - p2, ee, alfa, alternativa)
+    # Without variation (0 events or only events in both groups) the Wald standard error is 0 and the interval
+    # would collapse to a zero width [0, 0]: it is not estimable and is shown as such.
+    ic_estimable = ee > 0
+    if min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:
+        avisos.append("El intervalo de la diferencia es normal (Wald) y algún grupo tiene menos de 5 "
+                      "éxitos o 5 fallos observados: no es confiable. Con pocos datos apóyate en el valor p de Fisher (--metodo fisher).")
+    g1, g2 = nombres
+    afirmacion = ("las proporciones son distintas" if alternativa == "distinto"
+                  else f"la proporción de {g1} es {alternativa} que la de {g2}")
+    res = {"tipo": "prueba de 2 proporciones", "metodo": nombre, "motivo_metodo": motivo,
+           "H0": f"proporción({g1}) = proporción({g2})",
+           "alternativa": _texto_alt(alternativa, f"proporción({g1})", f"proporción({g2})"),
+           "grupos": {g1: {"n": n1, "eventos": x1, "proporcion": r(p1, 6)},
+                      g2: {"n": n2, "eventos": x2, "proporcion": r(p2, 6)}},
+           "diferencia": r(p1 - p2, 6), "metodo_intervalo": "normal (Wald, error estándar no agrupado)",
+           "intervalo_confianza_diferencia": (_texto_ic(bajo, alto, 1 - alfa, False) if ic_estimable else
+                                              {"nivel_confianza": r(1 - alfa, 4), "inferior": None, "superior": None,
+                                               "nota": "no estimable: no hay variación dentro de cada grupo"}),
+           "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
+    if odds is not None:
+        res["razon_de_momios"] = r(odds, 4) if math.isfinite(odds) else "no definida o infinita"
+    if avisos:
+        res["advertencias"] = avisos
+    res["interpretacion"] = (f"{g1}: {x1} de {n1} ({p1:.1%}); {g2}: {x2} de {n2} ({p2:.1%}), prueba {nombre}: "
+                             + _lectura_p(p, alfa, afirmacion)
+                             + " El intervalo de la diferencia dice cuánto puede valer: ¿esa diferencia importa al negocio?")
+    return res
+
+
+def _entero_no_negativo(v, nombre: str) -> int:
+    if v is None or not math.isfinite(v) or int(v) != v or v < 0:
+        sys.exit(f"Error: {nombre} debe ser un entero mayor o igual a 0.")
+    return int(v)
+
+
+def _conteos_archivo(a) -> tuple:
+    """Successes and sample size of one column of results, or of each of the 2 groups of another column."""
+    df = leer(a.archivo)
+    usadas = [a.col, *([a.grupo] if a.grupo else [])]
+    for c in usadas:
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    registrar_vacias(df, usadas)  # blank cells are dropped and reported, never counted as failures
+    df = df[usadas].dropna()
+    resultado = df[a.col].map(etiqueta)
+    niveles = sorted(resultado.unique())
+    exito = etiqueta(a.exito)
+    if len(niveles) > 2:
+        sys.exit(f"Error: '{a.col}' tiene más de 2 valores distintos ({niveles[:10]}). Una proporción necesita "
+                 "dos resultados, por ejemplo 1 y 0 o Defectuoso y Bueno. Revisa mayúsculas y espacios (por ejemplo "
+                 "'SI' y 'si' cuentan como valores distintos) y corrige los datos antes de contar.")
+    if exito not in niveles:
+        sys.exit(f"Error: --exito '{exito}' no aparece en '{a.col}'. Valores encontrados: {niveles}.")
+    es_exito = resultado == exito
+    if not a.grupo:
+        return int(es_exito.sum()), int(len(es_exito)), None
+    grupo = df[a.grupo].map(etiqueta)
+    if grupo.nunique() != 2:
+        sys.exit(f"Error: '{a.grupo}' debe tener exactamente 2 grupos; tiene {sorted(grupo.unique())}.")
+    g1, g2 = sorted(grupo.unique())
+    return (int(es_exito[grupo == g1].sum()), int((grupo == g1).sum()),
+            (int(es_exito[grupo == g2].sum()), int((grupo == g2).sum()), (g1, g2)))
+
+
+def cmd_prueba_proporciones(a):
+    if not 0 < a.alfa < 1:
+        sys.exit("Error: --alfa debe estar entre 0 y 1 (por ejemplo 0.05).")
+    desde_archivo = a.archivo is not None
+    if desde_archivo == (a.eventos is not None):
+        sys.exit("Error: da un archivo con --col y --exito, o los conteos con --eventos y --n (uno de los dos).")
+    nombres = ("1", "2")
+    x2 = n2 = None
+    if desde_archivo:
+        if not a.col or a.exito is None:
+            sys.exit("Error: con un archivo usa --col (columna de resultados) y --exito (el valor que cuenta "
+                     "como evento, por ejemplo el defecto).")
+        if any(v is not None for v in (a.n, a.eventos2, a.n2)):
+            sys.exit("Error: --n, --eventos2 y --n2 son para conteos; con un archivo no aplican.")
+        x1, n1, segundo = _conteos_archivo(a)
+        if segundo:
+            x2, n2, nombres = segundo
+    else:
+        if a.col or a.exito is not None or a.grupo:
+            sys.exit("Error: --col, --exito y --grupo son para un archivo; con conteos no aplican.")
+        x1, n1 = _entero_no_negativo(a.eventos, "--eventos"), _entero_no_negativo(a.n, "--n")
+        if a.eventos2 is not None or a.n2 is not None:
+            x2, n2 = _entero_no_negativo(a.eventos2, "--eventos2"), _entero_no_negativo(a.n2, "--n2")
+    dos = x2 is not None
+    if dos and a.p0 is not None:
+        sys.exit("Error: --p0 es el objetivo de la prueba de 1 proporción y no aplica a 2 grupos.")
+    if not dos and a.p0 is None:
+        sys.exit("Error: la prueba de 1 proporción necesita --p0 (el objetivo). Para comparar 2 proporciones "
+                 "da un segundo grupo (--grupo, o --eventos2 y --n2).")
+    for nombre, x, n in (("el grupo 1", x1, n1), ("el grupo 2", x2, n2)) if dos else (("la muestra", x1, n1),):
+        if n < 1:
+            sys.exit(f"Error: {nombre} no tiene datos (n = {n}).")
+        if x > n:
+            sys.exit(f"Error: {nombre} tiene más eventos ({x}) que datos ({n}).")
+    permitidos = METODOS_PROP[2 if dos else 1]
+    if a.metodo is not None and a.metodo not in permitidos:
+        sys.exit(f"Error: --metodo {a.metodo} no aplica a {'2 proporciones' if dos else '1 proporción'}. "
+                 f"Usa {' o '.join(permitidos)}.")
+    if not dos:
+        if not (math.isfinite(a.p0) and 0 < a.p0 < 1):
+            sys.exit("Error: --p0 debe ser una proporción entre 0 y 1 (sin incluirlos), por ejemplo 0.05.")
+        return prueba_1_proporcion(x1, n1, a.p0, a.alfa, a.alternativa, a.metodo)
+    return prueba_2_proporciones(x1, n1, x2, n2, a.alfa, a.alternativa, a.metodo, nombres)
 
 
 def cmd_regresion(a):
@@ -2421,6 +2943,129 @@ def cmd_carta_u(a):
 
 
 # ----------------------------------------------------------------------- CLI
+# ------------------------------------------- igualdad de varianzas y Tukey (issue #67)
+def grupos_de(df: pd.DataFrame, col: str, grupo: str) -> dict[str, pd.Series]:
+    """Numeric values of col per level of grupo, as floats (scipy fails on integer lists). The blank cells
+    of the group column and the ignored values are reported by the usual reading helpers."""
+    for c in (col, grupo):
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    registrar_vacias(df, [grupo])
+    return {str(k): numerico(v).dropna().astype(float) for k, v in df.groupby(grupo)[col]}
+
+
+def error_grupos_chicos(grupos: dict[str, pd.Series], para: str) -> None:
+    """Exits when a group has fewer than 2 values. If a group ended with no numeric data, the cells that were
+    ignored are listed here, because a failed command does not print filas_ignoradas."""
+    chicos = [k for k, v in grupos.items() if len(v) < 2]
+    if not chicos:
+        return
+    msg = (f"Error: cada grupo necesita al menos 2 datos para {para}; con menos: "
+           + ", ".join(f"{k} (n={len(grupos[k])})" for k in chicos))
+    if any(len(grupos[k]) == 0 for k in chicos) and _IGNORADAS:
+        vistas = list(_IGNORADAS.values())[:5]
+        msg += (". Un grupo quedó sin datos numéricos: revisa filas_ignoradas (texto o celdas en blanco en la "
+                "columna de datos). Primeras filas ignoradas: "
+                + "; ".join(f"fila {d['fila']} de '{d['columna']}' = {d['valor']!r}" for d in vistas))
+    sys.exit(msg)
+
+
+def pruebas_varianzas(grupos: dict[str, pd.Series]) -> dict:
+    """Levene with the median (Brown-Forsythe) and Bartlett for equal variances.
+
+    * Levene, median version: one way ANOVA on |x_ij - median_i| (Brown and Forsythe 1974; Montgomery,
+      Design and Analysis of Experiments, 8th ed., sec. 3.4.3; scipy.stats.levene with center="median").
+    * Bartlett: chi2 = (N - k) ln(Sp2) - sum((n_i - 1) ln(s_i2)), divided by
+      1 + (sum(1 / (n_i - 1)) - 1 / (N - k)) / (3 (k - 1)), with k - 1 degrees of freedom
+      (Montgomery, same section; scipy.stats.bartlett). It assumes normal data and is sensitive to it.
+    No comparison with Minitab was done."""
+    if len(grupos) < 2:
+        sys.exit(f"Error: se necesitan al menos 2 grupos para comparar varianzas; hay {len(grupos)}.")
+    error_grupos_chicos(grupos, "tener varianza")
+    constantes = [k for k, v in grupos.items() if v.var() == 0]
+    if len(constantes) == len(grupos):
+        sys.exit("Error: todos los datos de cada grupo son iguales (varianza 0); no hay nada que comparar.")
+    datos = list(grupos.values())
+    lev = stats.levene(*datos, center="median")
+    res = {"levene": {"estadistico_F": r(lev.statistic), "p": r_p(lev.pvalue), "decision": decision(lev.pvalue),
+                      "nota": "versión con la mediana; poco sensible a la falta de normalidad"},
+           "_p_levene": float(lev.pvalue), "_p_bartlett": None}
+    if constantes:
+        res["bartlett"] = {"estadistico_chi2": None, "p": None,
+                           "nota": "no se calcula porque usa el logaritmo de la varianza y estos grupos tienen "
+                                   "varianza 0: " + ", ".join(constantes)}
+    else:
+        b = stats.bartlett(*datos)
+        res["bartlett"] = {"estadistico_chi2": r(b.statistic), "p": r_p(b.pvalue), "decision": decision(b.pvalue),
+                           "nota": "supone datos normales y es sensible a que no lo sean"}
+        res["_p_bartlett"] = float(b.pvalue)
+    return res
+
+
+def lectura_varianzas(p_levene: float, p_bartlett: float | None, alfa: float = ALFA,
+                      constantes: list[str] | None = None) -> str:
+    if p_levene < alfa:
+        texto = (f"Las varianzas NO son iguales (Levene p={r_p(p_levene)} < {alfa}). No uses el ANOVA clásico "
+                 "como definitivo ni una t con varianzas iguales: usa la t de Welch (la que ya hace "
+                 "`prueba-t`) y busca por qué un grupo varía más")
+    else:
+        texto = (f"Sin evidencia de varianzas distintas (Levene p={r_p(p_levene)} ≥ {alfa}). No es una prueba "
+                 "de que sean iguales; con pocos datos por grupo tiene poca potencia")
+        if constantes:
+            texto += (". Un grupo tiene varianza 0 (" + ", ".join(constantes) + "): con n pequeño la potencia es "
+                      "baja, así que no lo tomes como prueba de varianzas iguales")
+    if p_bartlett is not None and (p_bartlett < alfa) != (p_levene < alfa):
+        texto += (". Levene y Bartlett no coinciden: Bartlett se altera con datos no normales, así que revisa la "
+                  "normalidad y guíate por Levene")
+    return texto
+
+
+def cmd_varianzas(a):
+    df = leer(a.archivo)
+    grupos = grupos_de(df, a.col, a.grupo)
+    res = pruebas_varianzas(grupos)
+    p_l, p_b = res.pop("_p_levene"), res.pop("_p_bartlett")
+    constantes = [k for k, v in grupos.items() if v.var() == 0]
+    return {"tipo": "Igualdad de varianzas", "H0": "todas las varianzas son iguales",
+            "grupos": {k: {"n": len(v), "desv": r(v.std()), "varianza": r(v.var())} for k, v in grupos.items()},
+            **res, "lectura": lectura_varianzas(p_l, p_b, constantes=constantes),
+            "alternativa": "prueba-t usa Welch por defecto y no asume varianzas iguales",
+            "normalidad_por_grupo": {k: normalidad_supuesto(v) for k, v in grupos.items()}}
+
+
+def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
+    """Tukey pairwise comparisons after one way ANOVA, with simultaneous confidence intervals.
+
+    * Interval: (mean_i - mean_j) +/- q(1 - alfa; k, N - k) / sqrt(2) * sqrt(MSE (1/n_i + 1/n_j)), the
+      Tukey-Kramer form for unequal n (Montgomery, DOE, 8th ed., sec. 3.5.7; Kramer 1956).
+    * Adjusted p value from the studentized range distribution (scipy.stats.tukey_hsd).
+    * Published check: the plasma etching example (Montgomery, Table 3.1), MSE = 333.70, T = 33.05.
+    The difference is the mean of the first group minus the mean of the second. No comparison with
+    Minitab was done."""
+    if len(grupos) < 2:
+        sys.exit(f"Error: Tukey necesita al menos 2 grupos; hay {len(grupos)}.")
+    # scipy.stats.tukey_hsd raises ValueError with a group of 1 value, even if another group has more
+    error_grupos_chicos(grupos, "estimar el error de Tukey")
+    if all(v.var() == 0 for v in grupos.values()):
+        sys.exit("Error: dentro de cada grupo todos los datos son iguales (error 0); Tukey no se puede calcular.")
+    nombres = list(grupos)
+    nivel = round((1 - alfa) * 100)
+    t = stats.tukey_hsd(*[v.to_numpy(dtype=float) for v in grupos.values()])
+    ic = t.confidence_interval(confidence_level=1 - alfa)
+    pares = []
+    for i in range(len(nombres)):
+        for j in range(i + 1, len(nombres)):
+            p = float(t.pvalue[i, j])
+            pares.append({"grupo_1": nombres[i], "grupo_2": nombres[j], "diferencia": r(t.statistic[i, j]),
+                          f"ic{nivel}_inferior": r(ic.low[i, j]), f"ic{nivel}_superior": r(ic.high[i, j]),
+                          "p_ajustado": r_p(p, alfa), "difieren": "sí" if p < alfa else "no"})
+    return {"metodo": f"Tukey-Kramer, comparaciones por pares con confianza simultánea de {nivel} %",
+            "diferencia": "media del grupo_1 menos media del grupo_2",
+            "pares": pares,
+            "nota": f"Un intervalo que no contiene el 0 equivale a p ajustado < {alfa}. "
+                    "Interpreta los pares solo si el ANOVA es significativo."}
+
+
 def main():
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2470,6 +3115,15 @@ def main():
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
     s = nuevo("anova", cmd_anova, "ANOVA de 1 factor")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s.add_argument("--tukey", action="store_true", help="Agrega las comparaciones por pares de Tukey")
+    s = nuevo("varianzas", cmd_varianzas, "Igualdad de varianzas: Levene (mediana) y Bartlett")
+    s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("mann-whitney", cmd_mann_whitney, "Mann-Whitney (2 grupos independientes, no paramétrica)")
+    s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("kruskal", cmd_kruskal, "Kruskal-Wallis (3 o más grupos independientes, no paramétrica)")
+    s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("wilcoxon", cmd_wilcoxon, "Wilcoxon de rangos con signo (pareada, no paramétrica)")
+    s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
     s = nuevo("tamano-muestra", cmd_tamano_muestra, "Tamaño de muestra y potencia", archivo=False)
     s.add_argument("--prueba", required=True, choices=list(PRUEBAS_MUESTRA),
                    help="t1, pareada, t2, prop1, prop2, anova o margen")
@@ -2486,6 +3140,22 @@ def main():
     s.add_argument("--unilateral", action="store_true", help="Prueba de una cola en la dirección de la diferencia")
     s = nuevo("chi2", cmd_chi2, "Chi-cuadrada de independencia")
     s.add_argument("--fila", required=True); s.add_argument("--columna", required=True)
+    s = nuevo("prueba-proporciones", cmd_prueba_proporciones, "Prueba de 1 o 2 proporciones (exacta, Fisher o normal)",
+              archivo=False)
+    s.add_argument("archivo", nargs="?", help="CSV o Excel (o usa --eventos y --n sin archivo)")
+    s.add_argument("--col", help="Columna de resultados (dos valores, por ejemplo 1 y 0)")
+    s.add_argument("--exito", help="Valor de --col que cuenta como evento (el defecto, la falla o el éxito)")
+    s.add_argument("--grupo", help="Columna con 2 grupos para comparar 2 proporciones")
+    s.add_argument("--eventos", type=float, help="Conteo de eventos del grupo 1 (sin archivo)")
+    s.add_argument("--n", type=float, help="Tamaño del grupo 1 (sin archivo)")
+    s.add_argument("--eventos2", type=float, help="Conteo de eventos del grupo 2 (sin archivo)")
+    s.add_argument("--n2", type=float, help="Tamaño del grupo 2 (sin archivo)")
+    s.add_argument("--p0", type=float, help="Proporción objetivo (1 proporción)")
+    s.add_argument("--alfa", type=float, default=ALFA)
+    s.add_argument("--alternativa", choices=list(ALTERNATIVAS_PROP), default="distinto",
+                   help="distinto (dos colas), menor o mayor; con 2 grupos compara el primero contra el segundo")
+    s.add_argument("--metodo", choices=["exacto", "fisher", "normal"],
+                   help="Si no se da: normal cuando se cumplen las condiciones, y si no exacto (1) o Fisher (2)")
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
     s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
     s = nuevo("carta-p", cmd_carta_p, "Carta de control p (proporción de defectuosos, tamaño variable)")

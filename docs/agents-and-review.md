@@ -37,3 +37,27 @@ How work on the repository runs. The binding rules are in [CONTRIBUTING.md](../C
 * Each finding is labeled blocking, suggestion or question
 * Blocking means the PR cannot be merged until it is fixed
 * The reviewer approves only with CI green and no blocking finding open
+
+## Fixing a Green Belt's pull request
+
+* Apply the review corrections right away, in small commits, and do not wait for the Green Belt
+* Agents apply the technical and repetitive changes, such as tests, format and wording
+* What teaches a method, such as the examples of a template, is left to the Green Belt with guidance
+* Explain each correction in the PR under "Para aprender", so the Green Belt sees what changed and why
+* The Green Belt catches up afterwards: reads what changed and leaves a comment with what was clear and what was not
+* Never rewrite the history of a Green Belt's branch, and never force push it
+* The Green Belt does not merge, the owner does
+* Two review rounds are normal. More than three means the PR is too big and should be split
+
+## Working from two computers
+
+* Both computers use the same GitHub account, so everything looks like it comes from the owner. The state lives in GitHub, in the `status:` label, the assignee and the board lane, and not in what each session remembers
+* The rules live in this repository and not in the memory of a session, so every session reads the same
+* Before pushing to a branch, run `git fetch` and look at who touched it last. If it changed recently, ask first
+* One session per pull request at a time. Say in a comment on the PR that you start a round of corrections
+* The commits use the noreply email of the owner, whoever makes them
+
+## Decisions only for the owner
+
+* Changes to `conocimiento/`, ADRs, the license, GitHub settings and every merge
+* Agents prepare them and mark them for the owner, see [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.md)
