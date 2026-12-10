@@ -32,16 +32,117 @@ def leer(ruta: str) -> pd.DataFrame:
         encabezado = f.readline()
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
-    return pd.read_csv(p, sep=sep, decimal="," if sep == ";" else ".", encoding="utf-8-sig")
+    if sep == ";":
+        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
+                                          **_SIN_NA_DE_TEXTO))
+        return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
+    return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
+                                          **_SIN_NA_DE_TEXTO))
+
+
+# Only an empty cell is missing when reading. A literal "NA" or "null" stays as text, so a row made of
+# them is not mistaken for a blank line: numerico() ignores it and reports it with its file row.
+_SIN_NA_DE_TEXTO = {"keep_default_na": False, "na_values": [""]}
+
+
+def _sin_lineas_vacias(df: pd.DataFrame) -> pd.DataFrame:
+    """pandas skips blank lines and then the row number of a cell is not its line in the file. The blank
+    lines are read as empty rows and dropped here, and the others keep their number (row = index + 2)."""
+    return df.dropna(how="all")
+
+
+# Cells ignored while reading numbers and warnings about the file, reported in the output of every
+# command that reads a file (issue #45): the agent reads the --json output, not stderr.
+_IGNORADAS: dict[tuple, dict] = {}
+_AVISOS_LECTURA: dict[str, str] = {}  # column -> warning
+_COLUMNAS_USADAS: set[str] = set()
+MAX_DETALLE_IGNORADAS = 50
+MAX_LARGO_VALOR = 40  # a free text cell is cut, so one long cell cannot fill the output 50 times
+
+_MILES_CON_PUNTO = r"[-+]?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?"  # 0.125 cannot be a thousands number
+
+
+def _columna_europea(s: pd.Series, nombre: str) -> pd.Series:
+    """Column of a ';' CSV, read as text. Decimal commas become dots when most cells are numbers, and
+    text cells (for example "n/d") stay as they are so they can be reported. A cell such as "1.200"
+    may use the dot as a thousands separator, and is read as 1.2: it is warned about, not guessed.
+    Limit: a group column that mixes labels such as "1,5" with text labels would have "1,5" renamed "1.5"."""
+    celdas = s.dropna().astype(str).str.strip()
+    if len(celdas) == 0:
+        return s
+    normal = celdas.str.replace(",", ".", regex=False)
+    numerica = pd.to_numeric(normal, errors="coerce").notna()
+    if numerica.mean() <= 0.5:
+        return s  # a text column such as a group name: leave it alone
+    miles = celdas[celdas.str.fullmatch(_MILES_CON_PUNTO)]
+    if len(miles):
+        filas = ", ".join(str(int(i) + 2) for i in miles.index[:5])
+        _AVISOS_LECTURA[nombre] = (
+            f"{len(miles)} celdas de '{nombre}' parecen usar punto como separador de miles (filas {filas}"
+            f"{', ...' if len(miles) > 5 else ''}). Con coma decimal el punto se lee como decimal, así que "
+            "'1.200' se lee como 1.2. Revisa esas celdas con quien captó los datos.")
+    limpia = s.map(lambda v: v.strip().replace(",", ".") if isinstance(v, str) else v)
+    es_numero = pd.to_numeric(limpia, errors="coerce").notna()
+    if (es_numero | s.isna()).all():
+        return pd.to_numeric(limpia)
+    return s.where(~es_numero, limpia)  # numeric cells get the dot, text cells stay as they were
+
+
+def _recortar(valor: str) -> str:
+    return valor if len(valor) <= MAX_LARGO_VALOR else valor[:MAX_LARGO_VALOR] + "..."
+
+
+def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
+    """Numbers of a column. Text and blanks become NaN. The text "inf" or "-inf" becomes infinity,
+    which is not a measurement and breaks every statistic: it is dropped like a blank, with a warning
+    (unless the caller already warns about every ignored value). Every ignored cell is kept in
+    _IGNORADAS with its file row and its value, for the output of the command."""
+    _COLUMNAS_USADAS.add(str(s.name))
+    n = pd.to_numeric(s, errors="coerce")
+    infinitos = int(np.isinf(n).sum())
+    if infinitos and avisar:
+        print(f"Aviso: {infinitos} valores infinitos en '{s.name}' se ignoraron.", file=sys.stderr)
+    malos = (n.isna() | np.isinf(n)).to_numpy()
+    for idx, valor in zip(s.index[malos], s[malos]):
+        fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx  # row 1 of the file is the header
+        _IGNORADAS[(s.name, fila)] = {"columna": str(s.name), "fila": fila,
+                                      "valor": None if pd.isna(valor) else _recortar(str(valor))}
+    return n.where(np.isfinite(n))
+
+
+def informe_lectura(res: dict) -> dict:
+    """Adds to a result what was ignored or doubtful while reading the file."""
+    filas = sorted(_IGNORADAS.values(), key=lambda d: (str(d["columna"]), isinstance(d["fila"], str), d["fila"]
+                                                       if isinstance(d["fila"], int) else 0, str(d["fila"])))
+    res["filas_ignoradas"] = {
+        "cantidad": len(filas),
+        "detalle": filas[:MAX_DETALLE_IGNORADAS],
+        "nota": "fila es el número de fila del archivo (la fila 1 es el encabezado); valor null es una celda en blanco o con NA, n/a o null. Los valores largos se cortan a 40 caracteres. "
+                "Revisa estas filas antes de interpretar el resultado.",
+    }
+    if len(filas) > MAX_DETALLE_IGNORADAS:
+        res["filas_ignoradas"]["detalle_truncado"] = f"se muestran las primeras {MAX_DETALLE_IGNORADAS}"
+    avisos = [m for c, m in _AVISOS_LECTURA.items() if c in _COLUMNAS_USADAS]
+    if avisos:
+        res["avisos_lectura"] = avisos
+    return res
+
+
+def registrar_vacias(df: pd.DataFrame, columnas) -> None:
+    """Blank cells that a command drops without converting the column to numbers (a part, an appraiser, a
+    category): they are reported like any other ignored cell."""
+    for c in columnas:
+        _COLUMNAS_USADAS.add(str(c))
+        for idx in df.index[df[c].isna()]:
+            fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx
+            _IGNORADAS.setdefault((c, fila), {"columna": str(c), "fila": fila, "valor": None})
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
     if nombre not in df.columns:
         sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
-    s = pd.to_numeric(df[nombre], errors="coerce")
-    # The text "inf" becomes infinity, which is not a measurement and breaks every statistic:
-    # it is dropped like a blank, with the same warning.
-    s = s.where(np.isfinite(s))
+    # "inf" is dropped like a blank, with the same warning below.
+    s = numerico(df[nombre], avisar=False)
     faltantes = int(s.isna().sum())
     if faltantes:
         print(f"Aviso: {faltantes} valores vacíos, no numéricos o infinitos en '{nombre}' se ignoraron.", file=sys.stderr)
@@ -190,6 +291,24 @@ def prueba_normalidad(x: np.ndarray) -> dict:
     return res
 
 
+def normalidad_supuesto(x) -> dict:
+    """Normality verdict for the assumption of a test: the same rule as prueba_normalidad, reduced to what
+    the Green Belt reads (verdict, both p values and the conclusion). Issue #40."""
+    n = prueba_normalidad(np.asarray(x, dtype=float))
+    return {k: n[k] for k in ("veredicto", "anderson_darling_p", "shapiro_p", "conclusion") if k in n}
+
+
+def normalidad_residuos(residuos, y) -> dict:
+    """Normality of residuals. A fit with residuals at rounding noise (a perfect fit) has no residuals to test:
+    the noise of 1e-15 would be tested and reported as "no concluyente", which means nothing."""
+    residuos = np.asarray(residuos, dtype=float)
+    escala = float(np.max(np.abs(np.asarray(y, dtype=float)))) if len(residuos) else 0.0
+    if len(residuos) and float(np.max(np.abs(residuos))) <= 1e-9 * max(escala, 1e-300):
+        return {"veredicto": None, "conclusion": "No aplica: los residuos son casi cero (ajuste perfecto), "
+                "así que no hay nada que probar. Revisa que el modelo no sea un ajuste trivial"}
+    return normalidad_supuesto(residuos)
+
+
 # ------------------------------------------------------------------ comandos
 def cmd_resumen(a):
     x = columna(leer(a.archivo), a.col)
@@ -207,14 +326,15 @@ def cmd_normalidad(a):
 
 def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[float, str]:
     if subgrupo:
-        g = df[[subgrupo, col]].dropna().groupby(subgrupo)[col]
+        registrar_vacias(df, [subgrupo])
+        g = pd.DataFrame({subgrupo: df[subgrupo], col: numerico(df[col], avisar=False)}).dropna().groupby(subgrupo)[col]
         ss = sum(((v - v.mean()) ** 2).sum() for _, v in g)
         gl = sum(len(v) - 1 for _, v in g)
         if gl == 0:
             sys.exit(f"Error: cada subgrupo de '{subgrupo}' tiene un solo dato y no se puede estimar la "
                      "desviación dentro de subgrupos. Revisa la columna de subgrupo o no la uses.")
         return math.sqrt(ss / gl), "desviación agrupada (pooled) de subgrupos"
-    x = pd.to_numeric(df[col], errors="coerce").dropna().values
+    x = numerico(df[col], avisar=False).dropna().values
     mr = np.abs(np.diff(x))
     return mr.mean() / 1.128, "rango móvil promedio / d2 (1.128)"
 
@@ -243,6 +363,8 @@ def cmd_capacidad(a):
         return capacidad_box_cox(a)
     if getattr(a, "lambda_", None) is not None:
         sys.exit("Error: --lambda solo se usa con --transformacion box-cox")
+    if getattr(a, "lambda_metodo", None) not in (None, METODO_LAMBDA_ML):
+        sys.exit("Error: --lambda-metodo solo se usa con --transformacion box-cox")
     if getattr(a, "percentiles", None):
         return capacidad_percentiles(a)
     df = leer(a.archivo)
@@ -290,6 +412,10 @@ SUGERENCIA_NO_NORMAL = ("La normalidad no está verificada, así que Cp, Cpk, Pp
                         "estar equivocados, sobre todo en las colas. Calcula la capacidad también con "
                         "--transformacion box-cox o con --percentiles (método ISO 22514-2) y compara.")
 LAMBDA_MIN, LAMBDA_MAX = -5.0, 5.0  # Minitab searches lambda in [-5, 5]
+METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB = "max-verosimilitud", "minitab"
+# Rounded values that Minitab lists as common in "Methods and formulas for Box-Cox Transformation"
+# (table "Common lambda values": 2, 0.5, 0, -0.5, -1).
+LAMBDAS_REDONDEADOS = (2.0, 0.5, 0.0, -0.5, -1.0)
 N_MIN_NO_NORMAL = 100  # Minitab Assistant, Capability Analysis guidelines: at least 100 data points
 # Tail probabilities of the ISO method: Φ(-3) and Φ(3), the 0.135 % and 99.865 % points. With a
 # normal distribution P99.865 - P50 = 3σ exactly, so the method gives the classic Pp and Ppk.
@@ -390,6 +516,66 @@ def lambda_box_cox(x: np.ndarray) -> tuple[float, list]:
     return lam, [bajo, alto]
 
 
+def lambda_minitab(x: pd.Series, subgrupo: pd.Series | None) -> tuple[float, list, float | None]:
+    """λ that minimizes the within sigma of the standardized Box-Cox values, as Minitab documents.
+
+    Source: Minitab, "Methods and formulas for Box-Cox Transformation" (support.minitab.com, Stat >
+    Control Charts > Box-Cox Transformation) and "All statistics and graphs for Box-Cox Transformation".
+    * Optimal λ is the value in [-5, 5] that minimizes σ of Z_i = (Y^λ - 1) / (λ G^(λ-1)), or
+      Z_i = G ln Y when λ = 0, with G the geometric mean. σ is the pooled standard deviation for
+      subgroups and the average moving range / d2 for individual values. Dividing σ by the constants
+      c4 or d2 does not depend on λ, so it does not move the minimum and is left out of the search.
+    * "If an appropriate rounded value for λ falls within the confidence interval, then you can use the
+      rounded value": the rounded candidates are the ones in the table of common values (LAMBDAS_REDONDEADOS).
+    Not documented by Minitab, so chosen here (see the PR): (1) the confidence interval, taken as the
+    profile likelihood cut with σ in place of the ML sigma: ln σ(λ) <= ln σ(λ̂) + χ²(0.95, 1) / (2 n),
+    since the log likelihood of Z is -n ln σ(λ) + constant (Box and Cox 1964); (2) with several rounded
+    values inside the interval, the one closest to the optimal λ.
+    Returns the optimal λ, its interval and the rounded value (None when no candidate falls inside).
+    """
+    from scipy import optimize
+    y = x.values
+    n = len(y)
+    ln_g = float(np.log(y).mean())
+    g = math.exp(ln_g)
+    xg = y / g
+    if subgrupo is not None:
+        codigos, _ = pd.factorize(subgrupo.values)
+        ok = codigos >= 0  # factorize marks blanks with -1, the same rows sigma_dentro drops
+        codigos, xg_s = codigos[ok], xg[ok]
+        cuenta = np.bincount(codigos)
+        gl = int((cuenta - 1).sum())
+        if gl == 0:
+            sys.exit("Error: cada subgrupo tiene un solo dato y no se puede estimar la "
+                     "desviación dentro de subgrupos. Revisa la columna de subgrupo o no la uses.")
+
+    def ln_sigma(lam):
+        # Z = G * boxcox(x / G) plus a constant, and a constant does not change sigma; G scales every λ equally.
+        z = np.log(xg) if lam == 0 else np.expm1(lam * np.log(xg)) / lam
+        if subgrupo is not None:
+            zs = z[ok]
+            medias = np.bincount(codigos, zs) / cuenta
+            s = math.sqrt(((zs - medias[codigos]) ** 2).sum() / gl)
+        else:
+            s = float(np.abs(np.diff(z)).mean())
+        # sigma 0 (all values equal after the transformation) is never the minimum we want
+        return math.log(s) if s > 0 and math.isfinite(s) else math.inf
+
+    rejilla = np.linspace(LAMBDA_MIN, LAMBDA_MAX, 2001)
+    valores = np.array([ln_sigma(l) for l in rejilla])
+    k = int(np.argmin(valores))
+    a_, b_ = rejilla[max(k - 1, 0)], rejilla[min(k + 1, len(rejilla) - 1)]
+    opt = optimize.minimize_scalar(ln_sigma, bounds=(a_, b_), method="bounded", options={"xatol": 1e-10})
+    lam, ln_min = float(opt.x), float(opt.fun)
+    corte = ln_min + stats.chi2.ppf(0.95, 1) / (2 * n)
+    h = lambda l: ln_sigma(l) - corte  # noqa: E731
+    bajo = optimize.brentq(h, LAMBDA_MIN, lam) if h(LAMBDA_MIN) > 0 > h(lam) else None
+    alto = optimize.brentq(h, lam, LAMBDA_MAX) if h(LAMBDA_MAX) > 0 > h(lam) else None
+    dentro = [c for c in LAMBDAS_REDONDEADOS if (bajo is None or c >= bajo) and (alto is None or c <= alto)]
+    redondeado = min(dentro, key=lambda c: abs(c - lam)) if dentro else None
+    return lam, [bajo, alto], redondeado
+
+
 def capacidad_box_cox(a):
     """Capability on Box-Cox transformed data (Minitab, "Methods and formulas for Normal Capability
     Analysis" with the Box-Cox transformation option; Montgomery, Introduction to Statistical Quality
@@ -422,10 +608,23 @@ def capacidad_box_cox(a):
                      "o usa --percentiles.")
     if a.lambda_ is not None and not LAMBDA_MIN <= a.lambda_ <= LAMBDA_MAX:
         sys.exit(f"Error: --lambda debe estar entre {LAMBDA_MIN:g} y {LAMBDA_MAX:g}")
+    metodo_lambda = getattr(a, "lambda_metodo", None) or METODO_LAMBDA_ML
+    if getattr(a, "lambda_metodo", None) is not None and a.lambda_ is not None:
+        sys.exit("Error: --lambda fija el valor de λ y no se combina con --lambda-metodo; usa solo una de las dos")
     g_media = math.exp(np.log(x.values).mean())  # geometric mean G, see the docstring
     xg = x.values / g_media
-    lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
-    lam = lam_opt if a.lambda_ is None else a.lambda_
+    redondeado = None
+    if metodo_lambda == METODO_LAMBDA_MINITAB:
+        subg = df.loc[x.index, a.subgrupo] if a.subgrupo else None
+        lam_opt, intervalo, redondeado = lambda_minitab(x, subg)
+        lam = lam_opt if redondeado is None else redondeado
+        origen = ("método de Minitab: λ que minimiza la sigma dentro (subgrupos o rango móvil) en [-5, 5], "
+                  + (f"redondeado a {redondeado:g} porque cae dentro del intervalo de 95 %" if redondeado is not None
+                     else "sin redondear porque ningún valor común (2, 0.5, 0, -0.5, -1) cae dentro del intervalo de 95 %"))
+    else:
+        lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
+        lam = lam_opt if a.lambda_ is None else a.lambda_
+        origen = ("máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda")
     xt = pd.Series(boxcox(xg, lam), index=x.index)
     lie_t = float(boxcox(a.lie / g_media, lam)) if a.lie is not None else None
     lse_t = float(boxcox(a.lse / g_media, lam)) if a.lse is not None else None
@@ -469,7 +668,10 @@ def capacidad_box_cox(a):
     res = {
         "metodo": "Transformación Box-Cox de datos y límites con el mismo λ; índices con la normal en la escala transformada",
         "n": int(len(x)), "LIE": a.lie, "LSE": a.lse,
-        "lambda_usada": r(lam), "origen_lambda": "máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda",
+        "lambda_usada": r(lam), "metodo_lambda": "indicado con --lambda" if a.lambda_ is not None else (
+            "minitab (mínima sigma dentro)" if metodo_lambda == METODO_LAMBDA_MINITAB
+            else "máxima verosimilitud (por defecto)"),
+        "origen_lambda": origen,
         "lambda_optima": r(lam_opt),
         "intervalo_95_lambda": [r(bajo) if bajo is not None else "< -5", r(alto) if alto is not None else "> 5"],
         "lectura_lambda": "; ".join(lectura) or "el intervalo no incluye 0 ni 1",
@@ -615,6 +817,38 @@ def cmd_sigma(a):
             "Z_largo_plazo": r(z_lp, 2), "nivel_sigma_corto_plazo (Z+1.5)": r(z_lp + 1.5, 2)}
 
 
+ETIQUETA_REGLA1 = "Regla 1: fuera de los límites de control"
+ETIQUETA_REGLA2 = "Regla 2: 9 seguidos del mismo lado (se marca el punto que completa los 9)"
+
+
+def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -> None:
+    """Draw one control chart on `ax`, the same way for every chart.
+
+    `lc`, `lcs` and `lci` are a number or one value per point (limits that change with the subgroup
+    size); `lci` may be None. `fuera` and `corridas` are 0 based positions of the points that break
+    rule 1 and rule 2. Rule 1 points get a red X, rule 2 points an orange diamond, and the legend
+    says what each mark means. A point that breaks both rules gets both marks."""
+    x, valores = np.asarray(x), np.asarray(valores, dtype=float)
+
+    def linea(y, **estilo):
+        if np.ndim(y) == 0:
+            return ax.axhline(float(y), **estilo)
+        return ax.plot(x, y, drawstyle="steps-mid", **estilo)[0]
+
+    ax.plot(x, valores, "o-", ms=3, c="C0", label="Dato")
+    linea(lc, c="g", label="Línea central")
+    linea(lcs, ls="--", c="r", label="Límites de control")
+    if lci is not None:
+        linea(lci, ls="--", c="r")
+    for posiciones, estilo in ((list(corridas), dict(marker="D", ms=10, mfc="none", mec="darkorange", mew=2,
+                                                     label=ETIQUETA_REGLA2)),
+                               (list(fuera), dict(marker="X", ms=9, c="red", label=ETIQUETA_REGLA1))):
+        if posiciones:
+            ax.plot(x[posiciones], valores[posiciones], ls="none", **estilo)
+    ax.set_title(titulo)
+    ax.legend(fontsize=8, loc="best")
+
+
 def cmd_carta_imr(a):
     x = columna(leer(a.archivo), a.col).values
     mr = np.abs(np.diff(x))
@@ -646,14 +880,12 @@ def cmd_carta_imr(a):
         import matplotlib.pyplot as plt
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
         n = np.arange(1, len(x) + 1)
-        ax1.plot(n, x, "o-", ms=3)
-        for y, e in ((lc, "-"), (lcs, "--"), (lci, "--")):
-            ax1.axhline(y, ls=e, c="r" if e == "--" else "g")
-        ax1.set_title(f"Carta I: {a.col}")
-        ax2.plot(n[1:], mr, "o-", ms=3)
-        ax2.axhline(mrb, c="g"); ax2.axhline(mr_lcs, ls="--", c="r")
-        ax2.set_title("Carta MR")
+        # The text output counts points from 1 and each moving range by its second point (2 and up).
+        dibujar_carta(ax1, n, x, lc, lcs, lci, f"Carta I: {a.col}",
+                      fuera=[f["punto"] - 1 for f in fuera], corridas=[p - 1 for p in corridas])
+        dibujar_carta(ax2, n[1:], mr, mrb, mr_lcs, None, "Carta MR", fuera=[p - 2 for p in mr_fuera])
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
         res["grafica"] = a.grafica
     return res
 
@@ -758,7 +990,8 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
     for c in (col, subgrupo):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
-    datos = pd.DataFrame({"g": df[subgrupo], "y": pd.to_numeric(df[col], errors="coerce")})
+    registrar_vacias(df, [subgrupo])
+    datos = pd.DataFrame({"g": df[subgrupo], "y": numerico(df[col], avisar=False)})
     faltantes = int(datos.isna().any(axis=1).sum())
     if faltantes:
         print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
@@ -847,11 +1080,12 @@ def carta_xbar(a, tipo: str) -> dict:
     def de(i, carta, lim_):
         return por_n[int(tamanos[i])][carta][lim_]
 
-    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(m, 6)} for i, m in enumerate(medias)
-                  if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
-    corridas = [etiquetas[i] for i in corridas_mismo_lado(medias, media_global)]
-    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(d, 6)} for i, d in enumerate(disp)
-                  if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    xbar_pos = [i for i, m in enumerate(medias) if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
+    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(medias[i], 6)} for i in xbar_pos]
+    corridas_pos = corridas_mismo_lado(medias, media_global)
+    corridas = [etiquetas[i] for i in corridas_pos]
+    disp_pos = [i for i, d in enumerate(disp) if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(disp[i], 6)} for i in disp_pos]
     nombre_disp = "R" if tipo == "R" else "S"
     if len(por_n) == 1:
         lim = next(iter(por_n.values()))
@@ -895,13 +1129,12 @@ def carta_xbar(a, tipo: str) -> dict:
         import matplotlib.pyplot as plt
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
         i = np.arange(1, len(grupos) + 1)
-        for ax, valores, carta, titulo in ((ax1, medias, "Xbar", f"Carta Xbar: {a.col}"),
-                                           (ax2, disp, tipo, f"Carta {nombre_disp}")):
-            ax.plot(i, valores, "o-", ms=3)
-            ax.plot(i, [de(j, carta, "LC") for j in range(len(i))], c="g", drawstyle="steps-mid")
-            for lim_ in ("LCS", "LCI"):
-                ax.plot(i, [de(j, carta, lim_) for j in range(len(i))], ls="--", c="r", drawstyle="steps-mid")
-            ax.set_title(titulo)
+        for ax, valores, carta, titulo, fuera_pos, corridas_en in (
+                (ax1, medias, "Xbar", f"Carta Xbar: {a.col}", xbar_pos, corridas_pos),
+                (ax2, disp, tipo, f"Carta {nombre_disp}", disp_pos, [])):
+            por_punto = {lim_: [de(j, carta, lim_) for j in range(len(i))] for lim_ in ("LC", "LCS", "LCI")}
+            dibujar_carta(ax, i, valores, por_punto["LC"], por_punto["LCS"], por_punto["LCI"], titulo,
+                          fuera=fuera_pos, corridas=corridas_en)
         ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
         plt.close(fig)
@@ -918,13 +1151,19 @@ def cmd_carta_xbar_s(a):
 
 
 def cmd_gage_rr(a):
-    df = leer(a.archivo)[[a.parte, a.operador, a.medicion]].dropna()
-    df[a.medicion] = pd.to_numeric(df[a.medicion], errors="coerce")
+    df = leer(a.archivo)[[a.parte, a.operador, a.medicion]]
+    registrar_vacias(df, [a.parte, a.operador])
+    df = df.dropna(subset=[a.parte, a.operador])
+    df[a.medicion] = numerico(df[a.medicion])
+    antes = len(df)
     df = df.dropna()
+    ignoradas = antes - len(df)
     p, o = df[a.parte].nunique(), df[a.operador].nunique()
     reps = df.groupby([a.parte, a.operador]).size()
     if reps.nunique() != 1 or reps.iloc[0] < 2:
-        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2).")
+        extra = (f" Se ignoraron {ignoradas} mediciones no numéricas o infinitas, y eso pudo desbalancear el estudio."
+                 if ignoradas else "")
+        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)." + extra)
     rep = int(reps.iloc[0])
     y = df[a.medicion]
     gm = y.mean()
@@ -1094,24 +1333,55 @@ def cmd_kappa(a):
       pairing them would make kappa depend on the row order
     * All appraisers vs standard: % of parts where every rating equals the standard, and the mean of
       the per trial kappas of every appraiser against the standard (Minitab, same source)
-    Trials are numbered in file order within each part and appraiser. The study must be balanced.
+    Trials: with --ensayo the trial number of each rating comes from that column, so the result does not
+    depend on the row order (Minitab asks for the trial column too). Without it, trials are numbered in
+    file order within each part and appraiser, and the per trial kappas against the standard can change
+    when the rows are shuffled (a warning says so). The study must be balanced.
     """
     df = leer(a.archivo)
-    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else [])
+    ensayo = getattr(a, "ensayo", None)
+    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else []) + ([ensayo] if ensayo else [])
     for c in cols:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    # Always runs, with or without --ensayo or --estandar: the same column cannot play two roles.
+    if len(set(cols)) != len(cols):
+        sys.exit("Error: parte, evaluador, resultado, estándar y ensayo deben ser columnas distintas.")
     df = df[cols].copy()
-    vacias = df[[a.parte, a.evaluador, a.resultado]].isna().any(axis=1)
+    obligatorias = [a.parte, a.evaluador, a.resultado] + ([ensayo] if ensayo else [])
+    registrar_vacias(df, obligatorias)
+    vacias = df[obligatorias].isna().any(axis=1)
     if vacias.all():
-        sys.exit("Error: no hay filas completas con parte, evaluador y resultado.")
+        sys.exit("Error: no hay filas completas con parte, evaluador y resultado"
+                 + (" y ensayo." if ensayo else "."))
     if vacias.any():
-        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador o resultado vacío se ignoraron.",
-              file=sys.stderr)
+        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador, resultado"
+              f"{' o ensayo' if ensayo else ''} vacío se ignoraron.", file=sys.stderr)
     df = df[~vacias].copy()
     for c in cols:
         df[c] = df[c].map(lambda v: v if pd.isna(v) else etiqueta(v))
-    df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+    avisos_ensayo: list = []  # kept out of "alertas": it is a warning about the input, not a finding
+    if ensayo:
+        # The trial number comes from the file, so shuffling the rows changes nothing.
+        repetidos = df[df.duplicated([a.parte, a.evaluador, ensayo], keep=False)]
+        if len(repetidos):
+            casos = repetidos.groupby([a.parte, a.evaluador, ensayo]).apply(
+                lambda g: f"parte {g.name[0]}, evaluador {g.name[1]}, ensayo {g.name[2]} "
+                          f"(filas del archivo: {', '.join(str(int(i) + 2) for i in g.index[:5])})",
+                include_groups=False)
+            lista = "; ".join(casos[:10]) + (f"; y {len(casos) - 10} más" if len(casos) > 10 else "")
+            sys.exit("Error: un evaluador repite el mismo número de ensayo en la misma parte: " + lista
+                     + ". Cada calificación necesita un ensayo distinto; corrige la columna "
+                     f"'{ensayo}'.")
+        df["_ensayo"] = df[ensayo]
+    else:
+        df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+        if df.groupby([a.parte, a.evaluador]).size().max() > 1:
+            aviso = ("No se dio --ensayo: el orden de las filas del archivo define el número de ensayo de cada "
+                     "calificación. Si el orden cambia, el kappa contra el estándar puede cambiar. "
+                     "Agrega una columna de ensayo y usa --ensayo.")
+            avisos_ensayo.append(aviso)
+            print(f"Aviso: {aviso}", file=sys.stderr)
     parecidas = etiquetas_parecidas(list(df[a.resultado]) + (list(df[a.estandar].dropna()) if a.estandar else []))
     aviso_etiquetas = None
     if parecidas:
@@ -1127,12 +1397,27 @@ def cmd_kappa(a):
     if reps.nunique() != 1:
         # The expected count is the most common one; ties go to the larger count.
         esperado = int(reps.value_counts().sort_index(ascending=False).idxmax())
-        malas = [f"parte {p}, evaluador {e}: {n}" for (p, e), n in reps.items() if n != esperado]
+        # With --ensayo the message also names the trial numbers each appraiser has on that part.
+        con_ensayos = df.groupby([a.parte, a.evaluador])["_ensayo"].agg(lambda s: sorted(s, key=str)) if ensayo else {}
+        malas = [f"parte {p}, evaluador {e}: {n}"
+                 + (f" (ensayos {', '.join(map(str, con_ensayos[(p, e)]))})" if ensayo and n else "")
+                 for (p, e), n in reps.items() if n != esperado]
         lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
         sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
                  f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
-                 "Revisa calificaciones faltantes o repetidas.")
+                 "Revisa calificaciones faltantes o repetidas."
+                 + (f" Se ignoraron {int(vacias.sum())} filas con parte, evaluador o resultado vacío (filas del archivo: "
+                    f"{', '.join(str(int(i) + 2) for i in vacias.index[vacias][:10])})." if vacias.any() else ""))
     ensayos = int(reps.iloc[0])
+    if ensayo:
+        # Every part and appraiser must carry the same trial numbers, or the trials are not comparable.
+        juegos = df.groupby([a.parte, a.evaluador])["_ensayo"].agg(frozenset)
+        if juegos.nunique() != 1:
+            esperado = juegos.value_counts().idxmax()
+            malas = [f"parte {p}, evaluador {e}: {sorted(j, key=str)}" for (p, e), j in juegos.items()
+                     if j != esperado]
+            sys.exit("Error: todos los evaluadores deben tener los mismos números de ensayo en cada parte. "
+                     f"Se esperaba {sorted(esperado, key=str)} y hay otros en: " + "; ".join(malas[:10]) + ".")
     categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
 
     estandar = None
@@ -1165,6 +1450,8 @@ def cmd_kappa(a):
     res: dict = {"diseno": {"partes": len(partes), "evaluadores": len(evaluadores), "ensayos": ensayos,
                             "categorias": categorias, "con_estandar": bool(a.estandar)}}
     alertas = [aviso_etiquetas] if aviso_etiquetas else []
+    if avisos_ensayo:
+        res["aviso_ensayo"] = avisos_ensayo[0]
     # Owner's rule (issue #55, decided 2026-12-09): the system is NOT acceptable when any appraiser has
     # kappa < 0.7, even if the global kappa is acceptable. It counts, per appraiser: kappa against the
     # standard (only with a standard) and kappa within themselves (repeatability, with or without
@@ -1273,7 +1560,8 @@ def cmd_prueba_t(a):
                 "t": r(t), "p": r(p, 6), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
     if not a.grupo:
         sys.exit("Error: usa --objetivo (1 muestra) o --grupo (2 muestras)")
-    grupos = {k: pd.to_numeric(v, errors="coerce").dropna() for k, v in df.groupby(a.grupo)[a.col]}
+    registrar_vacias(df, [a.grupo])
+    grupos = {k: numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     if len(grupos) != 2:
         sys.exit(f"Error: --grupo debe tener exactamente 2 niveles; tiene {list(grupos)}. Usa 'anova' para 3 o más.")
     (n1, g1), (n2, g2) = grupos.items()
@@ -1284,29 +1572,35 @@ def cmd_prueba_t(a):
             "grupos": {str(n1): {"n": len(g1), "media": r(g1.mean()), "desv": r(g1.std())},
                        str(n2): {"n": len(g2), "media": r(g2.mean()), "desv": r(g2.std())}},
             "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
-            "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r(u_p, 6)}
+            "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r(u_p, 6),
+            "normalidad_por_grupo": {str(n1): normalidad_supuesto(g1), str(n2): normalidad_supuesto(g2)}}
 
 
 def cmd_pareada(a):
-    df = leer(a.archivo)[[a.antes, a.despues]].apply(pd.to_numeric, errors="coerce").dropna()
+    df = leer(a.archivo)[[a.antes, a.despues]].apply(numerico).dropna()
     d = df[a.despues] - df[a.antes]
     t, p = stats.ttest_rel(df[a.despues], df[a.antes])
     w_p = stats.wilcoxon(d).pvalue if len(d) > 5 else None
     return {"tipo": "t pareada", "H0": "la diferencia media es 0", "n": int(len(d)),
             "media_antes": r(df[a.antes].mean()), "media_despues": r(df[a.despues].mean()),
             "diferencia_media (después-antes)": r(d.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
-            "wilcoxon_p (no paramétrica)": r(w_p, 6)}
+            "wilcoxon_p (no paramétrica)": r(w_p, 6),
+            "normalidad_diferencias": normalidad_supuesto(d)}
 
 
 def cmd_anova(a):
     df = leer(a.archivo)
-    grupos = {str(k): pd.to_numeric(v, errors="coerce").dropna() for k, v in df.groupby(a.grupo)[a.col]}
+    registrar_vacias(df, [a.grupo])
+    grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     f, p = stats.f_oneway(*grupos.values())
     return {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
             "F": r(f), "p": r(p, 6), "decision": decision(p),
             "levene_p (varianzas iguales)": r(stats.levene(*grupos.values()).pvalue),
-            "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6)}
+            "kruskal_wallis_p (no paramétrica)": r(stats.kruskal(*grupos.values()).pvalue, 6),
+            "normalidad_residuos": normalidad_residuos(
+                np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
+                np.concatenate([v.to_numpy() for v in grupos.values()]))}
 
 
 # ------------------------------------------------- tamaño de muestra y potencia
@@ -1554,6 +1848,7 @@ def cmd_tamano_muestra(a):
 
 def cmd_chi2(a):
     df = leer(a.archivo)
+    registrar_vacias(df, [a.fila, a.columna])  # crosstab drops a row with an empty cell without a word
     tabla = pd.crosstab(df[a.fila], df[a.columna])
     chi, p, gl, esperados = stats.chi2_contingency(tabla)
     res = {"tipo": "chi-cuadrada de independencia", "H0": f"'{a.fila}' y '{a.columna}' son independientes",
@@ -1565,7 +1860,7 @@ def cmd_chi2(a):
 
 def cmd_regresion(a):
     import statsmodels.api as sm
-    df = leer(a.archivo)[[a.y, *a.x]].apply(pd.to_numeric, errors="coerce").dropna()
+    df = leer(a.archivo)[[a.y, *a.x]].apply(numerico).dropna()
     modelo = sm.OLS(df[a.y], sm.add_constant(df[a.x])).fit()
     coef = [{"termino": k, "coef": r(modelo.params[k]), "p": r(modelo.pvalues[k], 6),
              "significativo": bool(modelo.pvalues[k] < ALFA)} for k in modelo.params.index]
@@ -1573,7 +1868,7 @@ def cmd_regresion(a):
            "ecuacion": f"{a.y} = " + " + ".join(f"{r(modelo.params[k])}·{k}" if k != "const" else f"{r(modelo.params[k])}"
                                                  for k in modelo.params.index),
            "R2": r(modelo.rsquared), "R2_ajustado": r(modelo.rsquared_adj), "p_modelo": r(modelo.f_pvalue, 6),
-           "coeficientes": coef, "normalidad_residuos": prueba_normalidad(modelo.resid.values)["conclusion"]}
+           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(modelo.resid.values, df[a.y].values)["conclusion"]}
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
         res["correlacion_pearson"] = {"r": r(rr), "p": r(pr, 6)}
@@ -1686,7 +1981,7 @@ def _doe_codificar(df: pd.DataFrame, factores: list[str]) -> tuple[pd.DataFrame,
     """Codes each factor to -1, 0, +1 with (x - middle) / half range. Already coded columns stay the same."""
     codigos, conversion = pd.DataFrame(index=df.index), {}
     for f in factores:
-        x = pd.to_numeric(df[f], errors="coerce")
+        x = numerico(df[f], avisar=False)
         if x.isna().any():
             sys.exit(f"Error: el factor '{f}' tiene celdas vacías o no numéricas. Usa -1 y +1 (y 0 para puntos "
                      "centrales) o los valores numéricos de los niveles.")
@@ -1727,8 +2022,7 @@ def cmd_doe(a):
     for c in [*factores, a.y]:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
-    y = pd.to_numeric(df[a.y], errors="coerce")
-    y = y.where(np.isfinite(y))  # "inf" is not a measurement: it is dropped like a blank
+    y = numerico(df[a.y], avisar=False)  # "inf" is dropped like a blank, with the warning below
     faltantes = int(y.isna().sum())
     if faltantes:
         print(f"Aviso: {faltantes} {'corrida' if faltantes == 1 else 'corridas'} con respuesta vacía, no numérica o infinita en '{a.y}' {'se ignoró' if faltantes == 1 else 'se ignoraron'}.",
@@ -1956,7 +2250,8 @@ def cmd_pareto(a):
     if pd.api.types.is_float_dtype(categoria) and (categoria.dropna() % 1 == 0).all():
         categoria = categoria.astype("Int64")
     categoria = categoria.astype("string").str.strip().replace("", pd.NA)
-    cantidad = pd.to_numeric(df[a.cantidad], errors="coerce") if a.cantidad else pd.Series(1, index=df.index)
+    registrar_vacias(pd.DataFrame({a.categoria: categoria}), [a.categoria])
+    cantidad = numerico(df[a.cantidad], avisar=False) if a.cantidad else pd.Series(1, index=df.index)
     validas = categoria.notna() & cantidad.notna()
     ignoradas = int((~validas).sum())
     if ignoradas:
@@ -1974,7 +2269,7 @@ def cmd_pareto(a):
     # Incluye la categoría con la que se alcanza el 80 %.
     hasta_80 = int((acumulado < 80 - 1e-9).sum()) + 1
     numero = lambda v: int(v) if float(v).is_integer() else r(v)
-    res = {"total": numero(total), "filas_ignoradas": ignoradas,
+    res = {"total": numero(total),
            "tabla": [{"categoria": str(k), "conteo": numero(v), "pct": r(pct[k], 2),
                       "pct_acumulado": r(acumulado[k], 2)} for k, v in totales.items()],
            "categorias_hasta_80pct": [str(k) for k in totales.index[:hasta_80]]}
@@ -2015,11 +2310,8 @@ def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: b
     for c in (conteo, tamano):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
-    datos = pd.DataFrame({"c": pd.to_numeric(df[conteo], errors="coerce"),
-                          "n": pd.to_numeric(df[tamano], errors="coerce")})
-    # The text "inf" or "-inf" becomes infinity, which is not a count or a size: it is dropped like a
-    # blank, with the same warning, as columna() does (PR #38).
-    datos = datos.where(np.isfinite(datos))
+    # "inf" or "-inf" is not a count or a size: it is dropped like a blank, with the warning below.
+    datos = pd.DataFrame({"c": numerico(df[conteo], avisar=False), "n": numerico(df[tamano], avisar=False)})
     datos.index = datos.index + 1
     faltantes = int(datos.isna().any(axis=1).sum())
     if faltantes:
@@ -2073,10 +2365,11 @@ def carta_atributos(a, tipo: str) -> dict:
     def tam(x):
         return int(x) if float(x).is_integer() else r(x, 6)
 
+    fuera_pos = [i for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
     fuera = [{"muestra": muestras[i], "n": tam(n[i]), tipo: r(valores[i], 6),
-              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)}
-             for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
-    corridas = [muestras[i] for i in corridas_mismo_lado(valores, lc)]
+              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)} for i in fuera_pos]
+    corridas_pos = corridas_mismo_lado(valores, lc)
+    corridas = [muestras[i] for i in corridas_pos]
     tamanos = sorted(set(n.tolist()))
     if len(tamanos) == 1:
         carta = {"LC": r(lc, 6), "LCS": r(lcs[0], 6), "LCI": r(lci[0], 6)}
@@ -2110,11 +2403,8 @@ def carta_atributos(a, tipo: str) -> dict:
         fig, ax = plt.subplots(figsize=(10, 4))
         i = np.array(muestras)  # same labels as the text output
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-        ax.plot(i, valores, "o-", ms=3)
-        ax.axhline(lc, c="g")
-        for lim_ in (lcs, lci):
-            ax.plot(i, lim_, ls="--", c="r", drawstyle="steps-mid")
-        ax.set_title(f"Carta {tipo}: {conteo} / {tamano}")
+        dibujar_carta(ax, i, valores, lc, lcs, lci, f"Carta {tipo}: {conteo} / {tamano}",
+                      fuera=fuera_pos, corridas=corridas_pos)
         ax.set_xlabel("Muestra (fila de datos, en orden del archivo)")
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
         plt.close(fig)
@@ -2153,6 +2443,9 @@ def main():
     g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
                    help="Método de percentiles ISO 22514-2 con la distribución indicada (auto: menor Anderson-Darling)")
     s.add_argument("--lambda", dest="lambda_", type=float, help="λ fijo para Box-Cox (si no, se estima)")
+    s.add_argument("--lambda-metodo", dest="lambda_metodo", choices=[METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB],
+                   help="Cómo elegir λ en Box-Cox: max-verosimilitud (por defecto) o minitab (mínima sigma dentro de "
+                        "subgrupos, redondeado a un valor común si cae en el intervalo de 95 %%)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
     s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
     s.add_argument("--oportunidades", type=int, default=1)
@@ -2170,6 +2463,7 @@ def main():
     s = nuevo("kappa", cmd_kappa, "Concordancia por atributos (Kappa de Fleiss y Cohen)")
     s.add_argument("--parte", required=True); s.add_argument("--evaluador", required=True)
     s.add_argument("--resultado", required=True); s.add_argument("--estandar", help="Columna del valor de referencia")
+    s.add_argument("--ensayo", help="Columna con el número de ensayo de cada calificación (opcional)")
     s = nuevo("prueba-t", cmd_prueba_t, "Prueba t de 1 o 2 muestras")
     s.add_argument("--col", required=True); s.add_argument("--grupo"); s.add_argument("--objetivo", type=float)
     s = nuevo("pareada", cmd_pareada, "Prueba t pareada (antes/después)")
@@ -2219,7 +2513,15 @@ def main():
     s.add_argument("--grafica", help="Ruta PNG de salida")
 
     a = ap.parse_args()
-    salida(a.fn(a), a.json)
+    _IGNORADAS.clear()
+    _AVISOS_LECTURA.clear()
+    _COLUMNAS_USADAS.clear()
+    res = a.fn(a)
+    if getattr(a, "archivo", None) and isinstance(res, dict):
+        informe_lectura(res)
+        for aviso in res.get("avisos_lectura", []):
+            print(f"Aviso: {aviso}", file=sys.stderr)
+    salida(res, a.json)
 
 
 if __name__ == "__main__":

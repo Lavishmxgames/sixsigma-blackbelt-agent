@@ -49,11 +49,13 @@ class TestPareto(unittest.TestCase):
 
     def test_missing_values_are_ignored_with_a_warning(self):
         aviso = io.StringIO()
+        ss._IGNORADAS.clear()
         with contextlib.redirect_stderr(aviso):
             res = self.correr({"Defecto": ["A", None, "B", "A"], "Piezas": [4, 9, None, 1]},
                               cantidad="Piezas")
         self.assertEqual(res["total"], 5)
-        self.assertEqual(res["filas_ignoradas"], 2)
+        # The ignored rows are reported by informe_lectura, like in every command: file rows 3 and 4
+        self.assertEqual(ss.informe_lectura(res)["filas_ignoradas"]["cantidad"], 2)
         self.assertIn("2 filas", aviso.getvalue())
 
     def test_numeric_codes_keep_their_form_when_a_value_is_empty(self):
