@@ -17,8 +17,13 @@ TITULO = "Six Sigma Black Belt agent"
 REVISOR_DE_CARMEN = "carmelitafv-cloud"  # an issue assigned to this user goes to the lane "Carmen"
 
 
+GH = ["gh"]  # the program that runs the GitHub commands; a test replaces it with a fake one
+
+
 def gh(*args: str, tolerar: bool = False) -> str:
-    r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    # gh prints UTF-8. text=True alone decodes with the system encoding (cp1252 on Windows), which breaks
+    # accents and symbols in titles, labels and names.
+    r = subprocess.run([*GH, *args], capture_output=True, text=True, encoding="utf-8")
     if r.returncode and not tolerar:
         sys.exit(f"gh {' '.join(args[:3])} failed: {r.stderr.strip()}")
     return r.stdout
