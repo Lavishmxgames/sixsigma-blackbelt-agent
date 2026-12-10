@@ -144,7 +144,7 @@ class EnSubproceso(unittest.TestCase):
         ruta.write_text(texto, encoding="utf-8")
         args = {"capacidad": ["--col", "x", "--lie", "0", "--lse", "5", "--json"],
                 "resumen": ["--col", "x", "--json"]}[cmd]
-        return subprocess.run([sys.executable, str(SCRIPT), cmd, str(ruta), *args], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPT), cmd, str(ruta), *args], capture_output=True, encoding="utf-8")
 
     def assert_error_claro(self, p, *fragmentos):
         self.assertEqual(p.returncode, 1)
@@ -176,7 +176,7 @@ class EnSubproceso(unittest.TestCase):
         ruta = Path(self.dir.name) / "k.csv"
         ruta.write_text("parte,eval,res\n1,5,A,ok\n1,B,ok\n2,A,mal\n2,B,mal\n", encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), "kappa", str(ruta), "--parte", "parte",
-                            "--evaluador", "eval", "--resultado", "res", "--json"], capture_output=True, text=True)
+                            "--evaluador", "eval", "--resultado", "res", "--json"], capture_output=True, encoding="utf-8")
         self.assert_error_claro(p, "fila 2", "4 columnas", "encabezado tiene 3")
 
     # Cases that worked before and must keep working.
