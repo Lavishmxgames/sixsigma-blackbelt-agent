@@ -29,26 +29,80 @@ def leer(ruta: str) -> pd.DataFrame:
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
         return pd.read_excel(p)
-    # El separador se elige por el encabezado (coma, punto y coma o tabulador). La detección
-    # automática de pandas falla con archivos de una sola columna.
-    with open(p, encoding="utf-8-sig") as f:
-        encabezado = f.readline()
-    if encabezado and not encabezado.strip("\r\n"):
+    # The whole file is decoded once, so a file saved as ANSI fails here with a clear message and not with
+    # a traceback in the middle of pandas. The first line is the header.
+    try:
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            texto = f.read()
+    except UnicodeDecodeError:
+        sys.exit(f"Error: '{p.name}' no está guardado como UTF-8 (probablemente es ANSI y tiene acentos o ñ). "
+                 f"Ábrelo en Excel y usa Guardar como > CSV UTF-8, y vuelve a intentar.")
+    if not texto.strip():
+        sys.exit(f"Error: '{p.name}' está vacío. Revisa que sea el archivo correcto y que se haya guardado con datos.")
+    encabezado = texto.splitlines()[0] if texto.splitlines() else ""
+    if not encabezado.strip("\r\n"):
         # A first line without characters is read by the csv module as a header of 0 fields.
         sys.exit(f"Error: '{p.name}' empieza con una línea vacía y el encabezado debe estar en la primera línea. "
                  f"Borra esa línea y guarda el archivo de nuevo.")
-    sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
+    sep = _elegir_separador(encabezado)
+    _revisar_encabezado(p, sep)
     _revisar_primera_fila(p, sep)
     try:
         # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
         if sep == ";":
             df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
                                               **_SIN_NA_DE_TEXTO))
-            return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
-        return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
-                                              **_SIN_NA_DE_TEXTO))
+            df = pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
+        else:
+            df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
+                                                **_SIN_NA_DE_TEXTO))
     except pd.errors.ParserError as e:
         sys.exit(_mensaje_csv_malo(str(e), p.name))
+    except pd.errors.EmptyDataError:
+        sys.exit(f"Error: '{p.name}' está vacío. Revisa que sea el archivo correcto y que se haya guardado con datos.")
+    if df.empty:
+        sys.exit(f"Error: '{p.name}' solo tiene el encabezado y no tiene filas de datos. "
+                 f"Agrega las mediciones y guarda el archivo de nuevo.")
+    return df
+
+
+def _elegir_separador(encabezado: str) -> str:
+    """Separator of the header (comma, semicolon or tab). The fields are counted with the csv module, which
+    respects the quotes: in `"Peso, g";lote` the comma is inside a cell and the separator is the semicolon.
+    A tie goes to the comma, then the semicolon. With no separator at all (a one column file) it is the comma."""
+    def separadores(sep: str) -> int:
+        try:
+            return len(next(csv.reader([encabezado], delimiter=sep))) - 1
+        except (csv.Error, StopIteration):
+            return encabezado.count(sep)
+    cuentas = {sep: separadores(sep) for sep in (",", ";", "\t")}
+    mejor = max(cuentas.values())
+    return next(sep for sep, n in cuentas.items() if n == mejor) if mejor > 0 else ","
+
+
+def _revisar_encabezado(p: Path, sep: str) -> None:
+    """pandas renames a repeated header (x, x) to x, x.1 without a word, and then --col x silently reads
+    the first one. A repeated name is reported with its columns so the file can be fixed."""
+    try:
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            nombres = next(csv.reader(f, delimiter=sep), [])
+    except csv.Error:
+        return
+    vistos: dict[str, list[int]] = {}
+    for i, n in enumerate(nombres, start=1):
+        vistos.setdefault(n.strip(), []).append(i)
+    repetidos = {n: cols for n, cols in vistos.items() if len(cols) > 1}
+    if repetidos:
+        detalle = "; ".join(f"'{n}' en las columnas {', '.join(map(str, cols))}" for n, cols in repetidos.items())
+        sys.exit(f"Error: '{p.name}' repite nombres en el encabezado ({detalle}). "
+                 f"Cada columna debe tener un nombre distinto: renombra una de ellas y guarda el archivo de nuevo.")
+
+
+def exigir_columnas(df: pd.DataFrame, *nombres) -> None:
+    """Spanish exit instead of a KeyError when a column given on the command line is not in the file."""
+    for c in nombres:
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
 
 
 def _revisar_primera_fila(p: Path, sep: str) -> None:
@@ -1195,7 +1249,9 @@ def cmd_carta_xbar_s(a):
 
 
 def cmd_gage_rr(a):
-    df = leer(a.archivo)[[a.parte, a.operador, a.medicion]]
+    df = leer(a.archivo)
+    exigir_columnas(df, a.parte, a.operador, a.medicion)
+    df = df[[a.parte, a.operador, a.medicion]]
     registrar_vacias(df, [a.parte, a.operador])
     df = df.dropna(subset=[a.parte, a.operador])
     df[a.medicion] = numerico(df[a.medicion])
@@ -1604,6 +1660,7 @@ def cmd_prueba_t(a):
                 "t": r(t), "p": r(p, 6), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
     if not a.grupo:
         sys.exit("Error: usa --objetivo (1 muestra) o --grupo (2 muestras)")
+    exigir_columnas(df, a.col, a.grupo)
     registrar_vacias(df, [a.grupo])
     grupos = {k: numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     if len(grupos) != 2:
@@ -1650,6 +1707,7 @@ def cmd_pareada(a):
 
 def cmd_anova(a):
     df = leer(a.archivo)
+    exigir_columnas(df, a.col, a.grupo)
     registrar_vacias(df, [a.grupo])
     grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     f, p = stats.f_oneway(*grupos.values())
