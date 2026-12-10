@@ -2425,16 +2425,47 @@ def cmd_prueba_proporciones(a):
 
 
 def cmd_regresion(a):
+    """Least squares regression. The fit is made with x and y centered at their means and then brought back
+    to the original scale. With large x that vary little (x = 100000001 to 100000012) the raw design matrix
+    is singular for the solver and the result is false (slope 0, R2 0, p nan); the centered one is not. The
+    slopes, R2, F and residuals are the same in both, and the intercept and its standard error are
+    recovered exactly: b0 = mean(y) + b0_c - sum(b_j mean(x_j)), with variance c'Cov c, c = (1, -mean(x))."""
     import statsmodels.api as sm
     df = leer(a.archivo)[[a.y, *a.x]].apply(numerico).dropna()
-    modelo = sm.OLS(df[a.y], sm.add_constant(df[a.x])).fit()
-    coef = [{"termino": k, "coef": r(modelo.params[k]), "p": r(modelo.pvalues[k], 6),
-             "significativo": bool(modelo.pvalues[k] < ALFA)} for k in modelo.params.index]
-    res = {"tipo": "regresión lineal (mínimos cuadrados)", "n": int(modelo.nobs),
-           "ecuacion": f"{a.y} = " + " + ".join(f"{r(modelo.params[k])}·{k}" if k != "const" else f"{r(modelo.params[k])}"
-                                                 for k in modelo.params.index),
-           "R2": r(modelo.rsquared), "R2_ajustado": r(modelo.rsquared_adj), "p_modelo": r(modelo.f_pvalue, 6),
-           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(modelo.resid.values, df[a.y].values)["conclusion"]}
+    n, k = len(df), len(a.x)
+    if n <= k + 1:
+        sys.exit(f"Error: hay {n} datos completos y el modelo tiene {k + 1} coeficientes: se necesitan más datos "
+                 "que coeficientes para ajustar la regresión y probarla.")
+    medias_x, media_y = df[a.x].mean(), float(df[a.y].mean())
+    xc = df[a.x] - medias_x
+    sin_variacion = [c for c in a.x if float(xc[c].abs().max()) == 0.0]
+    if sin_variacion or float((df[a.y] - media_y).abs().max()) == 0.0:
+        quien = ", ".join(f"'{c}'" for c in sin_variacion) if sin_variacion else f"'{a.y}'"
+        sys.exit(f"Error: {quien} tiene todos los valores iguales: sin variación no se puede ajustar la regresión.")
+    escalada = np.column_stack([np.ones(n), (xc / xc.std()).to_numpy(dtype=float)])
+    if np.linalg.matrix_rank(escalada) < k + 1:
+        sys.exit("Error: las columnas X son colineales (una es combinación de las otras) y el modelo no se puede "
+                 "ajustar. Quita una de las X repetidas o que dependen de otras.")
+    centrado = sm.OLS(df[a.y] - media_y, sm.add_constant(xc, has_constant="add")).fit()
+    pendientes = centrado.params[a.x]
+    b0 = media_y + float(centrado.params["const"]) - float((medias_x * pendientes).sum())
+    c = np.concatenate([[1.0], -medias_x.to_numpy(dtype=float)])
+    ee0 = math.sqrt(max(float(c @ centrado.cov_params().to_numpy() @ c), 0.0))
+    if ee0 > 0:
+        p0 = float(2 * stats.t.sf(abs(b0 / ee0), centrado.df_resid))
+    else:
+        p0 = 0.0  # a perfect fit has no error: the intercept is exact
+    terminos = [("const", b0, p0), *[(c_, float(pendientes[c_]), float(centrado.pvalues[c_])) for c_ in a.x]]
+    valores = [v for _, cf, pv in terminos for v in (cf, pv)] + [centrado.rsquared, centrado.rsquared_adj,
+                                                                   centrado.f_pvalue]
+    if not all(math.isfinite(v) for v in valores):
+        sys.exit("Error: la regresión no se pudo ajustar con estos datos (el resultado no es un número). "
+                 "Revisa que las X varíen y no sean colineales, y que no haya valores fuera de escala.")
+    coef = [{"termino": t, "coef": r(cf), "p": r(pv, 6), "significativo": bool(pv < ALFA)} for t, cf, pv in terminos]
+    res = {"tipo": "regresión lineal (mínimos cuadrados)", "n": int(centrado.nobs),
+           "ecuacion": f"{a.y} = " + " + ".join(f"{r(cf)}·{t}" if t != "const" else f"{r(cf)}" for t, cf, _ in terminos),
+           "R2": r(centrado.rsquared), "R2_ajustado": r(centrado.rsquared_adj), "p_modelo": r(centrado.f_pvalue, 6),
+           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(centrado.resid.values, df[a.y].values)["conclusion"]}
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
         res["correlacion_pearson"] = {"r": r(rr), "p": r(pr, 6)}
