@@ -817,6 +817,38 @@ def cmd_sigma(a):
             "Z_largo_plazo": r(z_lp, 2), "nivel_sigma_corto_plazo (Z+1.5)": r(z_lp + 1.5, 2)}
 
 
+ETIQUETA_REGLA1 = "Regla 1: fuera de los límites de control"
+ETIQUETA_REGLA2 = "Regla 2: 9 seguidos del mismo lado (se marca el punto que completa los 9)"
+
+
+def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -> None:
+    """Draw one control chart on `ax`, the same way for every chart.
+
+    `lc`, `lcs` and `lci` are a number or one value per point (limits that change with the subgroup
+    size); `lci` may be None. `fuera` and `corridas` are 0 based positions of the points that break
+    rule 1 and rule 2. Rule 1 points get a red X, rule 2 points an orange diamond, and the legend
+    says what each mark means. A point that breaks both rules gets both marks."""
+    x, valores = np.asarray(x), np.asarray(valores, dtype=float)
+
+    def linea(y, **estilo):
+        if np.ndim(y) == 0:
+            return ax.axhline(float(y), **estilo)
+        return ax.plot(x, y, drawstyle="steps-mid", **estilo)[0]
+
+    ax.plot(x, valores, "o-", ms=3, c="C0", label="Dato")
+    linea(lc, c="g", label="Línea central")
+    linea(lcs, ls="--", c="r", label="Límites de control")
+    if lci is not None:
+        linea(lci, ls="--", c="r")
+    for posiciones, estilo in ((list(corridas), dict(marker="D", ms=10, mfc="none", mec="darkorange", mew=2,
+                                                     label=ETIQUETA_REGLA2)),
+                               (list(fuera), dict(marker="X", ms=9, c="red", label=ETIQUETA_REGLA1))):
+        if posiciones:
+            ax.plot(x[posiciones], valores[posiciones], ls="none", **estilo)
+    ax.set_title(titulo)
+    ax.legend(fontsize=8, loc="best")
+
+
 def cmd_carta_imr(a):
     x = columna(leer(a.archivo), a.col).values
     mr = np.abs(np.diff(x))
@@ -848,14 +880,12 @@ def cmd_carta_imr(a):
         import matplotlib.pyplot as plt
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
         n = np.arange(1, len(x) + 1)
-        ax1.plot(n, x, "o-", ms=3)
-        for y, e in ((lc, "-"), (lcs, "--"), (lci, "--")):
-            ax1.axhline(y, ls=e, c="r" if e == "--" else "g")
-        ax1.set_title(f"Carta I: {a.col}")
-        ax2.plot(n[1:], mr, "o-", ms=3)
-        ax2.axhline(mrb, c="g"); ax2.axhline(mr_lcs, ls="--", c="r")
-        ax2.set_title("Carta MR")
+        # The text output counts points from 1 and each moving range by its second point (2 and up).
+        dibujar_carta(ax1, n, x, lc, lcs, lci, f"Carta I: {a.col}",
+                      fuera=[f["punto"] - 1 for f in fuera], corridas=[p - 1 for p in corridas])
+        dibujar_carta(ax2, n[1:], mr, mrb, mr_lcs, None, "Carta MR", fuera=[p - 2 for p in mr_fuera])
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
         res["grafica"] = a.grafica
     return res
 
@@ -1050,11 +1080,12 @@ def carta_xbar(a, tipo: str) -> dict:
     def de(i, carta, lim_):
         return por_n[int(tamanos[i])][carta][lim_]
 
-    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(m, 6)} for i, m in enumerate(medias)
-                  if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
-    corridas = [etiquetas[i] for i in corridas_mismo_lado(medias, media_global)]
-    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(d, 6)} for i, d in enumerate(disp)
-                  if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    xbar_pos = [i for i, m in enumerate(medias) if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
+    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(medias[i], 6)} for i in xbar_pos]
+    corridas_pos = corridas_mismo_lado(medias, media_global)
+    corridas = [etiquetas[i] for i in corridas_pos]
+    disp_pos = [i for i, d in enumerate(disp) if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(disp[i], 6)} for i in disp_pos]
     nombre_disp = "R" if tipo == "R" else "S"
     if len(por_n) == 1:
         lim = next(iter(por_n.values()))
@@ -1098,13 +1129,12 @@ def carta_xbar(a, tipo: str) -> dict:
         import matplotlib.pyplot as plt
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
         i = np.arange(1, len(grupos) + 1)
-        for ax, valores, carta, titulo in ((ax1, medias, "Xbar", f"Carta Xbar: {a.col}"),
-                                           (ax2, disp, tipo, f"Carta {nombre_disp}")):
-            ax.plot(i, valores, "o-", ms=3)
-            ax.plot(i, [de(j, carta, "LC") for j in range(len(i))], c="g", drawstyle="steps-mid")
-            for lim_ in ("LCS", "LCI"):
-                ax.plot(i, [de(j, carta, lim_) for j in range(len(i))], ls="--", c="r", drawstyle="steps-mid")
-            ax.set_title(titulo)
+        for ax, valores, carta, titulo, fuera_pos, corridas_en in (
+                (ax1, medias, "Xbar", f"Carta Xbar: {a.col}", xbar_pos, corridas_pos),
+                (ax2, disp, tipo, f"Carta {nombre_disp}", disp_pos, [])):
+            por_punto = {lim_: [de(j, carta, lim_) for j in range(len(i))] for lim_ in ("LC", "LCS", "LCI")}
+            dibujar_carta(ax, i, valores, por_punto["LC"], por_punto["LCS"], por_punto["LCI"], titulo,
+                          fuera=fuera_pos, corridas=corridas_en)
         ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
         plt.close(fig)
@@ -2335,10 +2365,11 @@ def carta_atributos(a, tipo: str) -> dict:
     def tam(x):
         return int(x) if float(x).is_integer() else r(x, 6)
 
+    fuera_pos = [i for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
     fuera = [{"muestra": muestras[i], "n": tam(n[i]), tipo: r(valores[i], 6),
-              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)}
-             for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
-    corridas = [muestras[i] for i in corridas_mismo_lado(valores, lc)]
+              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)} for i in fuera_pos]
+    corridas_pos = corridas_mismo_lado(valores, lc)
+    corridas = [muestras[i] for i in corridas_pos]
     tamanos = sorted(set(n.tolist()))
     if len(tamanos) == 1:
         carta = {"LC": r(lc, 6), "LCS": r(lcs[0], 6), "LCI": r(lci[0], 6)}
@@ -2372,11 +2403,8 @@ def carta_atributos(a, tipo: str) -> dict:
         fig, ax = plt.subplots(figsize=(10, 4))
         i = np.array(muestras)  # same labels as the text output
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-        ax.plot(i, valores, "o-", ms=3)
-        ax.axhline(lc, c="g")
-        for lim_ in (lcs, lci):
-            ax.plot(i, lim_, ls="--", c="r", drawstyle="steps-mid")
-        ax.set_title(f"Carta {tipo}: {conteo} / {tamano}")
+        dibujar_carta(ax, i, valores, lc, lcs, lci, f"Carta {tipo}: {conteo} / {tamano}",
+                      fuera=fuera_pos, corridas=corridas_pos)
         ax.set_xlabel("Muestra (fila de datos, en orden del archivo)")
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
         plt.close(fig)
