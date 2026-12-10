@@ -1993,6 +1993,11 @@ def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alter
         if not cumple:
             avisos.append(f"Aproximación normal con frecuencias esperadas desde {min(esperados):.3g}: alguna es "
                           "menor que 5 y el valor p puede ser inexacto. Usa --metodo fisher.")
+        elif min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:
+            # The rule of 5 expected holds (a group sits at the limit) but a group has fewer than 5 observed:
+            # the z p value can still be optimistic. Example 2/10 vs 8/10: z gives 0.0073, Fisher 0.0230.
+            avisos.append("Algún grupo tiene menos de 5 éxitos o 5 fallos observados aunque se cumpla la regla de "
+                          "5 esperados: el valor p de z puede ser optimista. Confírmalo con --metodo fisher.")
     ee = math.sqrt(p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2)
     bajo, alto = _ic_normal_prop(p1 - p2, ee, alfa, alternativa)
     if min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:

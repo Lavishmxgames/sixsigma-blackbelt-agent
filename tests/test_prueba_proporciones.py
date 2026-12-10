@@ -228,6 +228,18 @@ class TestDosProporciones(unittest.TestCase):
         self.assertAlmostEqual(res["estadistico_z"], 0.0, places=6)
         self.assertAlmostEqual(res["p"], 1.0, places=6)
 
+    def test_warns_when_a_group_has_fewer_than_5_observed_but_the_rule_of_5_holds(self):
+        # 2/10 vs 8/10: pooled p = 0.5, expected counts are all 5, so z is used: z = 0.6 / sqrt(0.25 * 0.2) =
+        # 2.6833, p = 2 * (1 - Phi(2.6833)) = 0.0073. Fisher gives 4252 / 184756 = 0.0230, three times larger
+        res = ss.cmd_prueba_proporciones(args(eventos=2, n=10, eventos2=8, n2=10))
+        self.assertIn("normal", res["metodo"])  # the default method does not change
+        self.assertAlmostEqual(res["p"], 0.0073, places=4)
+        self.assertTrue(any("valor p de z puede ser optimista" in t and "--metodo fisher" in t
+                            for t in res["advertencias"]))
+        # with 5 or more observed in every cell there is no such warning
+        res = ss.cmd_prueba_proporciones(args(eventos=45, n=100, eventos2=30, n2=100))
+        self.assertNotIn("advertencias", res)
+
     def test_forced_normal_warns_when_conditions_fail(self):
         res = ss.cmd_prueba_proporciones(args(eventos=1, n=8, eventos2=4, n2=9, metodo="normal"))
         self.assertTrue(any("frecuencias esperadas" in t for t in res["advertencias"]))
