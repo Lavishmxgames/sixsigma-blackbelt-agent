@@ -31,6 +31,8 @@
 | Nombre | Rol | % dedicación |
 |---|---|---|
 
+Responsables y comunicación: ver [raci-comunicacion.md](raci-comunicacion.md)
+
 ## Cronograma de tollgates
 | Fase | Fecha planeada | Fecha real |
 |---|---|---|
