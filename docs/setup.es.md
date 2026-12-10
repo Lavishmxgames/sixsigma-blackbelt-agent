@@ -51,7 +51,7 @@ git config core.hooksPath .githooks
 ## Errores comunes
 
 * `Authentication failed`: inicia sesión otra vez con `gh auth login` y luego corre `gh auth setup-git`
-* `Repository not found`: acepta la invitación y revisa con `gh auth status` que usas la cuenta invitada
+* `Repository not found` o un error de permisos al subir una rama: acepta la invitación y revisa con `gh auth status` que usas la cuenta invitada. Clonar no pide invitación, subir sí
 * `Permission denied (publickey)`: estás usando la dirección SSH. Clona con la dirección HTTPS de arriba, o corre `git remote set-url origin https://github.com/Lavishmxgames/sixsigma-blackbelt-agent.git`
 
 ## Primeros pasos con el agente
