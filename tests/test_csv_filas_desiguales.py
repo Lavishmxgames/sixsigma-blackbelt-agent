@@ -91,7 +91,7 @@ class LeerEnProceso(unittest.TestCase):
         self.assert_error("x;g\n1;5;a\n2;b\n3;a\n", 2, 3, 2)
 
     def test_first_data_row_with_a_bom_and_crlf(self):
-        self.assert_error("﻿x,g\r\n1,5,a\r\n2,b\r\n", 2, 3, 2)
+        self.assert_error("\ufeffx,g\r\n1,5,a\r\n2,b\r\n", 2, 3, 2)
 
     def test_bom_before_a_quoted_header_is_removed(self):
         # With the BOM kept, the quote is not seen as a quote and the header "x,1" would count as 2 fields.
@@ -104,6 +104,28 @@ class LeerEnProceso(unittest.TestCase):
 
     def test_multiline_quoted_cell_in_the_first_row_is_valid(self):
         self.assertEqual(list(self.leer_valido('x,g\n1,"a\nb"\n2,c\n')["x"]), [1, 2])
+
+    def test_field_over_the_csv_module_limit_is_left_to_pandas(self):
+        # The csv module refuses a field above 131072 characters (csv.Error). The check must not break:
+        # pandas reads the file and the long cell is just text. 200000 characters, row 2.
+        largo = "a" * 200000
+        df = self.leer_valido(f"x,g\n1,{largo}\n2,b\n")
+        self.assertEqual(list(df["x"]), [1, 2])
+        self.assertEqual(len(df["g"][0]), 200000)
+
+    def test_quoted_cell_with_crlf_inside_is_one_cell(self):
+        # CRLF inside quotes belongs to the cell. Here the first data row is valid (2 fields) and the
+        # error is in the next record, which is row 3. The file is opened with newline="" for the csv module.
+        self.assert_error('x,g\r\n1,"a\r\nb"\r\n2,c,EXTRA\r\n', 3, 3, 2)
+
+    def test_blank_first_line_has_its_own_message(self):
+        self.assertEqual(
+            self.mensaje("\nx,g\n1,a\n"),
+            "Error: 'datos.csv' empieza con una línea vacía y el encabezado debe estar en la primera línea. "
+            "Borra esa línea y guarda el archivo de nuevo.")
+
+    def test_blank_first_line_with_crlf_and_bom(self):
+        self.assertIn("empieza con una línea vacía", self.mensaje("\ufeff\r\nx,g\r\n1,a\r\n"))
 
     def test_blank_line_as_first_data_row_is_not_an_error(self):
         self.assertEqual(list(self.leer_valido("x,g\n\n1,a\n2,b\n")["x"]), [1, 2])
