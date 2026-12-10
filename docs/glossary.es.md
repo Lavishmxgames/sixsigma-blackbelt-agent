@@ -5,7 +5,7 @@ English: [glossary.md](glossary.md)
 * Términos que usan el agente, las plantillas y los checklists
 * Ordenado alfabéticamente por el término en español. El término en inglés va entre paréntesis
 * Minitab y la mayoría de los libros usan el término en inglés, y el equipo trabaja en español
-* Cuando el término es el mismo en ambos idiomas, el paréntesis trae la sigla en español
+* Cuando el término es el mismo en ambos idiomas, el paréntesis trae la sigla en español cuando existe
 * Este glosario es para personas. El agente no lo lee
 * Los umbrales y límites no se repiten aquí, para que no se desfasen. La fuente de verdad es `conocimiento/`
 
@@ -43,11 +43,11 @@ English: [glossary.md](glossary.md)
 * **Gage R&R**: Estudio de repetibilidad y reproducibilidad de un sistema de medición continuo. El resultado cae en una de tres zonas: aceptable, condicional y no aceptable. Los límites de cada zona están en `conocimiento/`.
 * **Green Belt**: Persona capacitada que dirige un proyecto Six Sigma de alcance acotado junto con su trabajo habitual.
 * **Hipótesis alternativa (H1)** (Alternative hypothesis): Lo que se quiere demostrar: que hay diferencia o efecto.
-* **Hipótesis nula (H0)** (Null hypothesis (H0)): Lo que se supone cierto al empezar: que no hay diferencia ni efecto.
+* **Hipótesis nula (H0)** (Null hypothesis): Lo que se supone cierto al empezar: que no hay diferencia ni efecto.
 * **Kano** (Kano model): Modelo que separa las necesidades del cliente en básicas, de desempeño y de deleite.
 * **Kappa**: Medida de concordancia entre evaluadores en datos de atributo. Se exige por evaluador y para el sistema completo. El valor mínimo está en `conocimiento/`.
-* **Límite de especificación inferior (LIE)** (Lower specification limit (LSL)): Valor mínimo aceptable de una característica, según el cliente.
-* **Límite de especificación superior (LSE)** (Upper specification limit (USL)): Valor máximo aceptable de una característica, según el cliente.
+* **Límite de especificación inferior (LIE)** (Lower specification limit, LSL): Valor mínimo aceptable de una característica, según el cliente.
+* **Límite de especificación superior (LSE)** (Upper specification limit, USL): Valor máximo aceptable de una característica, según el cliente.
 * **Línea base** (Baseline): Desempeño de la métrica antes de mejorar. Sin ella no se puede probar una mejora.
 * **Matriz causa-efecto** (C&E matrix): Califica cuánto pesa cada entrada (X) sobre las salidas que importan al cliente, para priorizar.
 * **Matriz de Pugh** (Pugh matrix): Compara alternativas contra una referencia con criterios ponderados.

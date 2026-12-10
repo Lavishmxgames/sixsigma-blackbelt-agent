@@ -5,7 +5,7 @@ Español: [glossary.es.md](glossary.es.md)
 * Terms used by the agent, the templates and the checklists
 * Sorted alphabetically by the English term. The Spanish term is in parentheses
 * Minitab and most books use the English term, and the team works in Spanish
-* When the term is the same in both languages, the parentheses hold the Spanish acronym
+* When the term is the same in both languages, the parentheses hold the Spanish acronym when there is one
 * This glossary is for people. The agent does not read it
 * Thresholds and limits are not repeated here, so they cannot drift. The source of truth is `conocimiento/`
 
@@ -38,12 +38,13 @@ Español: [glossary.es.md](glossary.es.md)
 * **Ishikawa diagram** (Diagrama de Ishikawa): A cause and effect, or fishbone, diagram that sorts possible causes into the 6Ms.
 * **Kano model** (Kano): A model that sorts customer needs into basic, performance and delight.
 * **Kappa**: A measure of agreement between appraisers on attribute data. It is required for each appraiser and for the system as a whole. The minimum value is in `conocimiento/`.
-* **Lower specification limit (LSL)** (Límite de especificación inferior (LIE)): The lowest acceptable value of a characteristic, according to the customer.
+* **Lower specification limit (LSL)** (Límite de especificación inferior, LIE): The lowest acceptable value of a characteristic, according to the customer.
 * **MSA**: Measurement system analysis. It checks that the data can be trusted before it is analyzed.
 * **ndc**: Number of distinct categories the measurement system can tell apart. The minimum value is in `conocimiento/`.
 * **Normality** (Normalidad): That the data follow a normal distribution. It is checked before capability and parametric tests.
-* **Null hypothesis (H0)** (Hipótesis nula (H0)): What is assumed true at the start: that there is no difference or effect.
+* **Null hypothesis (H0)** (Hipótesis nula): What is assumed true at the start: that there is no difference or effect.
 * **p chart** (Carta p): A chart of the proportion of defective units, with a variable subgroup size.
+* **p-value** (Valor p): The probability of a result this extreme if H0 were true. If it is below α, H0 is rejected.
 * **Pareto chart** (Pareto): It sorts categories from largest to smallest and shows the cumulative total. It helps pick the few that cause most of the effect.
 * **Pilot** (Piloto): A small scale test of the solution, with data, before rolling it out to the whole process.
 * **Poka-yoke**: A mistake proofing control that prevents or detects a defect on the spot.
@@ -52,7 +53,6 @@ Español: [glossary.es.md](glossary.es.md)
 * **Ppk**: Actual performance, long term. It considers centering: it is the smaller of the upper and the lower side, with the overall standard deviation, not the within subgroup one. The value expected is in `conocimiento/`.
 * **Project charter** (Charter): The project document: problem, metric, goal, scope, team and schedule.
 * **Pugh matrix** (Matriz de Pugh): It compares alternatives against a reference using weighted criteria.
-* **p-value** (Valor p): The probability of a result this extreme if H0 were true. If it is below α, H0 is rejected.
 * **QFD**: Quality function deployment, or House of Quality. It links customer needs to technical requirements.
 * **RACI**: A role matrix: who does it (R), who is accountable (A), who is consulted (C) and who is informed (I).
 * **Regression** (Regresión): A model that relates an output (Y) to one or more inputs (X) and measures how much they explain (R²).
@@ -67,10 +67,10 @@ Español: [glossary.es.md](glossary.es.md)
 * **Soft savings** (Ahorro suave): A benefit that does not lower spending by itself, such as freed time or avoided cost. It is not added to hard savings.
 * **Special cause** (Causa especial): Variation with an identifiable cause that is not a normal part of the process. The control chart flags it.
 * **Stability** (Estabilidad): A process is stable when it has only common causes. It is checked with a control chart before capability is calculated.
-* **Tollgate**: A review that decides whether a project moves to the next phase, based on a checklist.
 * **t-test** (Prueba t): It compares a mean with a target, two means with each other, or paired before and after data.
+* **Tollgate**: A review that decides whether a project moves to the next phase, based on a checklist.
 * **u chart** (Carta u): A chart of defects per unit, with a variable subgroup size.
-* **Upper specification limit (USL)** (Límite de especificación superior (LSE)): The highest acceptable value of a characteristic, according to the customer.
+* **Upper specification limit (USL)** (Límite de especificación superior, LSE): The highest acceptable value of a characteristic, according to the customer.
 * **VOC**: Voice of the customer: what the customer says they need, in their own words.
 * **Xbar-R chart** (Carta Xbar-R): A chart of means and ranges for subgroups of 2 to 9 continuous data points.
 * **Xbar-S chart** (Carta Xbar-S): A chart of means and standard deviations for subgroups of 10 or more continuous data points.
