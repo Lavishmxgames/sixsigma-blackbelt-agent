@@ -4,7 +4,7 @@
 
 | Y \ X | X discreta (grupos) | X continua |
 |---|---|---|
-| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o Mann-Whitney si no normal) · 2 mediciones del mismo objeto: **t pareada** · 3+ grupos: **ANOVA** (o Kruskal-Wallis) · varianzas: **Levene** | **Correlación / regresión** |
+| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`) · varianzas: **Levene** | **Correlación / regresión** |
 | **Y discreta** (pasa/falla, categorías) | **Chi-cuadrada** · proporciones: **prueba de proporciones** | **Regresión logística** |
 
 ## Por fase
@@ -171,5 +171,16 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
   * `anova`: los residuos (cada dato menos la media de su grupo), en `normalidad_residuos`
   * `pareada`: las diferencias, en `normalidad_diferencias`
   * `regresion`: los residuos del modelo. Con un ajuste perfecto dice que la prueba no aplica
-* Con `no normal` o `no concluyente`, compara con la prueba no paramétrica que el mismo resultado ya trae
+* Con `no normal` o `no concluyente`, el resultado trae el campo `sugerencia` con el comando no paramétrico que corresponde: `mann-whitney`, `kruskal` o `wilcoxon`. Córrelo y compara los dos resultados
+
+## Pruebas no paramétricas
+
+* `mann-whitney` (2 grupos independientes), `kruskal` (3 o más grupos) y `wilcoxon` (pareada) trabajan con rangos y no suponen normalidad
+* Dan la mediana de cada grupo, el estadístico, el valor p bilateral y una lectura. Los valores coinciden con `scipy.stats` y con ejemplos publicados de Hollander y Wolfe, Nonparametric Statistical Methods
+* Empates: con empates el valor p exacto no existe, y el script usa la aproximación normal con corrección de continuidad y de empates (en `kruskal`, H corregido por empates)
+* Muestras pequeñas: sin empates y con menos de 50 datos el valor p es exacto. Con pocos datos el menor valor p posible puede ser mayor que 0.05, y la salida lo avisa, también con empates: con 5 pares, `wilcoxon` nunca baja de 0.0625, y si el valor p sale menor que 0.05 pero el menor posible no lo es, la salida dice que no se puede concluir y no rechaza H0
+* Diferencia con Minitab: sin empates y con menos de 50 datos estos comandos dan el valor p exacto (la regla de `wilcox.test` de R), mientras que Minitab documenta la aproximación normal con corrección de continuidad. Un Green Belt que compare con Minitab puede ver diferencias pequeñas en muestras chicas (por ejemplo 0.4025 contra 0.3961, o con [1, 2, 3] contra [4, 5, 6, 7] 0.0571 contra 0.0518). Ninguna de las dos es un error
+* `kruskal` usa la chi-cuadrada, que es débil con grupos de menos de 5 datos. No dice cuál grupo difiere
+* Solo hablan de medianas si los grupos tienen la misma forma de distribución. Si no, dicen si un grupo tiende a dar valores mayores. `wilcoxon` supone diferencias simétricas
+* Con menos potencia que la prueba t cuando los datos sí son normales: úsalas cuando la normalidad no se sostiene, no por costumbre
 * Un grupo con menos de 3 datos no tiene veredicto
