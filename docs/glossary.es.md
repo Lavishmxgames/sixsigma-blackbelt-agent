@@ -5,6 +5,9 @@ English: [glossary.md](glossary.md)
 * Términos que usan el agente, las plantillas y los checklists
 * Ordenado alfabéticamente por el término en español. El término en inglés va entre paréntesis
 * Minitab y la mayoría de los libros usan el término en inglés, y el equipo trabaja en español
+* Cuando el término es el mismo en ambos idiomas, el paréntesis trae la sigla en español
+* Este glosario es para personas. El agente no lo lee
+* Los umbrales y límites no se repiten aquí, para que no se desfasen. La fuente de verdad es `conocimiento/`
 
 * **5 porqués** (5 whys): Técnica que pregunta por qué varias veces para llegar a una causa raíz. Cada respuesta necesita evidencia.
 * **Ahorro duro** (Hard savings): Reducción real y comprobable de gasto, que se ve en el estado de resultados. Lo valida Finanzas.
@@ -37,26 +40,26 @@ English: [glossary.md](glossary.md)
 * **DPU**: Defectos por unidad: defectos entre unidades revisadas.
 * **Estabilidad** (Stability): Un proceso es estable cuando solo tiene causas comunes. Se revisa con una carta de control antes de calcular la capacidad.
 * **FMEA** (AMEF): Análisis de modos y efectos de falla. Califica severidad, ocurrencia y detección para priorizar riesgos.
-* **Gage R&R**: Estudio de repetibilidad y reproducibilidad de un sistema de medición continuo. Menos de 10 % es aceptable y más de 30 % no.
+* **Gage R&R**: Estudio de repetibilidad y reproducibilidad de un sistema de medición continuo. El resultado cae en una de tres zonas: aceptable, condicional y no aceptable. Los límites de cada zona están en `conocimiento/`.
 * **Green Belt**: Persona capacitada que dirige un proyecto Six Sigma de alcance acotado junto con su trabajo habitual.
 * **Hipótesis alternativa (H1)** (Alternative hypothesis): Lo que se quiere demostrar: que hay diferencia o efecto.
 * **Hipótesis nula (H0)** (Null hypothesis (H0)): Lo que se supone cierto al empezar: que no hay diferencia ni efecto.
 * **Kano** (Kano model): Modelo que separa las necesidades del cliente en básicas, de desempeño y de deleite.
-* **Kappa**: Medida de concordancia entre evaluadores en datos de atributo. Se pide 0.7 o más.
+* **Kappa**: Medida de concordancia entre evaluadores en datos de atributo. Se exige por evaluador y para el sistema completo. El valor mínimo está en `conocimiento/`.
 * **Límite de especificación inferior (LIE)** (Lower specification limit (LSL)): Valor mínimo aceptable de una característica, según el cliente.
 * **Límite de especificación superior (LSE)** (Upper specification limit (USL)): Valor máximo aceptable de una característica, según el cliente.
 * **Línea base** (Baseline): Desempeño de la métrica antes de mejorar. Sin ella no se puede probar una mejora.
 * **Matriz causa-efecto** (C&E matrix): Califica cuánto pesa cada entrada (X) sobre las salidas que importan al cliente, para priorizar.
 * **Matriz de Pugh** (Pugh matrix): Compara alternativas contra una referencia con criterios ponderados.
 * **MSA**: Análisis del sistema de medición. Comprueba que se puede confiar en los datos antes de analizarlos.
-* **ndc**: Número de categorías distintas que el sistema de medición distingue. Se pide 5 o más.
+* **ndc**: Número de categorías distintas que el sistema de medición distingue. El valor mínimo está en `conocimiento/`.
 * **Nivel sigma** (Sigma level): Forma de expresar el desempeño de un proceso. Aquí se reporta a corto plazo, con un desplazamiento de 1.5σ.
 * **Normalidad** (Normality): Que los datos sigan una distribución normal. Se revisa antes de la capacidad y de las pruebas paramétricas.
 * **Pareto** (Pareto chart): Ordena las categorías de mayor a menor y muestra el acumulado. Ayuda a elegir los pocos que causan la mayor parte.
 * **Piloto** (Pilot): Prueba de la solución en pequeño, con datos, antes de implementarla en todo el proceso.
 * **Plan de control** (Control plan): Dice qué se mide, cómo, con qué frecuencia, quién responde y qué hacer si algo se sale.
 * **Poka-yoke**: Control a prueba de error que evita o detecta un defecto en el momento.
-* **Potencia** (Power): Probabilidad de detectar un efecto que sí existe. Se pide 0.80 o más.
+* **Potencia** (Power): Probabilidad de detectar un efecto que sí existe. El valor mínimo está en `conocimiento/`.
 * **Pp y Ppk** (Pp and Ppk): Desempeño a largo plazo. Usan la desviación estándar total, no la de dentro del subgrupo.
 * **Prueba t** (t-test): Compara una media con un objetivo, dos medias entre sí, o datos pareados antes y después.
 * **QFD**: Despliegue de la función de calidad, o Casa de la Calidad. Une necesidades del cliente con requisitos técnicos.

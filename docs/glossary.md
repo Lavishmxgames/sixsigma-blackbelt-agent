@@ -5,6 +5,9 @@ Español: [glossary.es.md](glossary.es.md)
 * Terms used by the agent, the templates and the checklists
 * Sorted alphabetically by the English term. The Spanish term is in parentheses
 * Minitab and most books use the English term, and the team works in Spanish
+* When the term is the same in both languages, the parentheses hold the Spanish acronym
+* This glossary is for people. The agent does not read it
+* Thresholds and limits are not repeated here, so they cannot drift. The source of truth is `conocimiento/`
 
 * **5 whys** (5 porqués): A technique that asks why several times to reach a root cause. Each answer needs evidence.
 * **Alpha (α)** (Alfa): The risk accepted of rejecting H0 when it is true. The default is 0.05.
@@ -28,23 +31,23 @@ Español: [glossary.es.md](glossary.es.md)
 * **DPMO**: Defects per million opportunities. The basis of the sigma level.
 * **DPU**: Defects per unit: defects divided by units inspected.
 * **FMEA** (AMEF): Failure mode and effects analysis. It rates severity, occurrence and detection to rank risks.
-* **Gage R&R**: A repeatability and reproducibility study of a continuous measurement system. Under 10 % is acceptable and over 30 % is not.
+* **Gage R&R**: A repeatability and reproducibility study of a continuous measurement system. The result falls in one of three zones: acceptable, conditional and not acceptable. The limits of each zone are in `conocimiento/`.
 * **Green Belt**: A trained person who leads a limited scope Six Sigma project alongside their regular job.
 * **Hard savings** (Ahorro duro): A real, provable cut in spending that shows in the income statement. Finance validates it.
 * **I-MR chart** (Carta I-MR): Individuals and moving range chart, for continuous data with a subgroup of 1.
 * **Ishikawa diagram** (Diagrama de Ishikawa): A cause and effect, or fishbone, diagram that sorts possible causes into the 6Ms.
 * **Kano model** (Kano): A model that sorts customer needs into basic, performance and delight.
-* **Kappa**: A measure of agreement between appraisers on attribute data. 0.7 or more is expected.
+* **Kappa**: A measure of agreement between appraisers on attribute data. It is required for each appraiser and for the system as a whole. The minimum value is in `conocimiento/`.
 * **Lower specification limit (LSL)** (Límite de especificación inferior (LIE)): The lowest acceptable value of a characteristic, according to the customer.
 * **MSA**: Measurement system analysis. It checks that the data can be trusted before it is analyzed.
-* **ndc**: Number of distinct categories the measurement system can tell apart. 5 or more is expected.
+* **ndc**: Number of distinct categories the measurement system can tell apart. The minimum value is in `conocimiento/`.
 * **Normality** (Normalidad): That the data follow a normal distribution. It is checked before capability and parametric tests.
 * **Null hypothesis (H0)** (Hipótesis nula (H0)): What is assumed true at the start: that there is no difference or effect.
 * **p chart** (Carta p): A chart of the proportion of defective units, with a variable subgroup size.
 * **Pareto chart** (Pareto): It sorts categories from largest to smallest and shows the cumulative total. It helps pick the few that cause most of the effect.
 * **Pilot** (Piloto): A small scale test of the solution, with data, before rolling it out to the whole process.
 * **Poka-yoke**: A mistake proofing control that prevents or detects a defect on the spot.
-* **Power** (Potencia): The probability of detecting an effect that really exists. 0.80 or more is expected.
+* **Power** (Potencia): The probability of detecting an effect that really exists. The minimum value is in `conocimiento/`.
 * **Pp and Ppk** (Pp y Ppk): Long term performance. They use the overall standard deviation, not the within subgroup one.
 * **Project charter** (Charter): The project document: problem, metric, goal, scope, team and schedule.
 * **Pugh matrix** (Matriz de Pugh): It compares alternatives against a reference using weighted criteria.
