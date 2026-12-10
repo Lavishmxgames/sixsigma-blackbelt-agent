@@ -27,6 +27,7 @@ Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar 
 | Percentiles (ISO 22514-2) | Una distribución ajusta bien (lognormal, Weibull, gamma) | `--percentiles` |
 
 * Box-Cox transforma los datos y los límites con el mismo λ y luego usa las fórmulas normales. Si el intervalo de λ incluye 0, el logaritmo (`--lambda 0`) es más fácil de explicar.
+* Por defecto λ sale de máxima verosimilitud. Minitab lo elige distinto: el λ que minimiza la sigma dentro de subgrupos, y lo redondea a un valor común (2, 0.5, 0, -0.5, -1) si cae dentro del intervalo de 95 %. Para comparar con Minitab usa `--lambda-metodo minitab` (no se combina con `--lambda`); la salida dice el método en `metodo_lambda`. Minitab no documenta cómo calcula ese intervalo ni qué valor elige si hay varios, y el script usa su propio criterio: si el Ppk difiere de Minitab, fija el λ de Minitab con `--lambda`.
 * El método de percentiles cambia 6σ por la distancia entre los percentiles 0.135 % y 99.865 % de la distribución ajustada, y la media por la mediana. Solo da Pp y Ppk.
 * Los dos métodos no dan el mismo índice, porque miden en escalas distintas. Reporta el método y compara también las PPM esperadas.
 * Se recomiendan al menos 100 datos: con menos, las colas se extrapolan y el índice es poco preciso.

@@ -363,6 +363,8 @@ def cmd_capacidad(a):
         return capacidad_box_cox(a)
     if getattr(a, "lambda_", None) is not None:
         sys.exit("Error: --lambda solo se usa con --transformacion box-cox")
+    if getattr(a, "lambda_metodo", None) not in (None, METODO_LAMBDA_ML):
+        sys.exit("Error: --lambda-metodo solo se usa con --transformacion box-cox")
     if getattr(a, "percentiles", None):
         return capacidad_percentiles(a)
     df = leer(a.archivo)
@@ -410,6 +412,10 @@ SUGERENCIA_NO_NORMAL = ("La normalidad no está verificada, así que Cp, Cpk, Pp
                         "estar equivocados, sobre todo en las colas. Calcula la capacidad también con "
                         "--transformacion box-cox o con --percentiles (método ISO 22514-2) y compara.")
 LAMBDA_MIN, LAMBDA_MAX = -5.0, 5.0  # Minitab searches lambda in [-5, 5]
+METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB = "max-verosimilitud", "minitab"
+# Rounded values that Minitab lists as common in "Methods and formulas for Box-Cox Transformation"
+# (table "Common lambda values": 2, 0.5, 0, -0.5, -1).
+LAMBDAS_REDONDEADOS = (2.0, 0.5, 0.0, -0.5, -1.0)
 N_MIN_NO_NORMAL = 100  # Minitab Assistant, Capability Analysis guidelines: at least 100 data points
 # Tail probabilities of the ISO method: Φ(-3) and Φ(3), the 0.135 % and 99.865 % points. With a
 # normal distribution P99.865 - P50 = 3σ exactly, so the method gives the classic Pp and Ppk.
@@ -510,6 +516,66 @@ def lambda_box_cox(x: np.ndarray) -> tuple[float, list]:
     return lam, [bajo, alto]
 
 
+def lambda_minitab(x: pd.Series, subgrupo: pd.Series | None) -> tuple[float, list, float | None]:
+    """λ that minimizes the within sigma of the standardized Box-Cox values, as Minitab documents.
+
+    Source: Minitab, "Methods and formulas for Box-Cox Transformation" (support.minitab.com, Stat >
+    Control Charts > Box-Cox Transformation) and "All statistics and graphs for Box-Cox Transformation".
+    * Optimal λ is the value in [-5, 5] that minimizes σ of Z_i = (Y^λ - 1) / (λ G^(λ-1)), or
+      Z_i = G ln Y when λ = 0, with G the geometric mean. σ is the pooled standard deviation for
+      subgroups and the average moving range / d2 for individual values. Dividing σ by the constants
+      c4 or d2 does not depend on λ, so it does not move the minimum and is left out of the search.
+    * "If an appropriate rounded value for λ falls within the confidence interval, then you can use the
+      rounded value": the rounded candidates are the ones in the table of common values (LAMBDAS_REDONDEADOS).
+    Not documented by Minitab, so chosen here (see the PR): (1) the confidence interval, taken as the
+    profile likelihood cut with σ in place of the ML sigma: ln σ(λ) <= ln σ(λ̂) + χ²(0.95, 1) / (2 n),
+    since the log likelihood of Z is -n ln σ(λ) + constant (Box and Cox 1964); (2) with several rounded
+    values inside the interval, the one closest to the optimal λ.
+    Returns the optimal λ, its interval and the rounded value (None when no candidate falls inside).
+    """
+    from scipy import optimize
+    y = x.values
+    n = len(y)
+    ln_g = float(np.log(y).mean())
+    g = math.exp(ln_g)
+    xg = y / g
+    if subgrupo is not None:
+        codigos, _ = pd.factorize(subgrupo.values)
+        ok = codigos >= 0  # factorize marks blanks with -1, the same rows sigma_dentro drops
+        codigos, xg_s = codigos[ok], xg[ok]
+        cuenta = np.bincount(codigos)
+        gl = int((cuenta - 1).sum())
+        if gl == 0:
+            sys.exit("Error: cada subgrupo tiene un solo dato y no se puede estimar la "
+                     "desviación dentro de subgrupos. Revisa la columna de subgrupo o no la uses.")
+
+    def ln_sigma(lam):
+        # Z = G * boxcox(x / G) plus a constant, and a constant does not change sigma; G scales every λ equally.
+        z = np.log(xg) if lam == 0 else np.expm1(lam * np.log(xg)) / lam
+        if subgrupo is not None:
+            zs = z[ok]
+            medias = np.bincount(codigos, zs) / cuenta
+            s = math.sqrt(((zs - medias[codigos]) ** 2).sum() / gl)
+        else:
+            s = float(np.abs(np.diff(z)).mean())
+        # sigma 0 (all values equal after the transformation) is never the minimum we want
+        return math.log(s) if s > 0 and math.isfinite(s) else math.inf
+
+    rejilla = np.linspace(LAMBDA_MIN, LAMBDA_MAX, 2001)
+    valores = np.array([ln_sigma(l) for l in rejilla])
+    k = int(np.argmin(valores))
+    a_, b_ = rejilla[max(k - 1, 0)], rejilla[min(k + 1, len(rejilla) - 1)]
+    opt = optimize.minimize_scalar(ln_sigma, bounds=(a_, b_), method="bounded", options={"xatol": 1e-10})
+    lam, ln_min = float(opt.x), float(opt.fun)
+    corte = ln_min + stats.chi2.ppf(0.95, 1) / (2 * n)
+    h = lambda l: ln_sigma(l) - corte  # noqa: E731
+    bajo = optimize.brentq(h, LAMBDA_MIN, lam) if h(LAMBDA_MIN) > 0 > h(lam) else None
+    alto = optimize.brentq(h, lam, LAMBDA_MAX) if h(LAMBDA_MAX) > 0 > h(lam) else None
+    dentro = [c for c in LAMBDAS_REDONDEADOS if (bajo is None or c >= bajo) and (alto is None or c <= alto)]
+    redondeado = min(dentro, key=lambda c: abs(c - lam)) if dentro else None
+    return lam, [bajo, alto], redondeado
+
+
 def capacidad_box_cox(a):
     """Capability on Box-Cox transformed data (Minitab, "Methods and formulas for Normal Capability
     Analysis" with the Box-Cox transformation option; Montgomery, Introduction to Statistical Quality
@@ -542,10 +608,23 @@ def capacidad_box_cox(a):
                      "o usa --percentiles.")
     if a.lambda_ is not None and not LAMBDA_MIN <= a.lambda_ <= LAMBDA_MAX:
         sys.exit(f"Error: --lambda debe estar entre {LAMBDA_MIN:g} y {LAMBDA_MAX:g}")
+    metodo_lambda = getattr(a, "lambda_metodo", None) or METODO_LAMBDA_ML
+    if getattr(a, "lambda_metodo", None) is not None and a.lambda_ is not None:
+        sys.exit("Error: --lambda fija el valor de λ y no se combina con --lambda-metodo; usa solo una de las dos")
     g_media = math.exp(np.log(x.values).mean())  # geometric mean G, see the docstring
     xg = x.values / g_media
-    lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
-    lam = lam_opt if a.lambda_ is None else a.lambda_
+    redondeado = None
+    if metodo_lambda == METODO_LAMBDA_MINITAB:
+        subg = df.loc[x.index, a.subgrupo] if a.subgrupo else None
+        lam_opt, intervalo, redondeado = lambda_minitab(x, subg)
+        lam = lam_opt if redondeado is None else redondeado
+        origen = ("método de Minitab: λ que minimiza la sigma dentro (subgrupos o rango móvil) en [-5, 5], "
+                  + (f"redondeado a {redondeado:g} porque cae dentro del intervalo de 95 %" if redondeado is not None
+                     else "sin redondear porque ningún valor común (2, 0.5, 0, -0.5, -1) cae dentro del intervalo de 95 %"))
+    else:
+        lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
+        lam = lam_opt if a.lambda_ is None else a.lambda_
+        origen = ("máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda")
     xt = pd.Series(boxcox(xg, lam), index=x.index)
     lie_t = float(boxcox(a.lie / g_media, lam)) if a.lie is not None else None
     lse_t = float(boxcox(a.lse / g_media, lam)) if a.lse is not None else None
@@ -589,7 +668,10 @@ def capacidad_box_cox(a):
     res = {
         "metodo": "Transformación Box-Cox de datos y límites con el mismo λ; índices con la normal en la escala transformada",
         "n": int(len(x)), "LIE": a.lie, "LSE": a.lse,
-        "lambda_usada": r(lam), "origen_lambda": "máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda",
+        "lambda_usada": r(lam), "metodo_lambda": "indicado con --lambda" if a.lambda_ is not None else (
+            "minitab (mínima sigma dentro)" if metodo_lambda == METODO_LAMBDA_MINITAB
+            else "máxima verosimilitud (por defecto)"),
+        "origen_lambda": origen,
         "lambda_optima": r(lam_opt),
         "intervalo_95_lambda": [r(bajo) if bajo is not None else "< -5", r(alto) if alto is not None else "> 5"],
         "lectura_lambda": "; ".join(lectura) or "el intervalo no incluye 0 ni 1",
@@ -2288,6 +2370,9 @@ def main():
     g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
                    help="Método de percentiles ISO 22514-2 con la distribución indicada (auto: menor Anderson-Darling)")
     s.add_argument("--lambda", dest="lambda_", type=float, help="λ fijo para Box-Cox (si no, se estima)")
+    s.add_argument("--lambda-metodo", dest="lambda_metodo", choices=[METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB],
+                   help="Cómo elegir λ en Box-Cox: max-verosimilitud (por defecto) o minitab (mínima sigma dentro de "
+                        "subgrupos, redondeado a un valor común si cae en el intervalo de 95 %%)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
     s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
     s.add_argument("--oportunidades", type=int, default=1)
