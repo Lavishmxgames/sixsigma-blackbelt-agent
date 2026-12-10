@@ -120,9 +120,14 @@ class TestUnaProporcion(unittest.TestCase):
         res = ss.cmd_prueba_proporciones(args(eventos=3, n=20, p0=0.1, alternativa="menor"))
         self.assertEqual(res["intervalo_confianza"]["inferior"], 0.0)
 
-    def test_fisher_null_odds_ratio_is_stated_as_undefined_or_infinite(self):
-        # 0/10 vs 8/10: a = 0, so ad / bc = 0 and the odds ratio is not informative
+    def test_fisher_odds_ratio_of_zero_is_a_real_value(self):
+        # 0/10 vs 8/10: a = 0, so ad / bc = 0 is a valid odds ratio and must be shown as a number
         res = ss.cmd_prueba_proporciones(args(eventos=0, n=10, eventos2=8, n2=10, metodo="fisher"))
+        self.assertEqual(res["razon_de_momios"], 0.0)
+
+    def test_fisher_infinite_or_undefined_odds_ratio_is_stated_in_words(self):
+        # 8/10 vs 0/10: bc = 0 and the odds ratio is infinite
+        res = ss.cmd_prueba_proporciones(args(eventos=8, n=10, eventos2=0, n2=10, metodo="fisher"))
         self.assertEqual(res["razon_de_momios"], "no definida o infinita")
 
     def test_method_choice_and_reason(self):

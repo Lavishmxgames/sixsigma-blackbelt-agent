@@ -2010,7 +2010,7 @@ def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alter
            "intervalo_confianza_diferencia": _texto_ic(bajo, alto, 1 - alfa, False),
            "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
     if odds is not None:
-        res["razon_de_momios"] = r(odds, 4) if math.isfinite(odds) and odds > 0 else "no definida o infinita"
+        res["razon_de_momios"] = r(odds, 4) if math.isfinite(odds) else "no definida o infinita"
     if avisos:
         res["advertencias"] = avisos
     res["interpretacion"] = (f"{g1}: {x1} de {n1} ({p1:.1%}); {g2}: {x2} de {n2} ({p2:.1%}), prueba {nombre}: "
