@@ -33,9 +33,16 @@ def leer(ruta: str) -> pd.DataFrame:
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
     if sep == ";":
-        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False))
+        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
+                                          **_SIN_NA_DE_TEXTO))
         return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
-    return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False))
+    return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
+                                          **_SIN_NA_DE_TEXTO))
+
+
+# Only an empty cell is missing when reading. A literal "NA" or "null" stays as text, so a row made of
+# them is not mistaken for a blank line: numerico() ignores it and reports it with its file row.
+_SIN_NA_DE_TEXTO = {"keep_default_na": False, "na_values": [""]}
 
 
 def _sin_lineas_vacias(df: pd.DataFrame) -> pd.DataFrame:
@@ -301,6 +308,7 @@ def cmd_normalidad(a):
 
 def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[float, str]:
     if subgrupo:
+        registrar_vacias(df, [subgrupo])
         g = pd.DataFrame({subgrupo: df[subgrupo], col: numerico(df[col], avisar=False)}).dropna().groupby(subgrupo)[col]
         ss = sum(((v - v.mean()) ** 2).sum() for _, v in g)
         gl = sum(len(v) - 1 for _, v in g)
@@ -852,6 +860,7 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
     for c in (col, subgrupo):
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    registrar_vacias(df, [subgrupo])
     datos = pd.DataFrame({"g": df[subgrupo], "y": numerico(df[col], avisar=False)})
     faltantes = int(datos.isna().any(axis=1).sum())
     if faltantes:
@@ -1376,6 +1385,7 @@ def cmd_prueba_t(a):
                 "t": r(t), "p": r(p, 6), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
     if not a.grupo:
         sys.exit("Error: usa --objetivo (1 muestra) o --grupo (2 muestras)")
+    registrar_vacias(df, [a.grupo])
     grupos = {k: numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     if len(grupos) != 2:
         sys.exit(f"Error: --grupo debe tener exactamente 2 niveles; tiene {list(grupos)}. Usa 'anova' para 3 o más.")
@@ -1403,6 +1413,7 @@ def cmd_pareada(a):
 
 def cmd_anova(a):
     df = leer(a.archivo)
+    registrar_vacias(df, [a.grupo])
     grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     f, p = stats.f_oneway(*grupos.values())
     return {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",

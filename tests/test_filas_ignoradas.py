@@ -131,6 +131,31 @@ class FilasIgnoradas(unittest.TestCase):
         res, _ = self.correr("resumen", "x;y\n10,1;1\n12,25;2\n9,8;3\n", "--col", "x")
         self.assertNotIn("avisos_lectura", res)
 
+    def test_grupo_vacio_se_reporta_en_anova_y_prueba_t(self):
+        # Rows 4 and 8 have no group: 5 values are used and both rows are listed.
+        texto = "Y,G\n1,a\n2,a\n3,\n4,b\n5,b\n6,b\n7,\n"
+        for comando, extra in (("anova", ()), ("prueba-t", ())):
+            res, _ = self.correr(comando, texto, "--col", "Y", "--grupo", "G", *extra)
+            filas = sorted(d["fila"] for d in res["filas_ignoradas"]["detalle"])
+            self.assertEqual(filas, [4, 8], comando)
+            self.assertEqual(res["filas_ignoradas"]["cantidad"], 2, comando)
+
+    def test_subgrupo_vacio_se_reporta_en_capacidad(self):
+        texto = "Y,S\n10,1\n11,1\n12,\n10,2\n11,2\n13,2\n"
+        res, _ = self.correr("capacidad", texto, "--col", "Y", "--subgrupo", "S", "--lie", "5", "--lse", "20")
+        self.assertEqual([d["fila"] for d in res["filas_ignoradas"]["detalle"]], [4])
+
+    def test_na_y_null_literales_se_reportan_y_no_se_confunden_con_lineas_vacias(self):
+        # Rows 3 (NA) and 5 (null) are ignored; row 4 is a real blank line and is not a row.
+        res, _ = self.correr("resumen", "Y\n1\nNA\n\nnull\n3\n", "--col", "Y")
+        self.assertEqual(res["n"], 2)
+        self.assertEqual(sorted(d["fila"] for d in res["filas_ignoradas"]["detalle"]), [3, 5])
+
+    def test_fila_na_na_en_archivo_de_varias_columnas_se_reporta(self):
+        res, _ = self.correr("resumen", "Y,Z\n1,2\nNA,NA\n3,4\n", "--col", "Y")
+        self.assertEqual(res["n"], 2)
+        self.assertEqual([d["fila"] for d in res["filas_ignoradas"]["detalle"]], [3])
+
 
 if __name__ == "__main__":
     unittest.main()
