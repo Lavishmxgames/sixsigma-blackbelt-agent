@@ -27,6 +27,7 @@ Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar 
 | Percentiles (ISO 22514-2) | Una distribución ajusta bien (lognormal, Weibull, gamma) | `--percentiles` |
 
 * Box-Cox transforma los datos y los límites con el mismo λ y luego usa las fórmulas normales. Si el intervalo de λ incluye 0, el logaritmo (`--lambda 0`) es más fácil de explicar.
+* Por defecto λ sale de máxima verosimilitud. Minitab lo elige distinto: el λ que minimiza la sigma dentro de subgrupos, y lo redondea a un valor común (2, 0.5, 0, -0.5, -1) si cae dentro del intervalo de 95 %. Para comparar con Minitab usa `--lambda-metodo minitab` (no se combina con `--lambda`); la salida dice el método en `metodo_lambda`. Minitab no documenta cómo calcula ese intervalo ni qué valor elige si hay varios, y el script usa su propio criterio: si el Ppk difiere de Minitab, fija el λ de Minitab con `--lambda`.
 * El método de percentiles cambia 6σ por la distancia entre los percentiles 0.135 % y 99.865 % de la distribución ajustada, y la media por la mediana. Solo da Pp y Ppk.
 * Los dos métodos no dan el mismo índice, porque miden en escalas distintas. Reporta el método y compara también las PPM esperadas.
 * Se recomiendan al menos 100 datos: con menos, las colas se extrapolan y el índice es poco preciso.
@@ -52,7 +53,7 @@ Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar 
 
 Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un equipo.
 
-* **Datos:** una fila por calificación, con columnas de parte, evaluador, resultado y, si existe, el estándar (la respuesta correcta). Cada evaluador califica cada parte el mismo número de veces, sin ver sus respuestas anteriores. Los ensayos se numeran en el orden del archivo.
+* **Datos:** una fila por calificación, con columnas de parte, evaluador, resultado y, si existe, el estándar (la respuesta correcta). Cada evaluador califica cada parte el mismo número de veces, sin ver sus respuestas anteriores. Pide siempre una columna con el número de ensayo y pásala con `--ensayo`, como en Minitab: así el resultado no depende del orden de las filas. Sin ella, los ensayos se numeran en el orden del archivo, el kappa contra el estándar puede cambiar al reordenar las filas (ejemplo de 4 partes calculado a mano en `tests/test_kappa_ensayo.py`: 0.5 con el número de ensayo y 0.4667 si el orden del archivo pone primero la calificación equivocada) y el comando avisa. Con `--ensayo` el comando se detiene con un error si un evaluador repite un número de ensayo en la misma parte, o si las partes o los evaluadores no tienen el mismo conjunto de números de ensayo; el error del estudio desbalanceado indica también los ensayos que sí hay. La verificación de que parte, evaluador, resultado, estándar y ensayo sean columnas distintas se hace siempre, con o sin `--ensayo`.
 * **Diseño recomendado:** partes buenas y malas, incluidas algunas cercanas al límite, al menos 2 evaluadores y 2 ensayos. Con pocas partes el intervalo de confianza del % de acuerdo es muy amplio.
 * **Comando:** `kappa` en el skill `analisis-estadistico`.
 

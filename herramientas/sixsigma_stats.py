@@ -363,6 +363,8 @@ def cmd_capacidad(a):
         return capacidad_box_cox(a)
     if getattr(a, "lambda_", None) is not None:
         sys.exit("Error: --lambda solo se usa con --transformacion box-cox")
+    if getattr(a, "lambda_metodo", None) not in (None, METODO_LAMBDA_ML):
+        sys.exit("Error: --lambda-metodo solo se usa con --transformacion box-cox")
     if getattr(a, "percentiles", None):
         return capacidad_percentiles(a)
     df = leer(a.archivo)
@@ -410,6 +412,10 @@ SUGERENCIA_NO_NORMAL = ("La normalidad no está verificada, así que Cp, Cpk, Pp
                         "estar equivocados, sobre todo en las colas. Calcula la capacidad también con "
                         "--transformacion box-cox o con --percentiles (método ISO 22514-2) y compara.")
 LAMBDA_MIN, LAMBDA_MAX = -5.0, 5.0  # Minitab searches lambda in [-5, 5]
+METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB = "max-verosimilitud", "minitab"
+# Rounded values that Minitab lists as common in "Methods and formulas for Box-Cox Transformation"
+# (table "Common lambda values": 2, 0.5, 0, -0.5, -1).
+LAMBDAS_REDONDEADOS = (2.0, 0.5, 0.0, -0.5, -1.0)
 N_MIN_NO_NORMAL = 100  # Minitab Assistant, Capability Analysis guidelines: at least 100 data points
 # Tail probabilities of the ISO method: Φ(-3) and Φ(3), the 0.135 % and 99.865 % points. With a
 # normal distribution P99.865 - P50 = 3σ exactly, so the method gives the classic Pp and Ppk.
@@ -510,6 +516,66 @@ def lambda_box_cox(x: np.ndarray) -> tuple[float, list]:
     return lam, [bajo, alto]
 
 
+def lambda_minitab(x: pd.Series, subgrupo: pd.Series | None) -> tuple[float, list, float | None]:
+    """λ that minimizes the within sigma of the standardized Box-Cox values, as Minitab documents.
+
+    Source: Minitab, "Methods and formulas for Box-Cox Transformation" (support.minitab.com, Stat >
+    Control Charts > Box-Cox Transformation) and "All statistics and graphs for Box-Cox Transformation".
+    * Optimal λ is the value in [-5, 5] that minimizes σ of Z_i = (Y^λ - 1) / (λ G^(λ-1)), or
+      Z_i = G ln Y when λ = 0, with G the geometric mean. σ is the pooled standard deviation for
+      subgroups and the average moving range / d2 for individual values. Dividing σ by the constants
+      c4 or d2 does not depend on λ, so it does not move the minimum and is left out of the search.
+    * "If an appropriate rounded value for λ falls within the confidence interval, then you can use the
+      rounded value": the rounded candidates are the ones in the table of common values (LAMBDAS_REDONDEADOS).
+    Not documented by Minitab, so chosen here (see the PR): (1) the confidence interval, taken as the
+    profile likelihood cut with σ in place of the ML sigma: ln σ(λ) <= ln σ(λ̂) + χ²(0.95, 1) / (2 n),
+    since the log likelihood of Z is -n ln σ(λ) + constant (Box and Cox 1964); (2) with several rounded
+    values inside the interval, the one closest to the optimal λ.
+    Returns the optimal λ, its interval and the rounded value (None when no candidate falls inside).
+    """
+    from scipy import optimize
+    y = x.values
+    n = len(y)
+    ln_g = float(np.log(y).mean())
+    g = math.exp(ln_g)
+    xg = y / g
+    if subgrupo is not None:
+        codigos, _ = pd.factorize(subgrupo.values)
+        ok = codigos >= 0  # factorize marks blanks with -1, the same rows sigma_dentro drops
+        codigos, xg_s = codigos[ok], xg[ok]
+        cuenta = np.bincount(codigos)
+        gl = int((cuenta - 1).sum())
+        if gl == 0:
+            sys.exit("Error: cada subgrupo tiene un solo dato y no se puede estimar la "
+                     "desviación dentro de subgrupos. Revisa la columna de subgrupo o no la uses.")
+
+    def ln_sigma(lam):
+        # Z = G * boxcox(x / G) plus a constant, and a constant does not change sigma; G scales every λ equally.
+        z = np.log(xg) if lam == 0 else np.expm1(lam * np.log(xg)) / lam
+        if subgrupo is not None:
+            zs = z[ok]
+            medias = np.bincount(codigos, zs) / cuenta
+            s = math.sqrt(((zs - medias[codigos]) ** 2).sum() / gl)
+        else:
+            s = float(np.abs(np.diff(z)).mean())
+        # sigma 0 (all values equal after the transformation) is never the minimum we want
+        return math.log(s) if s > 0 and math.isfinite(s) else math.inf
+
+    rejilla = np.linspace(LAMBDA_MIN, LAMBDA_MAX, 2001)
+    valores = np.array([ln_sigma(l) for l in rejilla])
+    k = int(np.argmin(valores))
+    a_, b_ = rejilla[max(k - 1, 0)], rejilla[min(k + 1, len(rejilla) - 1)]
+    opt = optimize.minimize_scalar(ln_sigma, bounds=(a_, b_), method="bounded", options={"xatol": 1e-10})
+    lam, ln_min = float(opt.x), float(opt.fun)
+    corte = ln_min + stats.chi2.ppf(0.95, 1) / (2 * n)
+    h = lambda l: ln_sigma(l) - corte  # noqa: E731
+    bajo = optimize.brentq(h, LAMBDA_MIN, lam) if h(LAMBDA_MIN) > 0 > h(lam) else None
+    alto = optimize.brentq(h, lam, LAMBDA_MAX) if h(LAMBDA_MAX) > 0 > h(lam) else None
+    dentro = [c for c in LAMBDAS_REDONDEADOS if (bajo is None or c >= bajo) and (alto is None or c <= alto)]
+    redondeado = min(dentro, key=lambda c: abs(c - lam)) if dentro else None
+    return lam, [bajo, alto], redondeado
+
+
 def capacidad_box_cox(a):
     """Capability on Box-Cox transformed data (Minitab, "Methods and formulas for Normal Capability
     Analysis" with the Box-Cox transformation option; Montgomery, Introduction to Statistical Quality
@@ -542,10 +608,23 @@ def capacidad_box_cox(a):
                      "o usa --percentiles.")
     if a.lambda_ is not None and not LAMBDA_MIN <= a.lambda_ <= LAMBDA_MAX:
         sys.exit(f"Error: --lambda debe estar entre {LAMBDA_MIN:g} y {LAMBDA_MAX:g}")
+    metodo_lambda = getattr(a, "lambda_metodo", None) or METODO_LAMBDA_ML
+    if getattr(a, "lambda_metodo", None) is not None and a.lambda_ is not None:
+        sys.exit("Error: --lambda fija el valor de λ y no se combina con --lambda-metodo; usa solo una de las dos")
     g_media = math.exp(np.log(x.values).mean())  # geometric mean G, see the docstring
     xg = x.values / g_media
-    lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
-    lam = lam_opt if a.lambda_ is None else a.lambda_
+    redondeado = None
+    if metodo_lambda == METODO_LAMBDA_MINITAB:
+        subg = df.loc[x.index, a.subgrupo] if a.subgrupo else None
+        lam_opt, intervalo, redondeado = lambda_minitab(x, subg)
+        lam = lam_opt if redondeado is None else redondeado
+        origen = ("método de Minitab: λ que minimiza la sigma dentro (subgrupos o rango móvil) en [-5, 5], "
+                  + (f"redondeado a {redondeado:g} porque cae dentro del intervalo de 95 %" if redondeado is not None
+                     else "sin redondear porque ningún valor común (2, 0.5, 0, -0.5, -1) cae dentro del intervalo de 95 %"))
+    else:
+        lam_opt, intervalo = lambda_box_cox(xg)  # the profile likelihood of x / G has the same maximum
+        lam = lam_opt if a.lambda_ is None else a.lambda_
+        origen = ("máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda")
     xt = pd.Series(boxcox(xg, lam), index=x.index)
     lie_t = float(boxcox(a.lie / g_media, lam)) if a.lie is not None else None
     lse_t = float(boxcox(a.lse / g_media, lam)) if a.lse is not None else None
@@ -589,7 +668,10 @@ def capacidad_box_cox(a):
     res = {
         "metodo": "Transformación Box-Cox de datos y límites con el mismo λ; índices con la normal en la escala transformada",
         "n": int(len(x)), "LIE": a.lie, "LSE": a.lse,
-        "lambda_usada": r(lam), "origen_lambda": "máxima verosimilitud en [-5, 5]" if a.lambda_ is None else "indicada con --lambda",
+        "lambda_usada": r(lam), "metodo_lambda": "indicado con --lambda" if a.lambda_ is not None else (
+            "minitab (mínima sigma dentro)" if metodo_lambda == METODO_LAMBDA_MINITAB
+            else "máxima verosimilitud (por defecto)"),
+        "origen_lambda": origen,
         "lambda_optima": r(lam_opt),
         "intervalo_95_lambda": [r(bajo) if bajo is not None else "< -5", r(alto) if alto is not None else "> 5"],
         "lectura_lambda": "; ".join(lectura) or "el intervalo no incluye 0 ni 1",
@@ -735,6 +817,38 @@ def cmd_sigma(a):
             "Z_largo_plazo": r(z_lp, 2), "nivel_sigma_corto_plazo (Z+1.5)": r(z_lp + 1.5, 2)}
 
 
+ETIQUETA_REGLA1 = "Regla 1: fuera de los límites de control"
+ETIQUETA_REGLA2 = "Regla 2: 9 seguidos del mismo lado (se marca el punto que completa los 9)"
+
+
+def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -> None:
+    """Draw one control chart on `ax`, the same way for every chart.
+
+    `lc`, `lcs` and `lci` are a number or one value per point (limits that change with the subgroup
+    size); `lci` may be None. `fuera` and `corridas` are 0 based positions of the points that break
+    rule 1 and rule 2. Rule 1 points get a red X, rule 2 points an orange diamond, and the legend
+    says what each mark means. A point that breaks both rules gets both marks."""
+    x, valores = np.asarray(x), np.asarray(valores, dtype=float)
+
+    def linea(y, **estilo):
+        if np.ndim(y) == 0:
+            return ax.axhline(float(y), **estilo)
+        return ax.plot(x, y, drawstyle="steps-mid", **estilo)[0]
+
+    ax.plot(x, valores, "o-", ms=3, c="C0", label="Dato")
+    linea(lc, c="g", label="Línea central")
+    linea(lcs, ls="--", c="r", label="Límites de control")
+    if lci is not None:
+        linea(lci, ls="--", c="r")
+    for posiciones, estilo in ((list(corridas), dict(marker="D", ms=10, mfc="none", mec="darkorange", mew=2,
+                                                     label=ETIQUETA_REGLA2)),
+                               (list(fuera), dict(marker="X", ms=9, c="red", label=ETIQUETA_REGLA1))):
+        if posiciones:
+            ax.plot(x[posiciones], valores[posiciones], ls="none", **estilo)
+    ax.set_title(titulo)
+    ax.legend(fontsize=8, loc="best")
+
+
 def cmd_carta_imr(a):
     x = columna(leer(a.archivo), a.col).values
     mr = np.abs(np.diff(x))
@@ -766,14 +880,12 @@ def cmd_carta_imr(a):
         import matplotlib.pyplot as plt
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
         n = np.arange(1, len(x) + 1)
-        ax1.plot(n, x, "o-", ms=3)
-        for y, e in ((lc, "-"), (lcs, "--"), (lci, "--")):
-            ax1.axhline(y, ls=e, c="r" if e == "--" else "g")
-        ax1.set_title(f"Carta I: {a.col}")
-        ax2.plot(n[1:], mr, "o-", ms=3)
-        ax2.axhline(mrb, c="g"); ax2.axhline(mr_lcs, ls="--", c="r")
-        ax2.set_title("Carta MR")
+        # The text output counts points from 1 and each moving range by its second point (2 and up).
+        dibujar_carta(ax1, n, x, lc, lcs, lci, f"Carta I: {a.col}",
+                      fuera=[f["punto"] - 1 for f in fuera], corridas=[p - 1 for p in corridas])
+        dibujar_carta(ax2, n[1:], mr, mrb, mr_lcs, None, "Carta MR", fuera=[p - 2 for p in mr_fuera])
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        plt.close(fig)
         res["grafica"] = a.grafica
     return res
 
@@ -968,11 +1080,12 @@ def carta_xbar(a, tipo: str) -> dict:
     def de(i, carta, lim_):
         return por_n[int(tamanos[i])][carta][lim_]
 
-    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(m, 6)} for i, m in enumerate(medias)
-                  if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
-    corridas = [etiquetas[i] for i in corridas_mismo_lado(medias, media_global)]
-    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(d, 6)} for i, d in enumerate(disp)
-                  if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    xbar_pos = [i for i, m in enumerate(medias) if m > de(i, "Xbar", "LCS") or m < de(i, "Xbar", "LCI")]
+    xbar_fuera = [{"subgrupo": etiquetas[i], "media": r(medias[i], 6)} for i in xbar_pos]
+    corridas_pos = corridas_mismo_lado(medias, media_global)
+    corridas = [etiquetas[i] for i in corridas_pos]
+    disp_pos = [i for i, d in enumerate(disp) if d > de(i, tipo, "LCS") or d < de(i, tipo, "LCI")]
+    disp_fuera = [{"subgrupo": etiquetas[i], "rango" if tipo == "R" else "desv_est": r(disp[i], 6)} for i in disp_pos]
     nombre_disp = "R" if tipo == "R" else "S"
     if len(por_n) == 1:
         lim = next(iter(por_n.values()))
@@ -1016,13 +1129,12 @@ def carta_xbar(a, tipo: str) -> dict:
         import matplotlib.pyplot as plt
         fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
         i = np.arange(1, len(grupos) + 1)
-        for ax, valores, carta, titulo in ((ax1, medias, "Xbar", f"Carta Xbar: {a.col}"),
-                                           (ax2, disp, tipo, f"Carta {nombre_disp}")):
-            ax.plot(i, valores, "o-", ms=3)
-            ax.plot(i, [de(j, carta, "LC") for j in range(len(i))], c="g", drawstyle="steps-mid")
-            for lim_ in ("LCS", "LCI"):
-                ax.plot(i, [de(j, carta, lim_) for j in range(len(i))], ls="--", c="r", drawstyle="steps-mid")
-            ax.set_title(titulo)
+        for ax, valores, carta, titulo, fuera_pos, corridas_en in (
+                (ax1, medias, "Xbar", f"Carta Xbar: {a.col}", xbar_pos, corridas_pos),
+                (ax2, disp, tipo, f"Carta {nombre_disp}", disp_pos, [])):
+            por_punto = {lim_: [de(j, carta, lim_) for j in range(len(i))] for lim_ in ("LC", "LCS", "LCI")}
+            dibujar_carta(ax, i, valores, por_punto["LC"], por_punto["LCS"], por_punto["LCI"], titulo,
+                          fuera=fuera_pos, corridas=corridas_en)
         ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
         plt.close(fig)
@@ -1221,25 +1333,55 @@ def cmd_kappa(a):
       pairing them would make kappa depend on the row order
     * All appraisers vs standard: % of parts where every rating equals the standard, and the mean of
       the per trial kappas of every appraiser against the standard (Minitab, same source)
-    Trials are numbered in file order within each part and appraiser. The study must be balanced.
+    Trials: with --ensayo the trial number of each rating comes from that column, so the result does not
+    depend on the row order (Minitab asks for the trial column too). Without it, trials are numbered in
+    file order within each part and appraiser, and the per trial kappas against the standard can change
+    when the rows are shuffled (a warning says so). The study must be balanced.
     """
     df = leer(a.archivo)
-    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else [])
+    ensayo = getattr(a, "ensayo", None)
+    cols = [a.parte, a.evaluador, a.resultado] + ([a.estandar] if a.estandar else []) + ([ensayo] if ensayo else [])
     for c in cols:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    # Always runs, with or without --ensayo or --estandar: the same column cannot play two roles.
+    if len(set(cols)) != len(cols):
+        sys.exit("Error: parte, evaluador, resultado, estándar y ensayo deben ser columnas distintas.")
     df = df[cols].copy()
-    registrar_vacias(df, [a.parte, a.evaluador, a.resultado])
-    vacias = df[[a.parte, a.evaluador, a.resultado]].isna().any(axis=1)
+    obligatorias = [a.parte, a.evaluador, a.resultado] + ([ensayo] if ensayo else [])
+    registrar_vacias(df, obligatorias)
+    vacias = df[obligatorias].isna().any(axis=1)
     if vacias.all():
-        sys.exit("Error: no hay filas completas con parte, evaluador y resultado.")
+        sys.exit("Error: no hay filas completas con parte, evaluador y resultado"
+                 + (" y ensayo." if ensayo else "."))
     if vacias.any():
-        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador o resultado vacío se ignoraron.",
-              file=sys.stderr)
+        print(f"Aviso: {int(vacias.sum())} filas con parte, evaluador, resultado"
+              f"{' o ensayo' if ensayo else ''} vacío se ignoraron.", file=sys.stderr)
     df = df[~vacias].copy()
     for c in cols:
         df[c] = df[c].map(lambda v: v if pd.isna(v) else etiqueta(v))
-    df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+    avisos_ensayo: list = []  # kept out of "alertas": it is a warning about the input, not a finding
+    if ensayo:
+        # The trial number comes from the file, so shuffling the rows changes nothing.
+        repetidos = df[df.duplicated([a.parte, a.evaluador, ensayo], keep=False)]
+        if len(repetidos):
+            casos = repetidos.groupby([a.parte, a.evaluador, ensayo]).apply(
+                lambda g: f"parte {g.name[0]}, evaluador {g.name[1]}, ensayo {g.name[2]} "
+                          f"(filas del archivo: {', '.join(str(int(i) + 2) for i in g.index[:5])})",
+                include_groups=False)
+            lista = "; ".join(casos[:10]) + (f"; y {len(casos) - 10} más" if len(casos) > 10 else "")
+            sys.exit("Error: un evaluador repite el mismo número de ensayo en la misma parte: " + lista
+                     + ". Cada calificación necesita un ensayo distinto; corrige la columna "
+                     f"'{ensayo}'.")
+        df["_ensayo"] = df[ensayo]
+    else:
+        df["_ensayo"] = df.groupby([a.parte, a.evaluador]).cumcount()
+        if df.groupby([a.parte, a.evaluador]).size().max() > 1:
+            aviso = ("No se dio --ensayo: el orden de las filas del archivo define el número de ensayo de cada "
+                     "calificación. Si el orden cambia, el kappa contra el estándar puede cambiar. "
+                     "Agrega una columna de ensayo y usa --ensayo.")
+            avisos_ensayo.append(aviso)
+            print(f"Aviso: {aviso}", file=sys.stderr)
     parecidas = etiquetas_parecidas(list(df[a.resultado]) + (list(df[a.estandar].dropna()) if a.estandar else []))
     aviso_etiquetas = None
     if parecidas:
@@ -1255,7 +1397,11 @@ def cmd_kappa(a):
     if reps.nunique() != 1:
         # The expected count is the most common one; ties go to the larger count.
         esperado = int(reps.value_counts().sort_index(ascending=False).idxmax())
-        malas = [f"parte {p}, evaluador {e}: {n}" for (p, e), n in reps.items() if n != esperado]
+        # With --ensayo the message also names the trial numbers each appraiser has on that part.
+        con_ensayos = df.groupby([a.parte, a.evaluador])["_ensayo"].agg(lambda s: sorted(s, key=str)) if ensayo else {}
+        malas = [f"parte {p}, evaluador {e}: {n}"
+                 + (f" (ensayos {', '.join(map(str, con_ensayos[(p, e)]))})" if ensayo and n else "")
+                 for (p, e), n in reps.items() if n != esperado]
         lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
         sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
                  f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
@@ -1263,6 +1409,15 @@ def cmd_kappa(a):
                  + (f" Se ignoraron {int(vacias.sum())} filas con parte, evaluador o resultado vacío (filas del archivo: "
                     f"{', '.join(str(int(i) + 2) for i in vacias.index[vacias][:10])})." if vacias.any() else ""))
     ensayos = int(reps.iloc[0])
+    if ensayo:
+        # Every part and appraiser must carry the same trial numbers, or the trials are not comparable.
+        juegos = df.groupby([a.parte, a.evaluador])["_ensayo"].agg(frozenset)
+        if juegos.nunique() != 1:
+            esperado = juegos.value_counts().idxmax()
+            malas = [f"parte {p}, evaluador {e}: {sorted(j, key=str)}" for (p, e), j in juegos.items()
+                     if j != esperado]
+            sys.exit("Error: todos los evaluadores deben tener los mismos números de ensayo en cada parte. "
+                     f"Se esperaba {sorted(esperado, key=str)} y hay otros en: " + "; ".join(malas[:10]) + ".")
     categorias = sorted(set(df[a.resultado]) | (set(df[a.estandar].dropna()) if a.estandar else set()))
 
     estandar = None
@@ -1295,6 +1450,8 @@ def cmd_kappa(a):
     res: dict = {"diseno": {"partes": len(partes), "evaluadores": len(evaluadores), "ensayos": ensayos,
                             "categorias": categorias, "con_estandar": bool(a.estandar)}}
     alertas = [aviso_etiquetas] if aviso_etiquetas else []
+    if avisos_ensayo:
+        res["aviso_ensayo"] = avisos_ensayo[0]
     # Owner's rule (issue #55, decided 2026-12-09): the system is NOT acceptable when any appraiser has
     # kappa < 0.7, even if the global kappa is acceptable. It counts, per appraiser: kappa against the
     # standard (only with a standard) and kappa within themselves (repeatability, with or without
@@ -2208,10 +2365,11 @@ def carta_atributos(a, tipo: str) -> dict:
     def tam(x):
         return int(x) if float(x).is_integer() else r(x, 6)
 
+    fuera_pos = [i for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
     fuera = [{"muestra": muestras[i], "n": tam(n[i]), tipo: r(valores[i], 6),
-              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)}
-             for i in range(len(valores)) if valores[i] > lcs[i] or valores[i] < lci[i]]
-    corridas = [muestras[i] for i in corridas_mismo_lado(valores, lc)]
+              "LCI": r(lci[i], 6), "LCS": r(lcs[i], 6)} for i in fuera_pos]
+    corridas_pos = corridas_mismo_lado(valores, lc)
+    corridas = [muestras[i] for i in corridas_pos]
     tamanos = sorted(set(n.tolist()))
     if len(tamanos) == 1:
         carta = {"LC": r(lc, 6), "LCS": r(lcs[0], 6), "LCI": r(lci[0], 6)}
@@ -2245,11 +2403,8 @@ def carta_atributos(a, tipo: str) -> dict:
         fig, ax = plt.subplots(figsize=(10, 4))
         i = np.array(muestras)  # same labels as the text output
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-        ax.plot(i, valores, "o-", ms=3)
-        ax.axhline(lc, c="g")
-        for lim_ in (lcs, lci):
-            ax.plot(i, lim_, ls="--", c="r", drawstyle="steps-mid")
-        ax.set_title(f"Carta {tipo}: {conteo} / {tamano}")
+        dibujar_carta(ax, i, valores, lc, lcs, lci, f"Carta {tipo}: {conteo} / {tamano}",
+                      fuera=fuera_pos, corridas=corridas_pos)
         ax.set_xlabel("Muestra (fila de datos, en orden del archivo)")
         fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
         plt.close(fig)
@@ -2288,6 +2443,9 @@ def main():
     g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
                    help="Método de percentiles ISO 22514-2 con la distribución indicada (auto: menor Anderson-Darling)")
     s.add_argument("--lambda", dest="lambda_", type=float, help="λ fijo para Box-Cox (si no, se estima)")
+    s.add_argument("--lambda-metodo", dest="lambda_metodo", choices=[METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB],
+                   help="Cómo elegir λ en Box-Cox: max-verosimilitud (por defecto) o minitab (mínima sigma dentro de "
+                        "subgrupos, redondeado a un valor común si cae en el intervalo de 95 %%)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
     s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
     s.add_argument("--oportunidades", type=int, default=1)
@@ -2305,6 +2463,7 @@ def main():
     s = nuevo("kappa", cmd_kappa, "Concordancia por atributos (Kappa de Fleiss y Cohen)")
     s.add_argument("--parte", required=True); s.add_argument("--evaluador", required=True)
     s.add_argument("--resultado", required=True); s.add_argument("--estandar", help="Columna del valor de referencia")
+    s.add_argument("--ensayo", help="Columna con el número de ensayo de cada calificación (opcional)")
     s = nuevo("prueba-t", cmd_prueba_t, "Prueba t de 1 o 2 muestras")
     s.add_argument("--col", required=True); s.add_argument("--grupo"); s.add_argument("--objetivo", type=float)
     s = nuevo("pareada", cmd_pareada, "Prueba t pareada (antes/después)")

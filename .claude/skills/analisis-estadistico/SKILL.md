@@ -36,6 +36,7 @@ py -3 -m venv .venv
 3. **Verifica supuestos** primero: normalidad para capacidad y pruebas paramétricas, estabilidad (carta de control) antes de capacidad.
    * Si la normalidad no está verificada, `capacidad` lo dice en el campo `sugerencia`. Calcula la capacidad también con `--transformacion box-cox` o con `--percentiles` y reporta el método usado. Cómo elegir: `conocimiento/guia-herramientas-estadisticas.md`, sección "Capacidad con datos no normales".
    * Box-Cox necesita datos y límites mayores que 0; si no, el script se detiene y lo explica. Revisa que los datos transformados sí sean normales (`normalidad_datos_transformados`).
+   * Box-Cox estima λ por máxima verosimilitud. Si el Green Belt compara con Minitab, usa `--lambda-metodo minitab` (mínima sigma dentro de subgrupos, redondeada a un valor común si cae en el intervalo de 95 %) y di en el reporte cuál método usaste: está en `metodo_lambda`. El intervalo y la regla de redondeo son criterio del script, Minitab no los documenta del todo.
    * `--percentiles` sin nombre ajusta normal, lognormal, Weibull y gamma y usa la de menor Anderson-Darling; para forzar una, escribe su nombre. Solo da Pp y Ppk.
    * Con valores de 0 o menos solo queda la normal: `--percentiles` da lo mismo que la capacidad normal y el script lo dice. No lo presentes como un método para datos no normales.
    * Lee siempre `advertencia`: avisa si hay más piezas fuera de especificación de las que el modelo espera o si ninguna distribución ajusta bien. Con `lectura_lambda` que dice que λ no se puede estimar, no uses Box-Cox.
@@ -47,7 +48,7 @@ En los ejemplos, sustituye `$P` por `<python> herramientas/sixsigma_stats.py`.
 $P resumen      datos.csv --col Y
 $P normalidad   datos.csv --col Y
 $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]
-$P capacidad    datos.csv --col Y --lse 15 --transformacion box-cox [--lambda 0] | --percentiles [lognormal|weibull|gamma|normal]
+$P capacidad    datos.csv --col Y --lse 15 --transformacion box-cox [--lambda 0 | --lambda-metodo minitab] | --percentiles [lognormal|weibull|gamma|normal]
 $P sigma        --defectos 37 --unidades 1200 --oportunidades 1
 $P carta-p      muestras.csv --defectuosos Defectuosos --tamano Inspeccionadas [--grafica salida.png]
 $P carta-u      muestras.csv --defectos Defectos --unidades Unidades [--grafica salida.png]
@@ -55,7 +56,7 @@ $P carta-imr    datos.csv --col Y [--grafica salida.png]
 $P carta-xbar-r datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 2 a 9
 $P carta-xbar-s datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 10 o más
 $P gage-rr      msa.csv --parte Parte --operador Operador --medicion Medicion [--tolerancia 1.0]
-$P kappa        msa_atributos.csv --parte Parte --evaluador Evaluador --resultado Resultado [--estandar Estandar]
+$P kappa        msa_atributos.csv --parte Parte --evaluador Evaluador --resultado Resultado [--estandar Estandar] [--ensayo Ensayo]
 $P prueba-t     datos.csv --col Y --grupo Turno            # 2 muestras
 $P prueba-t     datos.csv --col Y --objetivo 10             # 1 muestra
 $P pareada      datos.csv --antes Antes --despues Despues
@@ -88,7 +89,7 @@ Agrega `--json` para salida estructurada.
 
 * **Tamaño de muestra:** potencia ≥ 0.80 (0.90 si el error es caro). La diferencia a detectar la define el negocio, no la estadística, y la sigma sale de un piloto o de datos históricos. Si una prueba no encuentra diferencia, corre `tamano-muestra` con `--n` para ver la potencia lograda antes de concluir "no hay efecto".
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
-* **Kappa** (MSA por atributos): ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable. Si cualquier evaluador queda debajo de 0.7 (contra el estándar o consigo mismo), el sistema es NO ACEPTABLE aunque el global sea bueno. Ver cómo leerlo en `conocimiento/guia-herramientas-estadisticas.md`.
+* **Kappa** (MSA por atributos): ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable. Si cualquier evaluador queda debajo de 0.7 (contra el estándar o consigo mismo), el sistema es NO ACEPTABLE aunque el global sea bueno. Si el archivo tiene una columna con el número de ensayo, pásala con `--ensayo`: sin ella el orden de las filas define los ensayos, el kappa contra el estándar puede cambiar al reordenar y el script avisa. Ver cómo leerlo en `conocimiento/guia-herramientas-estadisticas.md`.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
 * **Cartas Xbar-R y Xbar-S:** el archivo va en orden de tiempo, una fila por medición y una columna que identifica el subgrupo. Cada subgrupo es un bloque de filas seguidas con la misma etiqueta: si una etiqueta reaparece más adelante (por ejemplo lotes que reinician cada día), el script se detiene y hay que hacer las etiquetas únicas, por ejemplo con la fecha. Lee primero la carta R o S: si tiene señales, los límites de la Xbar no son confiables. Xbar-R exige subgrupos del mismo tamaño; con tamaños distintos usa Xbar-S, que da límites por tamaño.
 * **Normalidad:** el script corre Anderson-Darling (valor p de D'Agostino y Stephens, igual que Minitab) y Shapiro-Wilk con α = 0.05. El campo `veredicto` es `normal` si las dos pruebas no rechazan, `no normal` si las dos rechazan y `no concluyente` si no coinciden. Con `no concluyente` no asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, y confirma con un método no paramétrico o una transformación antes de reportar capacidad. Con más de 5000 datos Shapiro-Wilk no aplica y el veredicto sale solo de Anderson-Darling; el campo `regla` lo dice.

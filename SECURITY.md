@@ -20,7 +20,7 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 
 ## Protections in place
 
-* `main` is protected by convention: only the owner merges, and the `pre-push` hook rejects pushes to `main`
+* `main` is protected by convention: only the owner merges or orders a merge under ADR 0005, and the `pre-push` hook rejects pushes to `main`
 * CI scans every change with Gitleaks and audits the Python dependencies
 * GitHub Actions use a read only token and are pinned to a full commit SHA
 * ADR 0003 lists the GitHub settings to apply if the repository becomes public

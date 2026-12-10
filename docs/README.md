@@ -5,9 +5,11 @@ Español: [README.es.md](README.es.md)
 * [setup.md](setup.md): install the tools and start working with the agent
 * [vibecoding.md](vibecoding.md): work an issue from start to finish without knowing how to program
 * [work-batches.md](work-batches.md): how issues are grouped and taken in batches
+* [project-board.md](project-board.md): the GitHub board, its fields and how to rebuild it
 * [agents-and-review.md](agents-and-review.md): agent roles, how work runs and how it is reviewed
 * [external-contributors.md](external-contributors.md): how outside people propose a change
 * [adr/](adr/): decisions that are costly to reverse
   * [0001](adr/0001-agent-as-a-claude-code-repository.md): the agent is a Claude Code repository
   * [0002](adr/0002-agent-content-in-spanish.md): the agent's content is in Spanish
   * [0003](adr/0003-real-projects-out-of-the-repository.md): real projects stay out of the repository
+  * [0004](adr/0004-board-follows-the-labels.md): the board follows the labels
