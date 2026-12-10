@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from functools import lru_cache
 import unicodedata
@@ -32,12 +33,29 @@ def leer(ruta: str) -> pd.DataFrame:
         encabezado = f.readline()
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
-    if sep == ";":
-        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
-                                          **_SIN_NA_DE_TEXTO))
-        return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
-    return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
-                                          **_SIN_NA_DE_TEXTO))
+    try:
+        if sep == ";":
+            df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
+                                              **_SIN_NA_DE_TEXTO))
+            return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
+        return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
+                                              **_SIN_NA_DE_TEXTO))
+    except pd.errors.ParserError as e:
+        sys.exit(_mensaje_csv_malo(str(e), p.name))
+
+
+def _mensaje_csv_malo(detalle: str, archivo: str) -> str:
+    """Spanish message for a pandas ParserError. pandas reports the file line (line 1 is the header),
+    the same row number the rest of the script uses. Without that line (an unclosed quote) it says so."""
+    m = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", detalle)
+    if m:
+        esperadas, fila, halladas = m.groups()
+        return (f"Error: la fila {fila} de '{archivo}' tiene {halladas} columnas y el encabezado tiene {esperadas}. "
+                f"Revisa esa fila: una coma o separador de más, o una celda con comas sin comillas.")
+    if "EOF inside string" in detalle:
+        return (f"Error: '{archivo}' tiene unas comillas (\") sin cerrar y no se puede leer. "
+                f"Revisa que cada celda entre comillas termine con comillas.")
+    return f"Error: no se pudo leer '{archivo}' como CSV ({detalle.strip()}). Revisa que todas las filas tengan las mismas columnas."
 
 
 # Only an empty cell is missing when reading. A literal "NA" or "null" stays as text, so a row made of
