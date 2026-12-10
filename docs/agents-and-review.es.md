@@ -37,3 +37,27 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 * Cada hallazgo se marca como bloqueante, sugerencia o pregunta
 * Bloqueante significa que el PR no se fusiona hasta corregirlo
 * El revisor aprueba solo con CI en verde y sin hallazgos bloqueantes abiertos
+
+## Corregir el pull request de una Green Belt
+
+* Aplica las correcciones de la revisión de inmediato, en commits pequeños, sin esperar a la Green Belt
+* Los agentes aplican los cambios técnicos y repetitivos, como pruebas, formato y redacción
+* Lo que enseña un método, como los ejemplos de una plantilla, se deja a la Green Belt con guía
+* Explica cada corrección en el PR bajo "Para aprender", para que la Green Belt vea qué cambió y por qué
+* La Green Belt se pone al día después: lee lo que cambió y deja un comentario con lo que le quedó claro y lo que no
+* Nunca reescribas la historia de la rama de una Green Belt ni la empujes con fuerza
+* La Green Belt no fusiona, fusiona el dueño
+* Dos rondas de revisión son normales. Más de tres significa que el PR es demasiado grande y hay que dividirlo
+
+## Trabajar desde dos computadoras
+
+* Las dos computadoras usan la misma cuenta de GitHub, así que todo parece venir del dueño. El estado vive en GitHub, en la etiqueta `status:`, el asignado y el carril del tablero, y no en lo que recuerda cada sesión
+* Las reglas viven en este repositorio y no en la memoria de una sesión, así todas las sesiones leen lo mismo
+* Antes de empujar a una rama, haz `git fetch` y mira quién la tocó por última vez. Si cambió hace poco, pregunta antes
+* Una sesión por pull request a la vez. Avisa en un comentario del PR que empiezas una ronda de correcciones
+* Los commits usan el correo noreply del dueño, los haga quien los haga
+
+## Decisiones solo del dueño
+
+* Cambios a `conocimiento/`, ADR, la licencia, los ajustes de GitHub y cada fusión
+* Los agentes las preparan y las marcan para el dueño, ver [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.es.md)
