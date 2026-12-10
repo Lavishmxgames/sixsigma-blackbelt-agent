@@ -3080,7 +3080,7 @@ def usar_utf8_en_la_salida() -> None:
             continue
         try:
             reconfigurar(encoding="utf-8")
-        except (ValueError, OSError):
+        except (ValueError, OSError, TypeError):
             pass
 
 

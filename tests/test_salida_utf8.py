@@ -36,7 +36,7 @@ class SalidaUtf8(unittest.TestCase):
                               capture_output=True, env=entorno)
 
     def test_writes_utf8_to_a_pipe_even_with_a_legacy_code_page(self):
-        # With PYTHONIOENCODING=cp1252 the old code failed on "α" and "≥", which cp1252 cannot encode, and on "α".
+        # With PYTHONIOENCODING=cp1252 the old code failed on "α" and "≥", which cp1252 cannot encode.
         p = self.correr("cp1252")
         self.assertEqual(p.returncode, 0, p.stderr.decode("utf-8", "replace"))
         salida = p.stdout.decode("utf-8")
@@ -49,12 +49,50 @@ class SalidaUtf8(unittest.TestCase):
         self.assertIn("≥", p.stdout.decode("utf-8"))
 
     def test_a_stream_that_cannot_be_reconfigured_is_left_alone(self):
+        # StringIO has no reconfigure: the stream objects must stay the same and nothing is raised.
+        salida, error = io.StringIO(), io.StringIO()
         original = sys.stdout, sys.stderr
-        sys.stdout, sys.stderr = io.StringIO(), io.StringIO()
+        sys.stdout, sys.stderr = salida, error
         try:
             ss.usar_utf8_en_la_salida()
+            self.assertIs(sys.stdout, salida)
+            self.assertIs(sys.stderr, error)
         finally:
             sys.stdout, sys.stderr = original
+
+    def test_a_stream_whose_reconfigure_fails_is_left_alone(self):
+        # reconfigure can raise ValueError (unsupported value), OSError (broken stream) or TypeError.
+        for excepcion in (ValueError, OSError, TypeError):
+            with self.subTest(excepcion=excepcion.__name__):
+                class Falso:
+                    def reconfigure(self, **kwargs):
+                        raise excepcion("no se puede")
+                salida, error = Falso(), Falso()
+                original = sys.stdout, sys.stderr
+                sys.stdout, sys.stderr = salida, error
+                try:
+                    ss.usar_utf8_en_la_salida()
+                    self.assertIs(sys.stdout, salida)
+                    self.assertIs(sys.stderr, error)
+                finally:
+                    sys.stdout, sys.stderr = original
+
+    def test_stderr_is_switched_to_utf8_too(self):
+        # Both streams start as cp1252. A fix that touches only stdout leaves stderr unable to write "≥".
+        out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n")
+        err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n")
+        original = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = out, err
+        try:
+            ss.usar_utf8_en_la_salida()
+            print("≥ α", file=sys.stderr)
+            err.flush()
+            escrito = err.buffer.getvalue()
+        finally:
+            sys.stdout, sys.stderr = original
+        self.assertEqual(out.encoding, "utf-8")
+        self.assertEqual(err.encoding, "utf-8")
+        self.assertEqual(escrito.decode("utf-8").strip(), "≥ α")
 
     def test_a_text_stream_is_switched_to_utf8(self):
         original = sys.stdout
