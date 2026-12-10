@@ -8,7 +8,7 @@ Thank you for your interest. This guide is short.
 
 ## Before you start
 
-* Read [CONTRIBUTING.md](../CONTRIBUTING.md) and the [code of conduct](../CODE_OF_CONDUCT.md)
+* Read [CONTRIBUTING.md](../CONTRIBUTING.md) and the [code of conduct](../.github/CODE_OF_CONDUCT.md)
 * Open an issue, or comment on an existing one, so we agree on the change first
 * Never include real company data. Use invented data with the same shape, see [SECURITY.md](../SECURITY.md)
 
