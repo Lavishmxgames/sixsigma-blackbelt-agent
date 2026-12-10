@@ -41,6 +41,16 @@ class MissingTest(unittest.TestCase):
         # "subtype: x" or "type:x" must not count
         self.assertEqual(len(check.missing(["subtype: x", "type:x", "area: a", "phase: 1"], "M")), 1)
 
+    def test_prefix_is_case_sensitive(self):
+        # The original step used grep ",type: ", which is case sensitive, so "Type: bug" does not count
+        errors = check.missing(["Type: bug", "TYPE: bug", "area: a", "phase: 1"], "M")
+        self.assertEqual(errors, ["Missing a label that starts with: type: "])
+
+    def test_comma_inside_a_label_does_not_count(self):
+        # One label named "x,type: y" is not a type: label. The old grep on a comma joined list counted it
+        errors = check.missing(["x,type: y", "area: a", "phase: 1"], "M")
+        self.assertEqual(errors, ["Missing a label that starts with: type: "])
+
 
 class CommandLineTest(unittest.TestCase):
     def run_script(self, text):
