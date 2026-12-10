@@ -18,6 +18,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Only allowed files under proyectos/
+        # Runs for every author and goes first, so another failing step cannot hide it, see ADR 0003
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/check_project_files.py "$BASE_SHA" "$HEAD_SHA"
+
       - name: No AI attribution in commits, title or body
         # Dependabot copies third party release notes, which are not our attribution
         # The bare word Claude is allowed: CLAUDE.md and Claude Code are part of this repository
