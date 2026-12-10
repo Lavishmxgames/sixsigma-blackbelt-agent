@@ -2049,7 +2049,8 @@ def _conteos_archivo(a) -> tuple:
     exito = etiqueta(a.exito)
     if len(niveles) > 2:
         sys.exit(f"Error: '{a.col}' tiene más de 2 valores distintos ({niveles[:10]}). Una proporción necesita "
-                 "dos resultados, por ejemplo 1 y 0 o Defectuoso y Bueno. Corrige los datos antes de contar.")
+                 "dos resultados, por ejemplo 1 y 0 o Defectuoso y Bueno. Revisa mayúsculas y espacios (por ejemplo "
+                 "'SI' y 'si' cuentan como valores distintos) y corrige los datos antes de contar.")
     if exito not in niveles:
         sys.exit(f"Error: --exito '{exito}' no aparece en '{a.col}'. Valores encontrados: {niveles}.")
     es_exito = resultado == exito

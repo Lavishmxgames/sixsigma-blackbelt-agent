@@ -334,6 +334,11 @@ class TestArchivo(unittest.TestCase):
         err = self.correr("Defecto\n1\n0\n2\n", "--col", "Defecto", "--exito", "1", "--p0", "0.1", ok=False)
         self.assertIn("más de 2 valores", err)
 
+    def test_mixed_case_values_suggest_checking_case_and_spaces(self):
+        err = self.correr("Defecto\nSI\nsi\nNO\n", "--col", "Defecto", "--exito", "SI", "--p0", "0.1", ok=False)
+        self.assertIn("más de 2 valores", err)
+        self.assertIn("mayúsculas y espacios", err)
+
     def test_success_value_must_exist(self):
         err = self.correr("Defecto\n1\n0\n1\n", "--col", "Defecto", "--exito", "Si", "--p0", "0.1", ok=False)
         self.assertIn("--exito", err)
