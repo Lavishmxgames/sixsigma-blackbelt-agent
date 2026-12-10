@@ -69,6 +69,7 @@ $P chi2         datos.csv --fila Turno --columna Resultado
 $P prueba-proporciones datos.csv --col Defecto --exito 1 --p0 0.02      # 1 proporción contra un objetivo
 $P prueba-proporciones datos.csv --col Defecto --exito 1 --grupo Linea  # 2 proporciones
 $P prueba-proporciones --eventos 3 --n 20 --eventos2 12 --n2 25        # con conteos, sin archivo
+$P correlacion  datos.csv --col X Y [--grafica dispersion.png]  # Pearson y Spearman; 3 o más columnas dan matriz
 $P regresion    datos.csv --y Y --x X1 X2
 $P tamano-muestra --prueba t2 --diferencia 0.5 --sigma 1 [--n 30]       # t1, pareada, t2, anova
 $P tamano-muestra --prueba prop2 --p1 0.10 --p2 0.05                    # prop1 usa --p0 y --p1

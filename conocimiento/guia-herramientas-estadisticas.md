@@ -183,6 +183,13 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * `prueba-t`, `anova` (con 2 grupos) y `pareada` agregan `nota_mann_whitney` o `nota_wilcoxon` cuando el menor valor p posible de la prueba por rangos no baja de 0.05. Entonces ese valor p no permite concluir, aunque salga menor que 0.05
 * Con 3 a 10 datos por grupo, `normal` es evidencia débil: las pruebas de normalidad casi no rechazan con tan pocos datos. No lo presentes como confirmación; apóyate en la gráfica y en la prueba no paramétrica
 
+## Correlación
+
+* `correlacion` da Pearson (relación lineal) y Spearman (relación monótona, resiste mejor los datos atípicos), con intervalo de confianza del 95 % y valor p
+* Mira siempre la gráfica con `--grafica`: un solo dato atípico o una curva engañan al coeficiente
+* Correlación no es causa. Para verificar una causa raíz en Analyze hace falta además un experimento o evidencia del proceso
+* Con 3 o más columnas se prueban varios pares sin corregir el valor p: alguno puede salir significativo por azar
+
 ## Pruebas no paramétricas
 
 * `mann-whitney` (2 grupos independientes), `kruskal` (3 o más grupos) y `wilcoxon` (pareada) trabajan con rangos y no suponen normalidad
