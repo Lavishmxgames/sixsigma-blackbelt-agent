@@ -13,7 +13,8 @@ import sys
 ROOT = "proyectos"
 README = f"{ROOT}/README.md"
 TEMPLATE = f"{ROOT}/_plantilla-proyecto/"
-EXAMPLE = f"{ROOT}/ejemplo-dmaic/"
+# Folders with invented data only
+EXAMPLES = (f"{ROOT}/ejemplo-dmaic/", f"{ROOT}/ejemplo-plantillas-nuevas/")
 
 
 def allowed(path: str) -> bool:
@@ -22,7 +23,7 @@ def allowed(path: str) -> bool:
     lower = path.lower()
     if lower != ROOT and not lower.startswith(f"{ROOT}/"):
         return True
-    if path == README or path.startswith(EXAMPLE):
+    if path == README or path.startswith(EXAMPLES):
         return True
     if path.startswith(TEMPLATE):
         return path == f"{TEMPLATE}estado.md" or path.rsplit("/", 1)[-1] == ".gitkeep"
@@ -39,7 +40,7 @@ def forbidden(base: str, head: str) -> list[str]:
     paths = git_paths("ls-tree", "-r", "-z", "--full-tree", "--name-only", head)
     # -m also shows what a merge commit brings in, --no-renames reports a moved file as added
     paths |= git_paths("log", "-m", "--no-renames", "--diff-filter=d", "--name-only",
-                       "--ignore-submodules=none", "--format=", "-z", f"{base}..{head}")
+                       "--ignore-submodules=none", "--no-relative", "--format=", "-z", f"{base}..{head}")
     return sorted(p for p in (path.lstrip("\n") for path in paths) if not allowed(p))
 
 
