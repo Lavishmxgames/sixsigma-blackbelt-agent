@@ -38,4 +38,5 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 * Los comandos de `herramientas/` salen en cada entregable con su resultado, y `tests/test_ejemplo_plantillas_nuevas.py` los vuelve a correr
 
 ## Pendientes
+* [ ] Probar el paro automático por temperatura: hay 3 lecturas sobre 62 °C en `datos/control.csv` sin registro de paro
 * [ ] Las mejoras a las plantillas están en los issues #125 a #132. No se cambió ninguna plantilla en este ejemplo

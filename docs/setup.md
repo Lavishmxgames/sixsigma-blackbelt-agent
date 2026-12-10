@@ -48,6 +48,10 @@ git config core.hooksPath .githooks
 
 * Claude Code can run these steps for you: ask it "Prepara mi entorno según docs/setup.md"
 
+## After updating the repository
+
+* Run the `pip install -r` line of your system again: the minimum versions in `herramientas/requirements.txt` can go up
+
 ## Common errors
 
 * `Authentication failed`: sign in again with `gh auth login`, then run `gh auth setup-git`

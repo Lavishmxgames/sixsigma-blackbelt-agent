@@ -29,3 +29,4 @@ Qué estorbó, qué faltó y qué se repite al encadenar las plantillas nuevas c
 ## Lo que hereda el ejemplo de `ejemplo-dmaic`
 * La línea base es inestable (punto 17 y MR del punto 39) y la normalidad es no concluyente. El reporte lo dice en la sección 4 y trata el Ppk como orientativo
 * La presión del turno vespertino se aceptó como causa por opinión. El reporte no la presenta como verificada
+* `ejemplo-dmaic` cuenta solo 114 000 MXN de costo; aquí se suman los 6 000 MXN supuestos de S2, así que el primer año y la recuperación difieren

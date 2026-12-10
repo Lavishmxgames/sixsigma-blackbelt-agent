@@ -26,14 +26,15 @@ Caso inventado para práctica. Los importes son ficticios. El porcentaje de scra
 ## Costo de la mejora
 | Concepto | Importe | Único o recurrente |
 |---|---|---|
-| 3 termorreguladores nuevos y su instalación | 114 000 MXN | Único |
+| S1: 3 termorreguladores nuevos y su instalación (38 000 MXN cada uno, de la cotización supuesta en Improve) | 114 000 MXN | Único |
+| S2: horas de capacitación del turno vespertino y bloqueo con clave [SUPUESTO] | 6 000 MXN | Único |
 | Calibración trimestral de los termorreguladores | Sin importe estimado | Recurrente |
 
 ## Resumen
 * Ahorro duro anual: 91 245 MXN
 * Ahorro suave anual: sin importe; las quejas del cliente se miden en Control
-* Costo de la mejora: 114 000 MXN, único
-* Beneficio neto duro del primer año: 91 245 menos 114 000 = menos 22 755 MXN. La inversión se recupera en 15.0 meses (114 000 / 91 245 × 12)
+* Costo de la mejora: 120 000 MXN, único
+* Beneficio neto duro del primer año: 91 245 menos 120 000 = menos 28 755 MXN. La inversión se recupera en 15.8 meses (120 000 / 91 245 × 12)
 
 ## Supuestos
 | Supuesto | Quién lo confirma | Confirmado |
@@ -42,8 +43,9 @@ Caso inventado para práctica. Los importes son ficticios. El porcentaje de scra
 | Volumen anual de 550 000 piezas | Marta Gil, con el plan de producción 2026 | Sí, 2026-08-10 |
 | El scrap de julio de 2026 (0.05 %) se mantiene los 12 meses | Jorge Ibarra | No: se revisa con la carta de control y el registro mensual de scrap |
 | Toda la baja del scrap se debe a las soluciones del proyecto | Elena Ríos, Black Belt | No: no se separó el efecto de cada solución |
+| El costo de S2 es de 6 000 MXN, como en la propuesta de Improve | Marta Gil | No: es un supuesto |
 
 ## Firma de Finanzas
 Nombre: Marta Gil  Puesto: Contraloría de planta  Firma: M. Gil  Fecha: 2026-08-10
 
-Observaciones: valida el ahorro duro de 91 245 MXN al año con los supuestos confirmados. El beneficio neto del primer año es negativo y la inversión se recupera en 15.0 meses.
+Observaciones: valida el ahorro duro de 91 245 MXN al año con los supuestos confirmados. El beneficio neto del primer año es negativo y la inversión se recupera en 15.8 meses.

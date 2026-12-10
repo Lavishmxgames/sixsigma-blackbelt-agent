@@ -10,7 +10,7 @@ Caso inventado para práctica. Todo número estadístico salió de `herramientas
 * Qué cambia respecto del proceso actual: el equipo de control de temperatura de M3 y su setpoint de 60 °C
 
 ## 2. Dónde y cuándo
-* Dónde: línea 3, máquina M3, molde de 4 cavidades, turno matutino
+* Dónde: línea 3, máquina M3, molde de 4 cavidades, ambos turnos (muestras de 07:00 a 19:00)
 * Fecha de inicio y de fin: Antes del 4 al 9 de mayo de 2026; Después del 18 al 23 de mayo de 2026
 * Qué se mantiene igual que en la línea base: mismo molde, mismo lote de resina, mismos técnicos y la misma balanza BA-03 en ambas etapas
 
@@ -88,6 +88,7 @@ Datos: `datos/piloto-antes-despues.csv` (30 piezas por etapa) y `datos/piloto-de
 ### Capacitación
 | Persona o rol | Tema | Fecha |
 |---|---|---|
+| Técnicos del turno vespertino (S2) | Presión de sostenimiento de la hoja HA-L3-07 y bloqueo con clave | 2026-06-19 |
 | Beto Ruiz y Ciro Lara | Hoja HA-L3-07 rev. C y carta I-MR | 2026-06-22 |
 | Técnicos de ajuste de ambos turnos (6 personas) | Hoja HA-L3-07 rev. C, alarma de temperatura y carta I-MR | 2026-06-23 a 2026-06-26 |
 
