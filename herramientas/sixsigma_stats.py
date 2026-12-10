@@ -1256,18 +1256,44 @@ def cmd_carta_xbar_s(a):
     return carta_xbar(a, "S")
 
 
+def _sin_mediciones_gage(con_ids: pd.DataFrame, validas: pd.DataFrame, a) -> None:
+    """Exits naming each part and operator combination that has no valid measurement, with the file rows
+    (row 1 is the header) and values of the ignored cells, or saying that the file has no rows for it."""
+    partes, operadores = sorted(validas[a.parte].unique(), key=str), sorted(validas[a.operador].unique(), key=str)
+    con_datos = set(zip(validas[a.parte], validas[a.operador]))
+    faltan = [(pa, op) for pa in partes for op in operadores if (pa, op) not in con_datos]
+    detalles = []
+    for pa, op in faltan[:3]:
+        filas = con_ids[(con_ids[a.parte] == pa) & (con_ids[a.operador] == op)]
+        if len(filas):
+            celdas = "; ".join(f"fila {int(i) + 2} = {('vacío' if pd.isna(v) else repr(_recortar(str(v))))}"
+                               for i, v in filas[a.medicion].head(5).items())
+            detalles.append(f"parte '{pa}' con operador '{op}' (todas sus mediciones se ignoraron: {celdas})")
+        else:
+            detalles.append(f"parte '{pa}' con operador '{op}' (no hay filas en el archivo)")
+    mas = f" y {len(faltan) - 3} combinaciones más" if len(faltan) > 3 else ""
+    sys.exit("Error: el estudio no está balanceado: no hay ninguna medición válida de " + "; ".join(detalles) + mas
+             + ". Corrige o completa esas mediciones (un estudio cruzado necesita cada parte con cada operador, "
+             "mínimo 2 repeticiones).")
+
+
 def cmd_gage_rr(a):
     df = leer(a.archivo)
     exigir_columnas(df, a.parte, a.operador, a.medicion)
     df = df[[a.parte, a.operador, a.medicion]]
     registrar_vacias(df, [a.parte, a.operador])
     df = df.dropna(subset=[a.parte, a.operador])
+    con_ids = df.copy()  # with the cells as they are in the file, to name the ignored ones
     df[a.medicion] = numerico(df[a.medicion])
     antes = len(df)
     df = df.dropna()
     ignoradas = antes - len(df)
     p, o = df[a.parte].nunique(), df[a.operador].nunique()
     reps = df.groupby([a.parte, a.operador]).size()
+    if len(reps) < p * o:
+        # A part and operator whose measurements were all ignored does not show up in the count by group, so
+        # the balance check below would pass and the variance of the interaction would come out negative.
+        _sin_mediciones_gage(con_ids, df, a)
     if reps.nunique() != 1 or reps.iloc[0] < 2:
         extra = (f" Se ignoraron {ignoradas} mediciones no numéricas o infinitas, y eso pudo desbalancear el estudio."
                  if ignoradas else "")
