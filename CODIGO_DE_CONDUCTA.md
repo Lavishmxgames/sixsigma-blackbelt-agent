@@ -41,7 +41,7 @@ Este código de conducta aplica tanto a espacios del proyecto como a espacios p�
 
 ## Aplicación
 
-Instancias de comportamiento abusivo, acosador o inaceptable de otro modo podrán ser reportadas a los administradores de la comunidad responsables del cumplimiento a través de el reporte privado de GitHub de este repositorio (pestaña Security, luego Report a vulnerability), sin publicar detalles. El líder de la comunidad responsable de la aplicación es el dueño ([@Lavishmxgames](https://github.com/Lavishmxgames)). Si el reporte es sobre el dueño, reporta el contenido a GitHub Support. Todas las quejas serán evaluadas e investigadas de una manera puntual y justa.
+Instancias de comportamiento abusivo, acosador o inaceptable de otro modo podrán ser reportadas a los administradores de la comunidad responsables del cumplimiento a través de el reporte privado de GitHub de este repositorio (pestaña Security and quality, luego Report a vulnerability), sin publicar detalles. El líder de la comunidad responsable de la aplicación es el dueño ([@Lavishmxgames](https://github.com/Lavishmxgames)). Si el reporte es sobre el dueño, reporta el contenido a GitHub Support. Todas las quejas serán evaluadas e investigadas de una manera puntual y justa.
 
 Todos los administradores de la comunidad están obligados a respetar la privacidad y la seguridad de quienes reporten incidentes.
 
