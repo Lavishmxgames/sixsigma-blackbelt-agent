@@ -5,7 +5,7 @@ English: [SECURITY.md](SECURITY.md)
 ## Reportar una vulnerabilidad
 
 * No abras un issue con detalles del problema
-* Usa el reporte privado de GitHub: abre la pestaña Security de este repositorio y elige Report a vulnerability
+* Usa el reporte privado de GitHub: abre la pestaña Security and quality de este repositorio y elige Report a vulnerability
 * Lo recibe el propietario ([@Lavishmxgames](https://github.com/Lavishmxgames)). Quienes ya trabajan con el propietario también pueden usar el canal privado que acordaron
 * Envía la descripción, su impacto y los pasos para reproducirlo
 * Solo la rama `main` recibe correcciones
@@ -21,7 +21,10 @@ English: [SECURITY.md](SECURITY.md)
 
 ## Protecciones activas
 
-* `main` está protegida por convención: solo el dueño fusiona u ordena fusionar según el ADR 0005, y el hook `pre-push` rechaza los push a `main`
+* `main` tiene protección de rama de GitHub: los cambios necesitan un pull request y los 6 checks, el historial es lineal y no se permite force push ni borrarla. El dueño, como administrador, puede saltársela
+* Solo el dueño fusiona u ordena fusionar según el ADR 0005, y el hook `pre-push` rechaza los push a `main`
 * CI revisa cada cambio con Gitleaks y audita las dependencias de Python
+* Están activos el escaneo de secretos con push protection, las alertas de Dependabot y el análisis de código con CodeQL
 * Los GitHub Actions usan un token de solo lectura y están fijados a un commit SHA completo
-* El ADR 0003 lista los ajustes de GitHub que se aplican si el repositorio se vuelve público
+* Ninguna de estas herramientas detecta datos de la empresa: eso depende de las reglas de Datos de los proyectos
+* El ADR 0003 registra los ajustes de GitHub del repositorio público

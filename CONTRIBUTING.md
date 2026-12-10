@@ -62,8 +62,8 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 
 * `feat/short-name`, `fix/short-name`, `chore/short-name`, `docs/short-name`
 * Work from an issue
-* `main` is protected by convention: changes go through a pull request that the owner merges or asks an agent to merge under ADR 0005, and the `pre-push` hook rejects pushes to `main`
-* GitHub branch protection and secret scanning are not available for this private repository on a free plan. If it becomes public, apply the settings listed in [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
+* `main` has GitHub branch protection. Changes go through a pull request that the owner merges or asks an agent to merge under ADR 0005, and the `pre-push` hook rejects pushes to `main`
+* The settings of the public repository are recorded in [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
 * Only squash merge is allowed, and the branch is deleted after the merge
 * `.github/CODEOWNERS` lists the owner of every path
 
