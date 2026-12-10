@@ -54,9 +54,9 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | I1 (crítico) | Soluciones ligadas a las causas raíz verificadas en Analyze | Matriz solución y causa |
 | I2 | Selección de soluciones con criterios (matriz de Pugh, costo/beneficio) | `matriz-pugh.csv` |
 | I3 | Riesgos de la solución evaluados (FMEA de la solución) | FMEA |
-| I4 (crítico) | Piloto con datos y comparación antes vs. después con prueba estadística | Análisis del piloto |
+| I4 (crítico) | Piloto con datos y comparación antes vs. después con prueba estadística | `plan-de-piloto.md`, análisis del piloto |
 | I5 (crítico) | La mejora alcanza o se acerca a la meta del charter | Capacidad / sigma después |
-| I6 | Plan de implementación completo (responsables, fechas) | Plan |
+| I6 | Plan de implementación completo (responsables, fechas) | `plan-de-piloto.md`, `raci-comunicacion.md` |
 | I7 | DOE cuando hay múltiples factores e interacciones probables | DOE (si aplica) |
 
 **Señales de alerta:** soluciones que no atacan ninguna X verificada, "mejora" sin piloto, comparación antes/después en condiciones distintas.
