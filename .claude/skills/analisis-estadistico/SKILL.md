@@ -1,6 +1,6 @@
 ---
 name: analisis-estadistico
-description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Xbar-R y Xbar-S, p y u, Gage R&R por ANOVA, concordancia por atributos con Kappa, pruebas t, ANOVA, chi-cuadrada, correlación, regresión y DOE factorial 2^k) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
+description: Ejecutar e interpretar análisis estadísticos Six Sigma (estadística descriptiva, normalidad, capacidad Cp/Cpk/Pp/Ppk, nivel sigma y DPMO, cartas de control I-MR, Xbar-R y Xbar-S, p y u, Gage R&R por ANOVA, concordancia por atributos con Kappa, pruebas t, ANOVA, chi-cuadrada, pruebas de proporciones, correlación, regresión y DOE factorial 2^k) sobre datos del proyecto con los scripts de herramientas/. Usar siempre que haya que calcular algo.
 ---
 
 # Análisis estadístico
@@ -62,6 +62,9 @@ $P prueba-t     datos.csv --col Y --objetivo 10             # 1 muestra
 $P pareada      datos.csv --antes Antes --despues Despues
 $P anova        datos.csv --col Y --grupo Maquina
 $P chi2         datos.csv --fila Turno --columna Resultado
+$P prueba-proporciones datos.csv --col Defecto --exito 1 --p0 0.02      # 1 proporción contra un objetivo
+$P prueba-proporciones datos.csv --col Defecto --exito 1 --grupo Linea  # 2 proporciones
+$P prueba-proporciones --eventos 3 --n 20 --eventos2 12 --n2 25        # con conteos, sin archivo
 $P regresion    datos.csv --y Y --x X1 X2
 $P tamano-muestra --prueba t2 --diferencia 0.5 --sigma 1 [--n 30]       # t1, pareada, t2, anova
 $P tamano-muestra --prueba prop2 --p1 0.10 --p2 0.05                    # prop1 usa --p0 y --p1
@@ -90,6 +93,7 @@ Agrega `--json` para salida estructurada.
 * **Tamaño de muestra:** potencia ≥ 0.80 (0.90 si el error es caro). La diferencia a detectar la define el negocio, no la estadística, y la sigma sale de un piloto o de datos históricos. Si una prueba no encuentra diferencia, corre `tamano-muestra` con `--n` para ver la potencia lograda antes de concluir "no hay efecto".
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
 * **Kappa** (MSA por atributos): ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable. Si cualquier evaluador queda debajo de 0.7 (contra el estándar o consigo mismo), el sistema es NO ACEPTABLE aunque el global sea bueno. Si el archivo tiene una columna con el número de ensayo, pásala con `--ensayo`: sin ella el orden de las filas define los ensayos, el kappa contra el estándar puede cambiar al reordenar y el script avisa. Ver cómo leerlo en `conocimiento/guia-herramientas-estadisticas.md`.
+* **Pruebas de proporciones:** `--exito` es el valor que se cuenta como evento (el defecto). Si no das `--metodo`, el script usa la aproximación normal solo cuando las frecuencias esperadas son al menos 5 y, si no, la prueba exacta (1 proporción) o Fisher (2 proporciones); los campos `metodo` y `motivo_metodo` dicen cuál. Si fuerzas `normal` con pocos datos, lee `advertencias`. El intervalo de la diferencia siempre es normal (Wald) y no es confiable con menos de 5 éxitos o fallos por grupo. En 1 proporción exacta de dos colas, el valor p y el intervalo pueden no coincidir en casos límite: reporta primero el valor p exacto y lee el intervalo como información complementaria (ver la guía). Con `--alternativa` menor o mayor, el grupo 1 es el primero en orden alfabético. Una columna con más de 2 valores detiene el comando: no cuentes "los demás" como buenos sin revisar. Los métodos son los del libro de texto (z agrupada, Clopper-Pearson, binomtest y Fisher de scipy): pueden diferir de Minitab y no se comparó con él. Para interpretar, ver `conocimiento/guia-herramientas-estadisticas.md`.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
 * **Cartas Xbar-R y Xbar-S:** el archivo va en orden de tiempo, una fila por medición y una columna que identifica el subgrupo. Cada subgrupo es un bloque de filas seguidas con la misma etiqueta: si una etiqueta reaparece más adelante (por ejemplo lotes que reinician cada día), el script se detiene y hay que hacer las etiquetas únicas, por ejemplo con la fecha. Lee primero la carta R o S: si tiene señales, los límites de la Xbar no son confiables. Xbar-R exige subgrupos del mismo tamaño; con tamaños distintos usa Xbar-S, que da límites por tamaño.
 * **Normalidad:** el script corre Anderson-Darling (valor p de D'Agostino y Stephens, igual que Minitab) y Shapiro-Wilk con α = 0.05. El campo `veredicto` es `normal` si las dos pruebas no rechazan, `no normal` si las dos rechazan y `no concluyente` si no coinciden. Con `no concluyente` no asumas normalidad: revisa la gráfica de probabilidad normal y los datos atípicos, y confirma con un método no paramétrico o una transformación antes de reportar capacidad. Con más de 5000 datos Shapiro-Wilk no aplica y el veredicto sale solo de Anderson-Darling; el campo `regla` lo dice.

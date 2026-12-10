@@ -1858,6 +1858,257 @@ def cmd_chi2(a):
     return res
 
 
+# ------------------------------------------------------ pruebas de proporciones
+# One and two proportion tests with a confidence interval. This is NOT a copy of Minitab's Stat > Basic
+# Statistics > 1 Proportion and 2 Proportions: results can differ from Minitab and no comparison with
+# Minitab was done. Minitab's 2 proportion z uses separate p estimates by default (pooled only as an
+# option for a hypothesized difference of 0) and its default exact method for 1 proportion is adjusted
+# Blaker (Clopper-Pearson for one sided alternatives). Here:
+# * 1 proportion, normal: z = (p_hat - p0) / sqrt(p0 (1 - p0) / n) (Montgomery and Runger, Applied
+#   Statistics and Probability for Engineers, sec. 9-5). Interval p_hat +- z sqrt(p_hat (1 - p_hat) / n)
+#   (Wald, textbook form).
+# * 1 proportion, exact: binomial p value (scipy.stats.binomtest; two sided as the sum of the
+#   probabilities that are not larger than the observed one) and the Clopper-Pearson interval, also for
+#   the two sided case (not Minitab's default adjusted Blaker).
+# * 2 proportions, normal: z = (p1 - p2) / sqrt(p (1 - p) (1/n1 + 1/n2)) with the pooled p under H0, as in
+#   the textbook, and the interval for p1 - p2 with the unpooled standard error
+#   sqrt(p1 q1 / n1 + p2 q2 / n2) (Montgomery and Runger, sec. 10-6).
+# * 2 proportions, Fisher: exact p value of the 2x2 table (scipy.stats.fisher_exact, two sided rule of
+#   scipy). The normal interval for p1 - p2 is shown next to it.
+# * Conditions of the normal approximation: expected successes and failures of at least 5 (Montgomery
+#   and Runger, sec. 9-5 and 10-6). The interval needs 5 observed successes and 5 observed failures.
+# No continuity correction.
+ALTERNATIVAS_PROP = {"distinto": "two-sided", "menor": "less", "mayor": "greater"}
+METODOS_PROP = {1: ("exacto", "normal"), 2: ("fisher", "normal")}
+PROP_MIN_ESPERADO = 5
+
+
+def _ic_normal_prop(estimado: float, ee: float, alfa: float, alternativa: str) -> tuple[float, float]:
+    """Wald interval or one sided bound: estimado +- z * ee, with z at alfa/2 (two sided) or alfa."""
+    z = float(stats.norm.isf(alfa / 2 if alternativa == "distinto" else alfa))
+    bajo = -math.inf if alternativa == "menor" else estimado - z * ee
+    alto = math.inf if alternativa == "mayor" else estimado + z * ee
+    return bajo, alto
+
+
+def _p_normal(z: float, alternativa: str) -> float:
+    if alternativa == "mayor":
+        return float(stats.norm.sf(z))
+    if alternativa == "menor":
+        return float(stats.norm.cdf(z))
+    return float(2 * stats.norm.sf(abs(z)))
+
+
+def _texto_ic(bajo: float, alto: float, conf: float, limitar: bool) -> dict:
+    """Interval for the output. limitar keeps a proportion inside [0, 1]; a difference is not clipped."""
+    if limitar:
+        bajo, alto = (max(bajo, 0.0) if math.isfinite(bajo) else bajo), (min(alto, 1.0) if math.isfinite(alto) else alto)
+    return {"nivel_confianza": r(conf, 4), "inferior": r(bajo, 6) if math.isfinite(bajo) else None,
+            "superior": r(alto, 6) if math.isfinite(alto) else None}
+
+
+def _texto_alt(alternativa: str, izq: str, der: str) -> str:
+    return {"distinto": f"{izq} ≠ {der}", "menor": f"{izq} < {der}", "mayor": f"{izq} > {der}"}[alternativa]
+
+
+def _lectura_p(p: float, alfa: float, afirmacion: str) -> str:
+    if p < alfa:
+        return f"p = {p:.4g} < {alfa}: hay evidencia de que {afirmacion}."
+    return (f"p = {p:.4g} ≥ {alfa}: no hay evidencia suficiente de que {afirmacion}. "
+            "Eso no prueba que sean iguales; con pocos datos la prueba tiene poca potencia (ver tamano-muestra).")
+
+
+def prueba_1_proporcion(x: int, n: int, p0: float, alfa: float, alternativa: str, metodo: str | None) -> dict:
+    """Test of one proportion against p0. metodo None picks the normal approximation when n p0 and
+    n (1 - p0) are at least 5 and the exact binomial test otherwise."""
+    esperados = (n * p0, n * (1 - p0))
+    cumple = min(esperados) >= PROP_MIN_ESPERADO
+    if metodo is None:
+        metodo = "normal" if cumple else "exacto"
+        motivo = ("n·p0 y n·(1-p0) son al menos 5, la aproximación normal es adecuada" if cumple else
+                  "n·p0 o n·(1-p0) es menor que 5, la aproximación normal no es confiable: se usó el método exacto")
+    else:
+        motivo = "método elegido con --metodo"
+    p_hat = x / n
+    avisos = []
+    if metodo == "exacto":
+        prueba = stats.binomtest(x, n, p0, alternative=ALTERNATIVAS_PROP[alternativa])
+        ci = prueba.proportion_ci(confidence_level=1 - alfa, method="exact")
+        p, estadistico, nombre = float(prueba.pvalue), None, "binomial exacta"
+        bajo = 0.0 if alternativa == "menor" else ci.low  # a one sided interval has one bound, the other is 0 or 1
+        alto = 1.0 if alternativa == "mayor" else ci.high
+        nombre_ic = "Clopper-Pearson (exacto)"
+    else:
+        z = (p_hat - p0) / math.sqrt(p0 * (1 - p0) / n)
+        p, estadistico, nombre = _p_normal(z, alternativa), z, "z de 1 proporción (aproximación normal)"
+        bajo, alto = _ic_normal_prop(p_hat, math.sqrt(p_hat * (1 - p_hat) / n), alfa, alternativa)
+        nombre_ic = "normal (Wald)"
+        if not cumple:
+            avisos.append(f"Aproximación normal con n·p0 = {esperados[0]:.3g} y n·(1-p0) = {esperados[1]:.3g}: "
+                          "alguno es menor que 5 y el valor p puede ser inexacto. Usa --metodo exacto.")
+        if min(x, n - x) < PROP_MIN_ESPERADO:
+            avisos.append(f"El intervalo normal tiene {x} éxitos y {n - x} fallos observados: con menos de 5 "
+                          "de cualquiera no es confiable. Usa --metodo exacto.")
+    afirmacion = ("la proporción del proceso difiere del objetivo" if alternativa == "distinto"
+                  else f"la proporción del proceso es {alternativa} que el objetivo")
+    res = {"tipo": "prueba de 1 proporción", "metodo": nombre, "motivo_metodo": motivo,
+           "H0": f"proporción = {p0}", "alternativa": _texto_alt(alternativa, "proporción", f"{p0}"),
+           "n": n, "eventos": x, "proporcion_muestral": r(p_hat, 6), "proporcion_objetivo": p0,
+           "metodo_intervalo": nombre_ic,
+           "intervalo_confianza": _texto_ic(bajo, alto, 1 - alfa, True),
+           "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
+    if avisos:
+        res["advertencias"] = avisos
+    res["interpretacion"] = (f"Con {x} de {n} ({p_hat:.1%}) frente a {p0:.1%}, prueba {nombre}: "
+                             + _lectura_p(p, alfa, afirmacion)
+                             + " Mira el intervalo de confianza: dice cuánto puede valer la proporción real.")
+    return res
+
+
+def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alternativa: str,
+                          metodo: str | None, nombres: tuple[str, str] = ("1", "2")) -> dict:
+    """Test of two proportions. metodo None picks the normal approximation when the four expected counts
+    of the 2x2 table (with the pooled p) are at least 5 and Fisher's exact test otherwise."""
+    p1, p2 = x1 / n1, x2 / n2
+    agrupada = (x1 + x2) / (n1 + n2)
+    esperados = [n * q for n in (n1, n2) for q in (agrupada, 1 - agrupada)]
+    cumple = min(esperados) >= PROP_MIN_ESPERADO
+    if metodo is None:
+        metodo = "normal" if cumple else "fisher"
+        motivo = ("las 4 frecuencias esperadas son al menos 5, la aproximación normal es adecuada" if cumple else
+                  "alguna frecuencia esperada es menor que 5, la aproximación normal no es confiable: se usó Fisher")
+    else:
+        motivo = "método elegido con --metodo"
+    avisos = []
+    odds = None
+    if metodo == "fisher":
+        odds, p = stats.fisher_exact([[x1, n1 - x1], [x2, n2 - x2]], alternative=ALTERNATIVAS_PROP[alternativa])
+        p, estadistico, nombre = float(p), None, "exacta de Fisher"
+    else:
+        if agrupada in (0.0, 1.0):
+            sys.exit("Error: no hay éxitos o no hay fallos en ninguno de los dos grupos, así que la prueba z no "
+                     "se puede calcular. Usa --metodo fisher.")
+        z = (p1 - p2) / math.sqrt(agrupada * (1 - agrupada) * (1 / n1 + 1 / n2))
+        p, estadistico, nombre = _p_normal(z, alternativa), z, "z de 2 proporciones (aproximación normal)"
+        if not cumple:
+            avisos.append(f"Aproximación normal con frecuencias esperadas desde {min(esperados):.3g}: alguna es "
+                          "menor que 5 y el valor p puede ser inexacto. Usa --metodo fisher.")
+        elif min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:
+            # The rule of 5 expected holds (a group sits at the limit) but a group has fewer than 5 observed:
+            # the z p value can still be optimistic. Example 2/10 vs 8/10: z gives 0.0073, Fisher 0.0230.
+            avisos.append("Algún grupo tiene menos de 5 éxitos o 5 fallos observados aunque se cumpla la regla de "
+                          "5 esperados: el valor p de z puede ser optimista. Confírmalo con --metodo fisher.")
+    ee = math.sqrt(p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2)
+    bajo, alto = _ic_normal_prop(p1 - p2, ee, alfa, alternativa)
+    # Without variation (0 events or only events in both groups) the Wald standard error is 0 and the interval
+    # would collapse to a zero width [0, 0]: it is not estimable and is shown as such.
+    ic_estimable = ee > 0
+    if min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:
+        avisos.append("El intervalo de la diferencia es normal (Wald) y algún grupo tiene menos de 5 "
+                      "éxitos o 5 fallos observados: no es confiable. Con pocos datos apóyate en el valor p de Fisher (--metodo fisher).")
+    g1, g2 = nombres
+    afirmacion = ("las proporciones son distintas" if alternativa == "distinto"
+                  else f"la proporción de {g1} es {alternativa} que la de {g2}")
+    res = {"tipo": "prueba de 2 proporciones", "metodo": nombre, "motivo_metodo": motivo,
+           "H0": f"proporción({g1}) = proporción({g2})",
+           "alternativa": _texto_alt(alternativa, f"proporción({g1})", f"proporción({g2})"),
+           "grupos": {g1: {"n": n1, "eventos": x1, "proporcion": r(p1, 6)},
+                      g2: {"n": n2, "eventos": x2, "proporcion": r(p2, 6)}},
+           "diferencia": r(p1 - p2, 6), "metodo_intervalo": "normal (Wald, error estándar no agrupado)",
+           "intervalo_confianza_diferencia": (_texto_ic(bajo, alto, 1 - alfa, False) if ic_estimable else
+                                              {"nivel_confianza": r(1 - alfa, 4), "inferior": None, "superior": None,
+                                               "nota": "no estimable: no hay variación dentro de cada grupo"}),
+           "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
+    if odds is not None:
+        res["razon_de_momios"] = r(odds, 4) if math.isfinite(odds) else "no definida o infinita"
+    if avisos:
+        res["advertencias"] = avisos
+    res["interpretacion"] = (f"{g1}: {x1} de {n1} ({p1:.1%}); {g2}: {x2} de {n2} ({p2:.1%}), prueba {nombre}: "
+                             + _lectura_p(p, alfa, afirmacion)
+                             + " El intervalo de la diferencia dice cuánto puede valer: ¿esa diferencia importa al negocio?")
+    return res
+
+
+def _entero_no_negativo(v, nombre: str) -> int:
+    if v is None or not math.isfinite(v) or int(v) != v or v < 0:
+        sys.exit(f"Error: {nombre} debe ser un entero mayor o igual a 0.")
+    return int(v)
+
+
+def _conteos_archivo(a) -> tuple:
+    """Successes and sample size of one column of results, or of each of the 2 groups of another column."""
+    df = leer(a.archivo)
+    usadas = [a.col, *([a.grupo] if a.grupo else [])]
+    for c in usadas:
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    registrar_vacias(df, usadas)  # blank cells are dropped and reported, never counted as failures
+    df = df[usadas].dropna()
+    resultado = df[a.col].map(etiqueta)
+    niveles = sorted(resultado.unique())
+    exito = etiqueta(a.exito)
+    if len(niveles) > 2:
+        sys.exit(f"Error: '{a.col}' tiene más de 2 valores distintos ({niveles[:10]}). Una proporción necesita "
+                 "dos resultados, por ejemplo 1 y 0 o Defectuoso y Bueno. Revisa mayúsculas y espacios (por ejemplo "
+                 "'SI' y 'si' cuentan como valores distintos) y corrige los datos antes de contar.")
+    if exito not in niveles:
+        sys.exit(f"Error: --exito '{exito}' no aparece en '{a.col}'. Valores encontrados: {niveles}.")
+    es_exito = resultado == exito
+    if not a.grupo:
+        return int(es_exito.sum()), int(len(es_exito)), None
+    grupo = df[a.grupo].map(etiqueta)
+    if grupo.nunique() != 2:
+        sys.exit(f"Error: '{a.grupo}' debe tener exactamente 2 grupos; tiene {sorted(grupo.unique())}.")
+    g1, g2 = sorted(grupo.unique())
+    return (int(es_exito[grupo == g1].sum()), int((grupo == g1).sum()),
+            (int(es_exito[grupo == g2].sum()), int((grupo == g2).sum()), (g1, g2)))
+
+
+def cmd_prueba_proporciones(a):
+    if not 0 < a.alfa < 1:
+        sys.exit("Error: --alfa debe estar entre 0 y 1 (por ejemplo 0.05).")
+    desde_archivo = a.archivo is not None
+    if desde_archivo == (a.eventos is not None):
+        sys.exit("Error: da un archivo con --col y --exito, o los conteos con --eventos y --n (uno de los dos).")
+    nombres = ("1", "2")
+    x2 = n2 = None
+    if desde_archivo:
+        if not a.col or a.exito is None:
+            sys.exit("Error: con un archivo usa --col (columna de resultados) y --exito (el valor que cuenta "
+                     "como evento, por ejemplo el defecto).")
+        if any(v is not None for v in (a.n, a.eventos2, a.n2)):
+            sys.exit("Error: --n, --eventos2 y --n2 son para conteos; con un archivo no aplican.")
+        x1, n1, segundo = _conteos_archivo(a)
+        if segundo:
+            x2, n2, nombres = segundo
+    else:
+        if a.col or a.exito is not None or a.grupo:
+            sys.exit("Error: --col, --exito y --grupo son para un archivo; con conteos no aplican.")
+        x1, n1 = _entero_no_negativo(a.eventos, "--eventos"), _entero_no_negativo(a.n, "--n")
+        if a.eventos2 is not None or a.n2 is not None:
+            x2, n2 = _entero_no_negativo(a.eventos2, "--eventos2"), _entero_no_negativo(a.n2, "--n2")
+    dos = x2 is not None
+    if dos and a.p0 is not None:
+        sys.exit("Error: --p0 es el objetivo de la prueba de 1 proporción y no aplica a 2 grupos.")
+    if not dos and a.p0 is None:
+        sys.exit("Error: la prueba de 1 proporción necesita --p0 (el objetivo). Para comparar 2 proporciones "
+                 "da un segundo grupo (--grupo, o --eventos2 y --n2).")
+    for nombre, x, n in (("el grupo 1", x1, n1), ("el grupo 2", x2, n2)) if dos else (("la muestra", x1, n1),):
+        if n < 1:
+            sys.exit(f"Error: {nombre} no tiene datos (n = {n}).")
+        if x > n:
+            sys.exit(f"Error: {nombre} tiene más eventos ({x}) que datos ({n}).")
+    permitidos = METODOS_PROP[2 if dos else 1]
+    if a.metodo is not None and a.metodo not in permitidos:
+        sys.exit(f"Error: --metodo {a.metodo} no aplica a {'2 proporciones' if dos else '1 proporción'}. "
+                 f"Usa {' o '.join(permitidos)}.")
+    if not dos:
+        if not (math.isfinite(a.p0) and 0 < a.p0 < 1):
+            sys.exit("Error: --p0 debe ser una proporción entre 0 y 1 (sin incluirlos), por ejemplo 0.05.")
+        return prueba_1_proporcion(x1, n1, a.p0, a.alfa, a.alternativa, a.metodo)
+    return prueba_2_proporciones(x1, n1, x2, n2, a.alfa, a.alternativa, a.metodo, nombres)
+
+
 def cmd_regresion(a):
     import statsmodels.api as sm
     df = leer(a.archivo)[[a.y, *a.x]].apply(numerico).dropna()
@@ -2486,6 +2737,22 @@ def main():
     s.add_argument("--unilateral", action="store_true", help="Prueba de una cola en la dirección de la diferencia")
     s = nuevo("chi2", cmd_chi2, "Chi-cuadrada de independencia")
     s.add_argument("--fila", required=True); s.add_argument("--columna", required=True)
+    s = nuevo("prueba-proporciones", cmd_prueba_proporciones, "Prueba de 1 o 2 proporciones (exacta, Fisher o normal)",
+              archivo=False)
+    s.add_argument("archivo", nargs="?", help="CSV o Excel (o usa --eventos y --n sin archivo)")
+    s.add_argument("--col", help="Columna de resultados (dos valores, por ejemplo 1 y 0)")
+    s.add_argument("--exito", help="Valor de --col que cuenta como evento (el defecto, la falla o el éxito)")
+    s.add_argument("--grupo", help="Columna con 2 grupos para comparar 2 proporciones")
+    s.add_argument("--eventos", type=float, help="Conteo de eventos del grupo 1 (sin archivo)")
+    s.add_argument("--n", type=float, help="Tamaño del grupo 1 (sin archivo)")
+    s.add_argument("--eventos2", type=float, help="Conteo de eventos del grupo 2 (sin archivo)")
+    s.add_argument("--n2", type=float, help="Tamaño del grupo 2 (sin archivo)")
+    s.add_argument("--p0", type=float, help="Proporción objetivo (1 proporción)")
+    s.add_argument("--alfa", type=float, default=ALFA)
+    s.add_argument("--alternativa", choices=list(ALTERNATIVAS_PROP), default="distinto",
+                   help="distinto (dos colas), menor o mayor; con 2 grupos compara el primero contra el segundo")
+    s.add_argument("--metodo", choices=["exacto", "fisher", "normal"],
+                   help="Si no se da: normal cuando se cumplen las condiciones, y si no exacto (1) o Fisher (2)")
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
     s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
     s = nuevo("carta-p", cmd_carta_p, "Carta de control p (proporción de defectuosos, tamaño variable)")
