@@ -5,7 +5,8 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 ## Report a vulnerability
 
 * Do not open an issue with details of the problem
-* Contact the owner ([@Lavishmxgames](https://github.com/Lavishmxgames)) through a private channel you already agreed on
+* Use GitHub's private report: open the Security tab of this repository and choose Report a vulnerability
+* The owner ([@Lavishmxgames](https://github.com/Lavishmxgames)) receives it, and people who already work with the owner can also use the private channel they agreed on
 * Send a description, its impact and the steps to reproduce it
 * Only the `main` branch receives fixes
 
