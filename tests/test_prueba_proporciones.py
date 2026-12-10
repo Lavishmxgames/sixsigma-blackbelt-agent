@@ -261,6 +261,8 @@ class TestDosProporciones(unittest.TestCase):
         self.assertIsNone(ic["inferior"])
         self.assertIsNone(ic["superior"])
         self.assertIn("no estimable", ic["nota"])
+        self.assertIn("dentro de cada grupo", ic["nota"])
+        self.assertNotIn("ninguno de los dos grupos", ic["nota"])
         self.assertIn("advertencias", res)  # the existing warning about few observed counts stays
         # with some variation the interval is still reported
         res = ss.cmd_prueba_proporciones(args(eventos=0, n=10, eventos2=3, n2=12))

@@ -2017,7 +2017,7 @@ def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alter
            "diferencia": r(p1 - p2, 6), "metodo_intervalo": "normal (Wald, error estándar no agrupado)",
            "intervalo_confianza_diferencia": (_texto_ic(bajo, alto, 1 - alfa, False) if ic_estimable else
                                               {"nivel_confianza": r(1 - alfa, 4), "inferior": None, "superior": None,
-                                               "nota": "no estimable: no hay variación en ninguno de los dos grupos"}),
+                                               "nota": "no estimable: no hay variación dentro de cada grupo"}),
            "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
     if odds is not None:
         res["razon_de_momios"] = r(odds, 4) if math.isfinite(odds) else "no definida o infinita"
