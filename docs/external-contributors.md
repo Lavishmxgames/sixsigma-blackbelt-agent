@@ -39,5 +39,5 @@ Thank you for your interest. This guide is short.
 
 * Adds the labels and the milestone, because outside contributors cannot set them. The Policy check stays red until then
 * Approves the workflows before they run on a fork, a setting for when the repository is public, see [ADR 0003](adr/0003-real-projects-out-of-the-repository.md)
-* Reviews the change. Changes to `CLAUDE.md`, `.claude/`, `conocimiento/` and `.githooks/` also need the Black Belt's approval
-* Merges by squash. Nobody else merges
+* Reviews the change. Changes to `CLAUDE.md`, `.claude/`, `conocimiento/`, `.githooks/`, `.github/`, `CONTRIBUTING*`, `SECURITY*` and `docs/adr/` are merged only by the owner
+* Decides the merge, always by squash

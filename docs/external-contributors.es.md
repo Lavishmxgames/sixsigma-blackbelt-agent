@@ -39,5 +39,5 @@ Gracias por tu interés. Esta guía es corta.
 
 * Agrega los labels y el milestone, porque quien colabora desde fuera no puede ponerlos. El check Policy sigue en rojo hasta entonces
 * Aprueba los workflows antes de que corran en un fork, un ajuste para cuando el repositorio sea público, ver [ADR 0003](adr/0003-real-projects-out-of-the-repository.es.md)
-* Revisa el cambio. Los cambios a `CLAUDE.md`, `.claude/`, `conocimiento/` y `.githooks/` también necesitan la aprobación del Black Belt
-* Fusiona con squash. Nadie más fusiona
+* Revisa el cambio. Los cambios a `CLAUDE.md`, `.claude/`, `conocimiento/`, `.githooks/`, `.github/`, `CONTRIBUTING*`, `SECURITY*` y `docs/adr/` los fusiona solo el dueño
+* Decide la fusión, siempre con squash
