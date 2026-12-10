@@ -30,7 +30,8 @@ def main() -> int:
         data = json.load(sys.stdin)
         labels, milestone = data["labels"], data.get("milestone")
     except (ValueError, KeyError, TypeError) as error:
-        print(f"Invalid input, expected JSON with 'labels' and 'milestone': {error}")
+        print("Could not read the GitHub API response, expected JSON with 'labels' and 'milestone'.")
+        print(f"Detail: {error!r}")
         return 2
     errors = missing(labels, milestone)
     for error in errors:
