@@ -1,0 +1,186 @@
+"""Tests for the follow ups of the ignored rows and normality reviews (issue #84).
+
+* A command that fails because of ignored cells names their file rows (gage-rr, doe, Xbar charts).
+* filas_ignoradas.cantidad says it counts cells, not rows.
+* A quoted "1,200" in a comma CSV gets the thousands warning.
+* The residual check says the data of each group are equal in an ANOVA with constant groups, does not
+  call real residuals noise when y is large and barely varies, and still catches a perfect fit at a
+  small scale.
+* Row numbers of an Excel file are the rows of the sheet.
+All data is invented.
+"""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+RAIZ = Path(__file__).resolve().parent.parent
+SCRIPT = RAIZ / "herramientas" / "sixsigma_stats.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import sixsigma_stats as ss  # noqa: E402
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def correr(self, comando: str, texto: str, *args: str):
+        ruta = Path(self.dir.name) / "datos.csv"
+        ruta.write_text(texto, encoding="utf-8")
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), comando, str(ruta), *args, "--json"],
+                              capture_output=True, encoding="utf-8")
+
+    def json(self, comando, texto, *args):
+        p = self.correr(comando, texto, *args)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+
+class ErroresConFilas(Base):
+    def test_gage_rr_unbalanced_names_the_ignored_row(self):
+        # Row 4 has the text "x": that measurement is ignored and the study is no longer balanced.
+        p = self.correr("gage-rr", "p,o,m\n1,a,1\n1,a,2\n1,b,x\n1,b,2\n2,a,3\n2,a,4\n2,b,3\n2,b,4\n",
+                        "--parte", "p", "--operador", "o", "--medicion", "m")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("balanceado", p.stderr)
+        self.assertIn("fila 4 de 'm' = 'x'", p.stderr)
+
+    def test_doe_unbalanced_names_the_ignored_row(self):
+        # A 2^2 design with 2 replicates where the response of row 6 is text: that corner has 1 run.
+        filas = ["A,B,y"]
+        y = iter([10, 11, 20, 21, 12, "n/d", 30, 31])
+        for a_, b_ in ((-1, -1), (-1, -1), (-1, 1), (-1, 1), (1, -1), (1, -1), (1, 1), (1, 1)):
+            filas.append(f"{a_},{b_},{next(y)}")
+        p = self.correr("doe", "\n".join(filas) + "\n", "--y", "y", "--factores", "A", "B")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("fila 7 de 'y' = 'n/d'", p.stderr)
+
+    def test_xbar_with_a_subgroup_of_one_value_names_the_ignored_row(self):
+        p = self.correr("carta-xbar-r", "s,x\nA,1\nA,2\nB,5\nB,\nC,3\nC,4\n", "--col", "x", "--subgrupo", "s")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Subgrupos con 1 dato", p.stderr)
+        self.assertIn("fila 5 de 'x'", p.stderr)
+
+    def test_xbar_with_one_subgroup_names_the_ignored_row(self):
+        p = self.correr("carta-xbar-r", "s,x\nA,1\nA,2\nB,\nB,\n", "--col", "x", "--subgrupo", "s")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("al menos 2 subgrupos", p.stderr)
+        self.assertIn("fila 4 de 'x'", p.stderr)
+
+    def test_a_long_list_is_cut_with_a_count(self):
+        ss._IGNORADAS.clear()
+        for fila in range(2, 10):
+            ss._IGNORADAS[("x", fila)] = {"columna": "x", "fila": fila, "valor": None}
+        detalle = ss.detalle_ignoradas(3)
+        ss._IGNORADAS.clear()
+        self.assertIn("fila 2 de 'x'", detalle)
+        self.assertNotIn("fila 5", detalle)
+        self.assertIn("y 5 más", detalle)
+
+    def test_no_ignored_cells_adds_nothing(self):
+        ss._IGNORADAS.clear()
+        self.assertEqual(ss.detalle_ignoradas(), "")
+
+
+class NotaDeCantidad(Base):
+    def test_note_says_cells_not_rows(self):
+        res = self.json("resumen", "x,y\n10,1\n50 pzas,2\n", "--col", "x")
+        self.assertIn("cuenta celdas ignoradas, no filas", res["filas_ignoradas"]["nota"])
+
+    def test_two_ignored_cells_in_one_row_count_two(self):
+        res = self.json("regresion", "x,y\n1,2\n2,4\n3,6\nn/d,n/d\n4,8\n5,10.5\n", "--y", "y", "--x", "x")
+        self.assertEqual(res["filas_ignoradas"]["cantidad"], 2)
+        self.assertEqual({d["fila"] for d in res["filas_ignoradas"]["detalle"]}, {5})
+
+
+class MilesEntrecomillados(Base):
+    def test_quoted_thousands_in_a_comma_file_are_warned(self):
+        res = self.json("resumen", 'x\n1\n"1,200"\n3\n4\n', "--col", "x")
+        self.assertEqual(res["n"], 3)
+        self.assertEqual(len(res["avisos_lectura"]), 1)
+        self.assertIn("separador de miles (filas 3)", res["avisos_lectura"][0])
+
+    def test_decimal_with_a_dot_in_a_comma_file_has_no_warning(self):
+        res = self.json("resumen", "x\n1.5\n1200.5\n3\n", "--col", "x")
+        self.assertNotIn("avisos_lectura", res)
+
+    def test_a_text_cell_that_is_not_a_number_has_no_thousands_warning(self):
+        res = self.json("resumen", "x\n1\nn/d\n3\n", "--col", "x")
+        self.assertNotIn("avisos_lectura", res)
+
+    def test_a_clean_text_column_has_no_warning(self):
+        res = self.json("anova", "g,x\nA,1\nA,2\nA,4\nB,5\nB,7\nB,6\n", "--col", "x", "--grupo", "g")
+        self.assertNotIn("avisos_lectura", res)
+
+
+class Residuos(Base):
+    def test_anova_with_constant_groups_says_the_data_are_identical(self):
+        res = self.json("anova", "g,x\nA,5\nA,5\nB,7\nB,7\n", "--col", "x", "--grupo", "g")
+        c = res["normalidad_residuos"]["conclusion"]
+        self.assertIn("los datos de cada grupo son idénticos", c)
+        self.assertNotIn("ajuste perfecto", c)
+
+    def test_regression_perfect_fit_keeps_its_message(self):
+        res = self.json("regresion", "x,y\n" + "\n".join(f"{i},{2 * i}" for i in range(1, 9)), "--y", "y", "--x", "x")
+        self.assertIn("ajuste perfecto", res["normalidad_residuos"])
+
+    def test_perfect_fit_at_a_small_scale_is_no_aplica(self):
+        # y = 3e-6 x: the residuals are rounding noise of the order of 1e-21.
+        res = self.json("regresion", "x,y\n" + "\n".join(f"{i},{3e-6 * i!r}" for i in range(1, 9)), "--y", "y", "--x", "x")
+        self.assertTrue(res["normalidad_residuos"].startswith("No aplica"), res["normalidad_residuos"])
+
+    def test_large_y_with_small_spread_is_tested(self):
+        # y = 1e9 + noise of 0.5: the residuals are real, 9 orders of magnitude over the float resolution.
+        e = np.random.default_rng(7).normal(0, 0.5, 30)
+        n = ss.normalidad_residuos(e, 1e9 + e)
+        self.assertNotIn("No aplica", n["conclusion"])
+        self.assertIn(n["veredicto"], ("normal", "no normal", "no concluyente"))
+
+    def test_large_y_with_small_spread_through_the_command(self):
+        e = np.round(np.random.default_rng(7).normal(0, 0.5, 30), 3)
+        filas = "x,y\n" + "\n".join(f"{i},{1e9 + 0.01 * i + v:.3f}" for i, v in enumerate(e))
+        res = self.json("regresion", filas, "--y", "y", "--x", "x")
+        self.assertFalse(res["normalidad_residuos"].startswith("No aplica"), res["normalidad_residuos"])
+
+    def test_constant_large_y_with_rounding_noise_is_still_no_aplica(self):
+        n = ss.normalidad_residuos(np.array([1e-7, -1e-7, 0.0, 1e-7]), np.full(4, 1e9))
+        self.assertTrue(n["conclusion"].startswith("No aplica"))
+
+    def test_groups_flag_only_changes_the_message(self):
+        a = ss.normalidad_residuos(np.zeros(4), np.array([5.0, 5, 7, 7]), grupos=True)
+        b = ss.normalidad_residuos(np.zeros(4), np.array([5.0, 5, 7, 7]))
+        self.assertIsNone(a["veredicto"])
+        self.assertIsNone(b["veredicto"])
+        self.assertNotEqual(a["conclusion"], b["conclusion"])
+
+
+class FilasDeExcel(Base):
+    def correr_xlsx(self, filas):
+        import openpyxl
+        ruta = Path(self.dir.name) / "datos.xlsx"
+        wb = openpyxl.Workbook()
+        for f in filas:
+            wb.active.append(f)
+        wb.save(ruta)
+        p = subprocess.run([sys.executable, "-I", str(SCRIPT), "resumen", str(ruta), "--col", "x", "--json"],
+                           capture_output=True, encoding="utf-8")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def test_excel_row_numbers_are_the_rows_of_the_sheet(self):
+        # The text is in Excel row 4: header in row 1, then 1, 2, "n/d".
+        res = self.correr_xlsx([["x"], [1], [2], ["n/d"], [4], [5]])
+        self.assertEqual(res["filas_ignoradas"]["detalle"], [{"columna": "x", "fila": 4, "valor": "n/d"}])
+
+    def test_excel_blank_rows_in_the_middle_keep_the_numbers(self):
+        res = self.correr_xlsx([["x"], [1], [None], [None], ["n/d"], [5]])
+        self.assertEqual([d["fila"] for d in res["filas_ignoradas"]["detalle"]], [3, 4, 5])
+
+
+if __name__ == "__main__":
+    unittest.main()

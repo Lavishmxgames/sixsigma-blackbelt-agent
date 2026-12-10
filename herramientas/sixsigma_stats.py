@@ -45,10 +45,31 @@ def leer(ruta: str) -> pd.DataFrame:
             df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
                                               **_SIN_NA_DE_TEXTO))
             return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
-        return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
-                                              **_SIN_NA_DE_TEXTO))
+        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
+                                            **_SIN_NA_DE_TEXTO))
+        _avisar_miles_con_coma(df)
+        return df
     except pd.errors.ParserError as e:
         sys.exit(_mensaje_csv_malo(str(e), p.name))
+
+
+_MILES_CON_COMA = r"[-+]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?"  # 1,200 or 1,234,567.5
+
+
+def _avisar_miles_con_coma(df: pd.DataFrame) -> None:
+    """In a comma CSV a quoted cell such as "1,200" is text, so it is ignored and reported as such. The cause
+    is usually a thousands separator, so each column that has some gets a warning with the file rows."""
+    for c in df.columns:
+        if pd.api.types.is_numeric_dtype(df[c]):  # text columns are "object" or "str" depending on pandas
+            continue
+        celdas = df[c].dropna().astype(str).str.strip()
+        miles = celdas[celdas.str.fullmatch(_MILES_CON_COMA)]
+        if len(miles):
+            filas = ", ".join(str(int(i) + 2) for i in miles.index[:5])
+            _AVISOS_LECTURA[str(c)] = (
+                f"{len(miles)} celdas de '{c}' parecen usar coma como separador de miles (filas {filas}"
+                f"{', ...' if len(miles) > 5 else ''}). No se leen como números y se ignoran. "
+                "Escribe el número sin la coma de miles, por ejemplo 1200.")
 
 
 def _revisar_primera_fila(p: Path, sep: str) -> None:
@@ -161,7 +182,8 @@ def informe_lectura(res: dict) -> dict:
     res["filas_ignoradas"] = {
         "cantidad": len(filas),
         "detalle": filas[:MAX_DETALLE_IGNORADAS],
-        "nota": "fila es el número de fila del archivo (la fila 1 es el encabezado); valor null es una celda en blanco o con NA, n/a o null. Los valores largos se cortan a 40 caracteres. "
+        "nota": "cantidad cuenta celdas ignoradas, no filas: una fila con 2 celdas ignoradas suma 2. "
+                "fila es el número de fila del archivo (la fila 1 es el encabezado); valor null es una celda en blanco o con NA, n/a o null. Los valores largos se cortan a 40 caracteres. "
                 "Revisa estas filas antes de interpretar el resultado.",
     }
     if len(filas) > MAX_DETALLE_IGNORADAS:
@@ -180,6 +202,19 @@ def registrar_vacias(df: pd.DataFrame, columnas) -> None:
         for idx in df.index[df[c].isna()]:
             fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx
             _IGNORADAS.setdefault((c, fila), {"columna": str(c), "fila": fila, "valor": None})
+
+
+def detalle_ignoradas(maximo: int = 5) -> str:
+    """Text with the first ignored cells and their file rows, to add to an error message. A command that
+    fails does not print filas_ignoradas, and the ignored cells are often why it failed."""
+    if not _IGNORADAS:
+        return ""
+    vistas = sorted(_IGNORADAS.values(), key=lambda d: (isinstance(d["fila"], str), str(d["columna"]),
+                                                       d["fila"] if isinstance(d["fila"], int) else 0))[:maximo]
+    resto = len(_IGNORADAS) - len(vistas)
+    return (" Primeras filas ignoradas: "
+            + "; ".join(f"fila {d['fila']} de '{d['columna']}' = {d['valor']!r}" for d in vistas)
+            + (f"; y {resto} más" if resto > 0 else "") + ".")
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
@@ -342,12 +377,26 @@ def normalidad_supuesto(x) -> dict:
     return {k: n[k] for k in ("veredicto", "anderson_darling_p", "shapiro_p", "conclusion") if k in n}
 
 
-def normalidad_residuos(residuos, y) -> dict:
+def normalidad_residuos(residuos, y, grupos: bool = False) -> dict:
     """Normality of residuals. A fit with residuals at rounding noise (a perfect fit) has no residuals to test:
-    the noise of 1e-15 would be tested and reported as "no concluyente", which means nothing."""
+    the noise of 1e-15 would be tested and reported as "no concluyente", which means nothing.
+
+    The scale to compare with is the spread of y around its mean, not its size: y = 1e9 +- 0.5 has residuals
+    of 0.5 that are real, and a size based scale would call them noise. The floor is the float resolution at
+    the size of y, so a constant y with rounding noise is still "no aplica". With grupos=True (ANOVA) the
+    residuals are the deviations from each group mean, and the message says the data of each group are equal."""
     residuos = np.asarray(residuos, dtype=float)
-    escala = float(np.max(np.abs(np.asarray(y, dtype=float)))) if len(residuos) else 0.0
-    if len(residuos) and float(np.max(np.abs(residuos))) <= 1e-9 * max(escala, 1e-300):
+    y = np.asarray(y, dtype=float)
+    if len(residuos):
+        dispersion = float(np.max(np.abs(y - y.mean())))
+        piso = 64 * float(np.spacing(float(np.max(np.abs(y)))))
+        casi_cero = float(np.max(np.abs(residuos))) <= max(1e-9 * dispersion, piso)
+    else:
+        casi_cero = False
+    if casi_cero and grupos:
+        return {"veredicto": None, "conclusion": "No aplica: los datos de cada grupo son idénticos, así que no hay "
+                "residuos que probar. Revisa que sean mediciones y no un valor repetido"}
+    if casi_cero:
         return {"veredicto": None, "conclusion": "No aplica: los residuos son casi cero (ajuste perfecto), "
                 "así que no hay nada que probar. Revisa que el modelo no sea un ajuste trivial"}
     return normalidad_supuesto(residuos)
@@ -1083,13 +1132,14 @@ def carta_xbar(a, tipo: str) -> dict:
     """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
     grupos = subgrupos_de(leer(a.archivo), a.col, a.subgrupo)
     if len(grupos) < 2:
-        sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control.")
+        sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control."
+                 + detalle_ignoradas())
     etiquetas = [g for g, _ in grupos]
     tamanos = np.array([len(v) for _, v in grupos])
     chicos = [str(g) for g, v in grupos if len(v) < 2]
     if chicos:
         sys.exit(f"Error: cada subgrupo necesita al menos 2 datos. Subgrupos con 1 dato: {chicos}. "
-                 "Si los datos son individuales, usa carta-imr.")
+                 "Si los datos son individuales, usa carta-imr." + detalle_ignoradas())
     medias = np.array([v.mean() for _, v in grupos])
     media_global = float(np.concatenate([v for _, v in grupos]).mean())
     avisos = []
@@ -1207,7 +1257,8 @@ def cmd_gage_rr(a):
     if reps.nunique() != 1 or reps.iloc[0] < 2:
         extra = (f" Se ignoraron {ignoradas} mediciones no numéricas o infinitas, y eso pudo desbalancear el estudio."
                  if ignoradas else "")
-        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)." + extra)
+        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)."
+                 + extra + detalle_ignoradas())
     rep = int(reps.iloc[0])
     y = df[a.medicion]
     gm = y.mean()
@@ -1654,7 +1705,7 @@ def cmd_anova(a):
     grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     f, p = stats.f_oneway(*grupos.values())
     residuos = normalidad_residuos(np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
-                                   np.concatenate([v.to_numpy() for v in grupos.values()]))
+                                   np.concatenate([v.to_numpy() for v in grupos.values()]), grupos=True)
     sugerencia = sugerencia_no_parametrica([residuos.get("veredicto")], "kruskal", a.archivo,
                                            f"--col {a.col} --grupo {a.grupo}")
     res = {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
@@ -2608,7 +2659,7 @@ def cmd_doe(a):
     celdas = xf.groupby(factores).size()
     if len(celdas) < 2 ** k:
         sys.exit(f"Error: faltan combinaciones del diseño: hay {len(celdas)} de {2 ** k}. Revisa las corridas "
-                 "perdidas o sin respuesta; un factorial completo necesita todas.")
+                 "perdidas o sin respuesta; un factorial completo necesita todas." + detalle_ignoradas())
     if celdas.nunique() != 1:
         tipica = int(celdas.value_counts().idxmax())  # the most common count; ties go to the first seen
         raras = [(comb, int(n)) for comb, n in celdas.items() if n != tipica]
@@ -2616,7 +2667,8 @@ def cmd_doe(a):
         if len(raras) > 3:
             detalle += f"; y {len(raras) - 3} más"
         sys.exit(f"Error: el diseño no está balanceado: la mayoría de las combinaciones tiene {tipica} corridas con "
-                 f"respuesta y {detalle}. Quita la corrida de más, o repite las que faltan o las que quedaron sin respuesta.")
+                 f"respuesta y {detalle}. Quita la corrida de más, o repite las que faltan o las que quedaron sin respuesta."
+                 + detalle_ignoradas())
     replicas = int(celdas.iloc[0])
     n_f, n_c = int(factorial.sum()), int(centro.sum())
 
@@ -3007,10 +3059,8 @@ def error_grupos_chicos(grupos: dict[str, pd.Series], para: str) -> None:
     msg = (f"Error: cada grupo necesita al menos 2 datos para {para}; con menos: "
            + ", ".join(f"{k} (n={len(grupos[k])})" for k in chicos))
     if any(len(grupos[k]) == 0 for k in chicos) and _IGNORADAS:
-        vistas = list(_IGNORADAS.values())[:5]
         msg += (". Un grupo quedó sin datos numéricos: revisa filas_ignoradas (texto o celdas en blanco en la "
-                "columna de datos). Primeras filas ignoradas: "
-                + "; ".join(f"fila {d['fila']} de '{d['columna']}' = {d['valor']!r}" for d in vistas))
+                "columna de datos)." + detalle_ignoradas())
     sys.exit(msg)
 
 
