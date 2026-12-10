@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that every document has its English or Spanish counterpart and links to it.
 
-Checked: Markdown files at the root and under docs/.
+Checked: Markdown files at the root and under docs/, and the code of conduct in .github/.
 Exempt: CLAUDE.md, the ADR template, and the agent's Spanish-only content
 (conocimiento/, plantillas/, proyectos/, .claude/), see docs/adr/0002.
 """
@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def documents():
-    for path in list(ROOT.glob("*.md")) + list((ROOT / "docs").rglob("*.md")):
+    found = list(ROOT.glob("*.md")) + list((ROOT / "docs").rglob("*.md")) + list((ROOT / ".github").glob("CODE_OF_CONDUCT*.md"))
+    for path in found:
         rel = path.relative_to(ROOT).as_posix()
         if rel not in EXEMPT:
             yield path, rel
