@@ -8,7 +8,7 @@ Español: [glossary.es.md](glossary.es.md)
 
 * **5 whys** (5 porqués): A technique that asks why several times to reach a root cause. Each answer needs evidence.
 * **Alpha (α)** (Alfa): The risk accepted of rejecting H0 when it is true. The default is 0.05.
-* **Alternative hypothesis (H1)** (Hipótesis alternativa (H1)): What you want to show: that there is a difference or an effect.
+* **Alternative hypothesis (H1)** (Hipótesis alternativa): What you want to show: that there is a difference or an effect.
 * **ANOVA**: Analysis of variance. It compares the means of 3 or more groups with one test.
 * **Baseline** (Línea base): The performance of the metric before improving. Without it an improvement cannot be shown.
 * **Black Belt**: A Six Sigma expert who leads complex projects and coaches the Green Belts.
@@ -27,7 +27,7 @@ Español: [glossary.es.md](glossary.es.md)
 * **DOE**: Design of experiments. It changes several factors at once to see their effect and interactions.
 * **DPMO**: Defects per million opportunities. The basis of the sigma level.
 * **DPU**: Defects per unit: defects divided by units inspected.
-* **FMEA** (FMEA (AMEF)): Failure mode and effects analysis. It rates severity, occurrence and detection to rank risks.
+* **FMEA** (AMEF): Failure mode and effects analysis. It rates severity, occurrence and detection to rank risks.
 * **Gage R&R**: A repeatability and reproducibility study of a continuous measurement system. Under 10 % is acceptable and over 30 % is not.
 * **Green Belt**: A trained person who leads a limited scope Six Sigma project alongside their regular job.
 * **Hard savings** (Ahorro duro): A real, provable cut in spending that shows in the income statement. Finance validates it.
@@ -55,7 +55,7 @@ Español: [glossary.es.md](glossary.es.md)
 * **Repeatability** (Repetibilidad): Variation when the same person measures the same part several times with the same instrument.
 * **Reproducibility** (Reproducibilidad): Variation between people who measure the same parts with the same instrument.
 * **Root cause** (Causa raíz): The underlying cause of a problem. It is verified with data, not opinion.
-* **RPN** (RPN (NPR)): Risk priority number of the FMEA: severity times occurrence times detection.
+* **RPN** (NPR): Risk priority number of the FMEA: severity times occurrence times detection.
 * **Sample size** (Tamaño de muestra): How much data is needed to detect a difference that matters with the desired power.
 * **Scope** (Alcance): What is in and what is out of the project. It is set in the charter.
 * **Sigma level** (Nivel sigma): A way to express process performance. Here it is reported short term, with a 1.5σ shift.

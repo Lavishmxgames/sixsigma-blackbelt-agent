@@ -36,10 +36,10 @@ English: [glossary.md](glossary.md)
 * **DPMO**: Defectos por millón de oportunidades. Base del nivel sigma.
 * **DPU**: Defectos por unidad: defectos entre unidades revisadas.
 * **Estabilidad** (Stability): Un proceso es estable cuando solo tiene causas comunes. Se revisa con una carta de control antes de calcular la capacidad.
-* **FMEA (AMEF)** (FMEA): Análisis de modos y efectos de falla. Califica severidad, ocurrencia y detección para priorizar riesgos.
+* **FMEA** (AMEF): Análisis de modos y efectos de falla. Califica severidad, ocurrencia y detección para priorizar riesgos.
 * **Gage R&R**: Estudio de repetibilidad y reproducibilidad de un sistema de medición continuo. Menos de 10 % es aceptable y más de 30 % no.
 * **Green Belt**: Persona capacitada que dirige un proyecto Six Sigma de alcance acotado junto con su trabajo habitual.
-* **Hipótesis alternativa (H1)** (Alternative hypothesis (H1)): Lo que se quiere demostrar: que hay diferencia o efecto.
+* **Hipótesis alternativa (H1)** (Alternative hypothesis): Lo que se quiere demostrar: que hay diferencia o efecto.
 * **Hipótesis nula (H0)** (Null hypothesis (H0)): Lo que se supone cierto al empezar: que no hay diferencia ni efecto.
 * **Kano** (Kano model): Modelo que separa las necesidades del cliente en básicas, de desempeño y de deleite.
 * **Kappa**: Medida de concordancia entre evaluadores en datos de atributo. Se pide 0.7 o más.
@@ -64,7 +64,7 @@ English: [glossary.md](glossary.md)
 * **Regresión** (Regression): Modelo que relaciona una salida (Y) con una o más entradas (X) y mide cuánto la explican (R²).
 * **Repetibilidad** (Repeatability): Variación cuando la misma persona mide la misma pieza varias veces con el mismo instrumento.
 * **Reproducibilidad** (Reproducibility): Variación entre personas que miden las mismas piezas con el mismo instrumento.
-* **RPN (NPR)** (RPN): Número de prioridad de riesgo del FMEA: severidad por ocurrencia por detección.
+* **RPN** (NPR): Número de prioridad de riesgo del FMEA: severidad por ocurrencia por detección.
 * **SIPOC**: Mapa de alto nivel con proveedores, entradas, proceso, salidas y clientes.
 * **Tamaño de muestra** (Sample size): Cuántos datos se necesitan para detectar una diferencia que importa con la potencia deseada.
 * **Tollgate**: Revisión que decide si un proyecto pasa a la siguiente fase, con base en un checklist.
