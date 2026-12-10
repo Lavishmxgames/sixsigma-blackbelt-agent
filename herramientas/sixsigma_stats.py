@@ -33,6 +33,10 @@ def leer(ruta: str) -> pd.DataFrame:
     # automática de pandas falla con archivos de una sola columna.
     with open(p, encoding="utf-8-sig") as f:
         encabezado = f.readline()
+    if encabezado and not encabezado.strip("\r\n"):
+        # A first line without characters is read by the csv module as a header of 0 fields.
+        sys.exit(f"Error: '{p.name}' empieza con una línea vacía y el encabezado debe estar en la primera línea. "
+                 f"Borra esa línea y guarda el archivo de nuevo.")
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
     # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
     _revisar_primera_fila(p, sep)
