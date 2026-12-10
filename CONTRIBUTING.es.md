@@ -11,7 +11,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 * Nunca agregues una línea de coautor, una firma ni mención de una herramienta de IA en commits, PRs, issues, comentarios o revisiones
 * El hook local `.githooks/commit-msg` y el workflow Policy de CI lo hacen cumplir
 * Activa los hooks una vez por clon: `git config core.hooksPath .githooks`
-* Solo el dueño fusiona pull requests, después de la revisión. Nadie fusiona su propio PR y ningún agente fusiona
+* El dueño decide cada fusión. Un agente fusiona un PR solo cuando el dueño lo pide en la conversación para ese PR y se cumplen todas las condiciones del [ADR 0005](docs/adr/0005-agents-merge-when-the-owner-asks.es.md). Los PR que tocan `CLAUDE.md`, `.claude/`, `conocimiento/`, `.githooks/`, `.github/`, `CONTRIBUTING*`, `SECURITY*` o `docs/adr/` los fusiona solo el dueño. Nadie fusiona un PR que nadie revisó
 * Nadie hace push a `main`. El hook `.githooks/pre-push` lo rechaza
 * Nunca pongas datos reales de la empresa en issues, PRs ni pruebas. Usa datos inventados con la misma forma
 * Los proyectos reales de `proyectos/` los ignora Git y nunca se suben, y sus datos no se envían a servicios externos salvo al modelo con el que funciona el agente, ver [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
@@ -59,7 +59,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 * `feat/nombre-corto`, `fix/nombre-corto`, `chore/nombre-corto`, `docs/nombre-corto`
 * Se trabaja desde un issue
-* `main` está protegida por convención: los cambios entran por un pull request que solo fusiona el dueño, y el hook `pre-push` rechaza los push a `main`
+* `main` está protegida por convención: los cambios entran por un pull request que fusiona el dueño o que un agente fusiona por su orden según el ADR 0005, y el hook `pre-push` rechaza los push a `main`
 * La protección de ramas y el escaneo de secretos de GitHub no están disponibles para este repositorio privado en el plan gratuito. Si se vuelve público, aplica los ajustes listados en el [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
 * Solo se permite squash merge y la rama se borra después del merge
 * `.github/CODEOWNERS` indica el dueño de cada ruta
