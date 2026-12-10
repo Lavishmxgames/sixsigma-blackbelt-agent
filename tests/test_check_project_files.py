@@ -181,7 +181,6 @@ class PullRequestTest(unittest.TestCase):
         self.assertEqual(self.run_check(base="0" * 40).returncode, 2)
         self.assertEqual(self.run_check(head="").returncode, 2)
         self.assertEqual(self.run_check(base="").returncode, 2)
-        self.assertEqual(self.run_check(base="").returncode, 2)
 
 
 if __name__ == "__main__":
