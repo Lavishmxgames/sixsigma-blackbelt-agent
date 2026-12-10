@@ -20,7 +20,7 @@ English: [SECURITY.md](SECURITY.md)
 
 ## Protecciones activas
 
-* `main` está protegida por convención: solo el dueño fusiona, y el hook `pre-push` rechaza los push a `main`
+* `main` está protegida por convención: solo el dueño fusiona u ordena fusionar según el ADR 0005, y el hook `pre-push` rechaza los push a `main`
 * CI revisa cada cambio con Gitleaks y audita las dependencias de Python
 * Los GitHub Actions usan un token de solo lectura y están fijados a un commit SHA completo
 * El ADR 0003 lista los ajustes de GitHub que se aplican si el repositorio se vuelve público

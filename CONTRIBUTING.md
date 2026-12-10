@@ -11,7 +11,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 * Never add a co-author line, a signature or any mention of an AI tool to commits, PRs, issues, comments or reviews
 * The local hook in `.githooks/commit-msg` and the Policy workflow in CI enforce this
 * Turn the hooks on once per clone: `git config core.hooksPath .githooks`
-* Only the owner merges pull requests, after the review. Nobody merges their own PR, and no agent merges
+* The owner decides every merge. An agent merges a PR only when the owner asks for that PR in the conversation and every condition of [ADR 0005](docs/adr/0005-agents-merge-when-the-owner-asks.md) holds. PRs that touch `CLAUDE.md`, `.claude/`, `conocimiento/`, `.githooks/`, `.github/`, `CONTRIBUTING*`, `SECURITY*` or `docs/adr/` are merged only by the owner. Nobody merges a PR that nobody reviewed
 * Nobody pushes to `main`. The hook in `.githooks/pre-push` rejects it
 * Never put real company data in issues, PRs or tests. Use invented data with the same shape
 * Real projects in `proyectos/` are ignored by Git and never committed, and their data is never sent to outside services other than the model the agent runs on, see [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
@@ -59,7 +59,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 
 * `feat/short-name`, `fix/short-name`, `chore/short-name`, `docs/short-name`
 * Work from an issue
-* `main` is protected by convention: changes go through a pull request that only the owner merges, and the `pre-push` hook rejects pushes to `main`
+* `main` is protected by convention: changes go through a pull request that the owner merges or asks an agent to merge under ADR 0005, and the `pre-push` hook rejects pushes to `main`
 * GitHub branch protection and secret scanning are not available for this private repository on a free plan. If it becomes public, apply the settings listed in [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.md)
 * Only squash merge is allowed, and the branch is deleted after the merge
 * `.github/CODEOWNERS` lists the owner of every path

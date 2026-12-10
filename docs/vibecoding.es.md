@@ -42,6 +42,6 @@ Vibecoding es pedirle un cambio a Claude Code con palabras normales y después r
 
 * Nunca pongas datos reales de la empresa en issues, PRs, pruebas o commits. Usa datos inventados con la misma forma
 * Nunca cambies `main` directamente
-* Nunca fusiones tu propio PR
+* Nunca fusiones un PR si el dueño no lo pidió en la conversación y el ADR 0005 no lo permite
 * Nunca aceptes cambios a `conocimiento/` sin el Black Belt, porque cambian la forma en que el agente juzga los proyectos
 * Nunca pegues contraseñas ni tokens de acceso en el chat

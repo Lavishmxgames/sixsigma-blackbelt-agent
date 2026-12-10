@@ -42,6 +42,6 @@ Vibecoding means asking Claude Code for a change in plain words, then checking w
 
 * Never put real company data in issues, PRs, tests or commits. Use invented data with the same shape
 * Never change `main` directly
-* Never merge your own PR
+* Never merge a PR unless the owner asked for it in the conversation and ADR 0005 allows it
 * Never accept changes to `conocimiento/` without the Black Belt, because they change how the agent judges projects
 * Never paste passwords or access tokens in the chat
