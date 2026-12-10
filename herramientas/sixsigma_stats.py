@@ -1572,7 +1572,9 @@ def cmd_prueba_t(a):
     normalidad = {str(n1): normalidad_supuesto(g1), str(n2): normalidad_supuesto(g2)}
     sugerencia = sugerencia_no_parametrica([v.get("veredicto") for v in normalidad.values()], "mann-whitney",
                                            a.archivo, f"--col {a.col} --grupo {a.grupo}")
-    res = {"tipo": "t de 2 muestras (Welch, varianzas no asumidas iguales)", "H0": "las medias son iguales",
+    res = {"tipo": "t de 2 muestras (Welch, varianzas no asumidas iguales)",
+           "nota_varianzas": "Welch es el método por defecto: no supone varianzas iguales. Para probarlas usa `varianzas`",
+           "H0": "las medias son iguales",
             "grupos": {str(n1): {"n": len(g1), "media": r(g1.mean()), "desv": r(g1.std())},
                        str(n2): {"n": len(g2), "media": r(g2.mean()), "desv": r(g2.std())}},
             "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
@@ -1619,6 +1621,13 @@ def cmd_anova(a):
             "normalidad_residuos": residuos}
     if sugerencia:
         res["sugerencia"] = sugerencia
+    if getattr(a, "tukey", False):
+        res["tukey"] = tukey_pares(grupos)
+        p_levene = stats.levene(*grupos.values()).pvalue
+        if p_levene < ALFA:
+            res["tukey"]["nota_varianzas"] = (
+                f"Levene da p={r_p(p_levene)} < {ALFA}: Tukey supone varianzas iguales, así que estos intervalos "
+                "pueden ser engañosos. Revisa con `varianzas` y trata los pares como orientativos")
     return res
 
 
@@ -2934,6 +2943,129 @@ def cmd_carta_u(a):
 
 
 # ----------------------------------------------------------------------- CLI
+# ------------------------------------------- igualdad de varianzas y Tukey (issue #67)
+def grupos_de(df: pd.DataFrame, col: str, grupo: str) -> dict[str, pd.Series]:
+    """Numeric values of col per level of grupo, as floats (scipy fails on integer lists). The blank cells
+    of the group column and the ignored values are reported by the usual reading helpers."""
+    for c in (col, grupo):
+        if c not in df.columns:
+            sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    registrar_vacias(df, [grupo])
+    return {str(k): numerico(v).dropna().astype(float) for k, v in df.groupby(grupo)[col]}
+
+
+def error_grupos_chicos(grupos: dict[str, pd.Series], para: str) -> None:
+    """Exits when a group has fewer than 2 values. If a group ended with no numeric data, the cells that were
+    ignored are listed here, because a failed command does not print filas_ignoradas."""
+    chicos = [k for k, v in grupos.items() if len(v) < 2]
+    if not chicos:
+        return
+    msg = (f"Error: cada grupo necesita al menos 2 datos para {para}; con menos: "
+           + ", ".join(f"{k} (n={len(grupos[k])})" for k in chicos))
+    if any(len(grupos[k]) == 0 for k in chicos) and _IGNORADAS:
+        vistas = list(_IGNORADAS.values())[:5]
+        msg += (". Un grupo quedó sin datos numéricos: revisa filas_ignoradas (texto o celdas en blanco en la "
+                "columna de datos). Primeras filas ignoradas: "
+                + "; ".join(f"fila {d['fila']} de '{d['columna']}' = {d['valor']!r}" for d in vistas))
+    sys.exit(msg)
+
+
+def pruebas_varianzas(grupos: dict[str, pd.Series]) -> dict:
+    """Levene with the median (Brown-Forsythe) and Bartlett for equal variances.
+
+    * Levene, median version: one way ANOVA on |x_ij - median_i| (Brown and Forsythe 1974; Montgomery,
+      Design and Analysis of Experiments, 8th ed., sec. 3.4.3; scipy.stats.levene with center="median").
+    * Bartlett: chi2 = (N - k) ln(Sp2) - sum((n_i - 1) ln(s_i2)), divided by
+      1 + (sum(1 / (n_i - 1)) - 1 / (N - k)) / (3 (k - 1)), with k - 1 degrees of freedom
+      (Montgomery, same section; scipy.stats.bartlett). It assumes normal data and is sensitive to it.
+    No comparison with Minitab was done."""
+    if len(grupos) < 2:
+        sys.exit(f"Error: se necesitan al menos 2 grupos para comparar varianzas; hay {len(grupos)}.")
+    error_grupos_chicos(grupos, "tener varianza")
+    constantes = [k for k, v in grupos.items() if v.var() == 0]
+    if len(constantes) == len(grupos):
+        sys.exit("Error: todos los datos de cada grupo son iguales (varianza 0); no hay nada que comparar.")
+    datos = list(grupos.values())
+    lev = stats.levene(*datos, center="median")
+    res = {"levene": {"estadistico_F": r(lev.statistic), "p": r_p(lev.pvalue), "decision": decision(lev.pvalue),
+                      "nota": "versión con la mediana; poco sensible a la falta de normalidad"},
+           "_p_levene": float(lev.pvalue), "_p_bartlett": None}
+    if constantes:
+        res["bartlett"] = {"estadistico_chi2": None, "p": None,
+                           "nota": "no se calcula porque usa el logaritmo de la varianza y estos grupos tienen "
+                                   "varianza 0: " + ", ".join(constantes)}
+    else:
+        b = stats.bartlett(*datos)
+        res["bartlett"] = {"estadistico_chi2": r(b.statistic), "p": r_p(b.pvalue), "decision": decision(b.pvalue),
+                           "nota": "supone datos normales y es sensible a que no lo sean"}
+        res["_p_bartlett"] = float(b.pvalue)
+    return res
+
+
+def lectura_varianzas(p_levene: float, p_bartlett: float | None, alfa: float = ALFA,
+                      constantes: list[str] | None = None) -> str:
+    if p_levene < alfa:
+        texto = (f"Las varianzas NO son iguales (Levene p={r_p(p_levene)} < {alfa}). No uses el ANOVA clásico "
+                 "como definitivo ni una t con varianzas iguales: usa la t de Welch (la que ya hace "
+                 "`prueba-t`) y busca por qué un grupo varía más")
+    else:
+        texto = (f"Sin evidencia de varianzas distintas (Levene p={r_p(p_levene)} ≥ {alfa}). No es una prueba "
+                 "de que sean iguales; con pocos datos por grupo tiene poca potencia")
+        if constantes:
+            texto += (". Un grupo tiene varianza 0 (" + ", ".join(constantes) + "): con n pequeño la potencia es "
+                      "baja, así que no lo tomes como prueba de varianzas iguales")
+    if p_bartlett is not None and (p_bartlett < alfa) != (p_levene < alfa):
+        texto += (". Levene y Bartlett no coinciden: Bartlett se altera con datos no normales, así que revisa la "
+                  "normalidad y guíate por Levene")
+    return texto
+
+
+def cmd_varianzas(a):
+    df = leer(a.archivo)
+    grupos = grupos_de(df, a.col, a.grupo)
+    res = pruebas_varianzas(grupos)
+    p_l, p_b = res.pop("_p_levene"), res.pop("_p_bartlett")
+    constantes = [k for k, v in grupos.items() if v.var() == 0]
+    return {"tipo": "Igualdad de varianzas", "H0": "todas las varianzas son iguales",
+            "grupos": {k: {"n": len(v), "desv": r(v.std()), "varianza": r(v.var())} for k, v in grupos.items()},
+            **res, "lectura": lectura_varianzas(p_l, p_b, constantes=constantes),
+            "alternativa": "prueba-t usa Welch por defecto y no asume varianzas iguales",
+            "normalidad_por_grupo": {k: normalidad_supuesto(v) for k, v in grupos.items()}}
+
+
+def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
+    """Tukey pairwise comparisons after one way ANOVA, with simultaneous confidence intervals.
+
+    * Interval: (mean_i - mean_j) +/- q(1 - alfa; k, N - k) / sqrt(2) * sqrt(MSE (1/n_i + 1/n_j)), the
+      Tukey-Kramer form for unequal n (Montgomery, DOE, 8th ed., sec. 3.5.7; Kramer 1956).
+    * Adjusted p value from the studentized range distribution (scipy.stats.tukey_hsd).
+    * Published check: the plasma etching example (Montgomery, Table 3.1), MSE = 333.70, T = 33.05.
+    The difference is the mean of the first group minus the mean of the second. No comparison with
+    Minitab was done."""
+    if len(grupos) < 2:
+        sys.exit(f"Error: Tukey necesita al menos 2 grupos; hay {len(grupos)}.")
+    # scipy.stats.tukey_hsd raises ValueError with a group of 1 value, even if another group has more
+    error_grupos_chicos(grupos, "estimar el error de Tukey")
+    if all(v.var() == 0 for v in grupos.values()):
+        sys.exit("Error: dentro de cada grupo todos los datos son iguales (error 0); Tukey no se puede calcular.")
+    nombres = list(grupos)
+    nivel = round((1 - alfa) * 100)
+    t = stats.tukey_hsd(*[v.to_numpy(dtype=float) for v in grupos.values()])
+    ic = t.confidence_interval(confidence_level=1 - alfa)
+    pares = []
+    for i in range(len(nombres)):
+        for j in range(i + 1, len(nombres)):
+            p = float(t.pvalue[i, j])
+            pares.append({"grupo_1": nombres[i], "grupo_2": nombres[j], "diferencia": r(t.statistic[i, j]),
+                          f"ic{nivel}_inferior": r(ic.low[i, j]), f"ic{nivel}_superior": r(ic.high[i, j]),
+                          "p_ajustado": r_p(p, alfa), "difieren": "sí" if p < alfa else "no"})
+    return {"metodo": f"Tukey-Kramer, comparaciones por pares con confianza simultánea de {nivel} %",
+            "diferencia": "media del grupo_1 menos media del grupo_2",
+            "pares": pares,
+            "nota": f"Un intervalo que no contiene el 0 equivale a p ajustado < {alfa}. "
+                    "Interpreta los pares solo si el ANOVA es significativo."}
+
+
 def main():
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2982,6 +3114,9 @@ def main():
     s = nuevo("pareada", cmd_pareada, "Prueba t pareada (antes/después)")
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
     s = nuevo("anova", cmd_anova, "ANOVA de 1 factor")
+    s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s.add_argument("--tukey", action="store_true", help="Agrega las comparaciones por pares de Tukey")
+    s = nuevo("varianzas", cmd_varianzas, "Igualdad de varianzas: Levene (mediana) y Bartlett")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
     s = nuevo("mann-whitney", cmd_mann_whitney, "Mann-Whitney (2 grupos independientes, no paramétrica)")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)

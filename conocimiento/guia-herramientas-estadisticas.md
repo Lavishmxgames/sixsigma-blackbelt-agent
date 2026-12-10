@@ -164,6 +164,13 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Las líneas vacías de un CSV no cuentan: el número de fila es el de la línea del archivo
 * `pareto` ya no devuelve su propio contador `filas_ignoradas`: usa el mismo campo que los demás comandos
 
+## Varianzas iguales y comparaciones de Tukey
+
+* `varianzas` da Levene con la mediana (poco sensible a la falta de normalidad) y Bartlett (más potente, pero solo con datos normales). Si no coinciden, manda Levene
+* Con varianzas distintas, la t de 2 muestras de `prueba-t` ya usa Welch por defecto y no las supone iguales
+* `anova --tukey` compara todos los pares con intervalos simultáneos del 95 % (Tukey-Kramer, vale con grupos desiguales). Si el intervalo de un par no contiene el 0, ese par difiere. El p ajustado ya cuenta el número de comparaciones
+* Verificado contra `scipy` y `statsmodels` y contra el ejemplo de grabado por plasma de Montgomery, *Design and Analysis of Experiments*, tabla 3.1. No se comparó con Minitab
+
 ## Normalidad de los supuestos de las pruebas
 
 * Las pruebas t, ANOVA y t pareada suponen normalidad. El script la prueba con la misma regla de Anderson-Darling y Shapiro-Wilk, sobre lo que cada prueba supone:
