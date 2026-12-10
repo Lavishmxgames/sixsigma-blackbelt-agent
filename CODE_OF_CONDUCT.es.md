@@ -78,6 +78,8 @@ Los administradores de la comunidad seguirán estas Guías de Impacto en la Comu
 Este Código de Conducta es una adaptación del [Contributor Covenant][homepage], versión 2.1,
 disponible en https://www.contributor-covenant.org/es/version/2/1/code_of_conduct.html
 
+Esta obra se publica bajo la licencia CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
 Las Guías de Impacto en la Comunidad están inspiradas en la [escalera de aplicación del código de conducta de Mozilla](https://github.com/mozilla/diversity).
 
 [homepage]: https://www.contributor-covenant.org
@@ -87,4 +89,11 @@ https://www.contributor-covenant.org/faq. Hay traducciones disponibles en https:
 
 ## Cambios al texto oficial
 
-Este proyecto usa el Contributor Covenant 2.1 bajo la licencia CC BY 4.0. El único cambio al texto oficial es el método de contacto de la sección de aplicación. Reporta un problema como dice esa sección, y no publiques detalles.
+Este proyecto usa el Contributor Covenant 2.1, bajo la licencia CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Cambios al texto oficial:
+
+* En la sección de aplicación, el marcador del método de contacto se reemplaza por el reporte privado de GitHub de este repositorio
+* En esa sección se agregan dos frases: quién es el líder de la comunidad responsable de la aplicación, y qué hacer si el reporte es sobre el dueño
+* En la sección de atribución se agrega una línea con el enlace a la licencia
+* Al inicio del archivo se agrega un enlace a la versión en inglés
+
+El resto es la traducción oficial al español, sin otro cambio, incluida su redacción original. Reporta un problema como dice la sección de aplicación, y no publiques detalles.

@@ -74,6 +74,8 @@ Community leaders will follow these Community Impact Guidelines in determining t
 
 This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 2.1, available at [https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
 
+This work is licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
 Community Impact Guidelines were inspired by [Mozilla's code of conduct enforcement ladder][Mozilla CoC].
 
 For answers to common questions about this code of conduct, see the FAQ at [https://www.contributor-covenant.org/faq][FAQ]. Translations are available at [https://www.contributor-covenant.org/translations][translations].
@@ -86,4 +88,11 @@ For answers to common questions about this code of conduct, see the FAQ at [http
 
 ## Changes to the official text
 
-This project uses the Contributor Covenant 2.1 under the CC BY 4.0 license. The only change to the official text is the contact method of the enforcement section. Report a problem as that section says, and do not post details in public.
+This project uses the Contributor Covenant 2.1, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes to the official text:
+
+* In the Enforcement section, the contact method placeholder is replaced by GitHub's private report of this repository
+* Two sentences are added in that section: who the community leader responsible for enforcement is, and what to do if the report is about the owner
+* A line with the license link is added in the Attribution section
+* A link to the Spanish version is added at the top of the file
+
+The rest is the official text, with no other change. Report a problem as the Enforcement section says, and do not post details in public.
