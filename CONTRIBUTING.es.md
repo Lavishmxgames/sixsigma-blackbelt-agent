@@ -3,6 +3,8 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 # Cómo contribuir
 
 * Guía de instalación: [docs/setup.es.md](docs/setup.es.md)
+* Código de conducta: [CODE_OF_CONDUCT.es.md](CODE_OF_CONDUCT.es.md)
+* Colaboradores externos: [docs/external-contributors.es.md](docs/external-contributors.es.md)
 * README: [README.es.md](README.es.md)
 * Índice de documentación: [docs/README.es.md](docs/README.es.md)
 
