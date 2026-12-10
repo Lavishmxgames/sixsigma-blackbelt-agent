@@ -180,6 +180,7 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
   * `pareada`: las diferencias, en `normalidad_diferencias`
   * `regresion`: los residuos del modelo. Con un ajuste perfecto dice que la prueba no aplica
 * Con `no normal` o `no concluyente`, el resultado trae el campo `sugerencia` con el comando no paramétrico que corresponde: `mann-whitney`, `kruskal` o `wilcoxon`. Córrelo y compara los dos resultados
+* `prueba-t`, `anova` (con 2 grupos) y `pareada` agregan `nota_mann_whitney` o `nota_wilcoxon` cuando el menor valor p posible de la prueba por rangos no baja de 0.05. Entonces ese valor p no permite concluir, aunque salga menor que 0.05
 * Con 3 a 10 datos por grupo, `normal` es evidencia débil: las pruebas de normalidad casi no rechazan con tan pocos datos. No lo presentes como confirmación; apóyate en la gráfica y en la prueba no paramétrica
 
 ## Pruebas no paramétricas
