@@ -26,7 +26,7 @@ Caso inventado para práctica. Los importes son ficticios. El porcentaje de scra
 ## Costo de la mejora
 | Concepto | Importe | Único o recurrente |
 |---|---|---|
-| S1: 3 termorreguladores nuevos y su instalación (38 000 MXN cada uno) | 114 000 MXN | Único |
+| S1: 3 termorreguladores nuevos y su instalación (38 000 MXN cada uno, de la cotización supuesta en Improve) | 114 000 MXN | Único |
 | S2: horas de capacitación del turno vespertino y bloqueo con clave [SUPUESTO] | 6 000 MXN | Único |
 | Calibración trimestral de los termorreguladores | Sin importe estimado | Recurrente |
 

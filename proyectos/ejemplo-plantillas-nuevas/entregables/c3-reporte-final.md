@@ -32,7 +32,7 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 * Datos: `datos/estratificado.csv`. Las causas vienen del [Ishikawa y la matriz causa y efecto del ejemplo](../../ejemplo-dmaic/entregables/a1-ishikawa-causas.md)
 
 ## 6. Solución
-* S1: reemplazar el termorregulador de M3, calibrar el sensor de retorno y fijar una ventana de 58 a 62 °C con alarma y paro. Se extendió a M1 y M2 con el mismo modelo. Esa extensión fue preventiva: sus temperaturas medias eran 60.0225 y 60.4525 °C, dentro de la ventana, y suma 76 000 MXN al costo
+* S1: reemplazar el termorregulador de M3, calibrar el sensor de retorno y fijar una ventana de 58 a 62 °C con alarma y paro. Se extendió a M1 y M2 con el mismo modelo. Se supone que esa extensión fue preventiva [SUPUESTO]; los datos no muestran que lo necesitaran: sus temperaturas medias eran 60.0225 y 60.4525 °C, dentro de la ventana, y suma 76 000 MXN al costo
 * S2: capacitar al turno vespertino en la hoja HA-L3-07 y bloquear con clave la presión de sostenimiento
 * Se implementaron las dos. En la tabla de selección de [i1-analisis-improve.md](../../ejemplo-dmaic/entregables/i1-analisis-improve.md) S2 puntuó más alto (90 contra 60), pero ataca una causa no verificada: queda como buena práctica y no se le atribuye la mejora. S1 es la ligada a la causa verificada y la única probada en piloto
 * Riesgos revisados en el [FMEA de la solución](../../ejemplo-dmaic/entregables/i2-fmea-solucion.csv)
