@@ -26,6 +26,7 @@ class AllowedTest(unittest.TestCase):
             "proyectos/_plantilla-proyecto/estado.md",
             "proyectos/_plantilla-proyecto/datos/.gitkeep",
             "proyectos/ejemplo-dmaic/datos/linea-base.csv",
+            "proyectos/ejemplo-plantillas-nuevas/entregables/d1-charter.md",
         ):
             self.assertTrue(check.allowed(path), path)
 
@@ -36,6 +37,8 @@ class AllowedTest(unittest.TestCase):
             "proyectos/_plantilla-proyecto/datos/medidas.csv",
             "proyectos/_plantilla-proyecto/entregables/estado.md",
             "proyectos/ejemplo-dmaic-copia/estado.md",
+            "proyectos/ejemplo-plantillas-nuevas-copia/estado.md",
+            "proyectos/ejemplo-otro/estado.md",
             "Proyectos/2026-inventado/estado.md",
             "proyectos",
         ):
