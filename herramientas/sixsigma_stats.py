@@ -2619,8 +2619,26 @@ def cmd_regresion(a):
 # --------------------------------------------- Correlation (Pearson and Spearman)
 # References:
 # * Pearson: t test of r = 0 and Fisher z interval, as scipy.stats.pearsonr.
-# * Spearman: Fisher z interval with the standard error sqrt((1 + rho^2 / 2) / (n - 3))
+# * Spearman: exact permutation p up to 9 rows, as the t approximation of scipy is far off there
+#   (rho = 1 with 4 rows gives p = 0 instead of 2/4! = 0.083). Fisher z interval with the standard error sqrt((1 + rho^2 / 2) / (n - 3))
 #   (Bonett and Wright, Psychometrika 65(1), 2000, pp. 23-28).
+SPEARMAN_EXACTO_HASTA = 9  # 9! = 362 880 orderings; from 10 rows on the t approximation of scipy is used
+
+
+@lru_cache(maxsize=None)
+def _permutaciones(n: int) -> np.ndarray:
+    return np.array(list(itertools.permutations(range(n))), dtype=np.int8)
+
+
+def _spearman_p_exacto(x: pd.Series, y: pd.Series) -> float:
+    """Two sided permutation p of Spearman's rho: share of the orderings of the ranks of y whose |rho|
+    is at least the observed one. With ties the ranks are the average ones."""
+    cx = stats.rankdata(x) - (len(x) + 1) / 2
+    cy = stats.rankdata(y) - (len(y) + 1) / 2
+    sumas = cy[_permutaciones(len(x))] @ cx
+    return float(np.mean(np.abs(sumas) >= abs(float(cx @ cy)) - 1e-9))
+
+
 def _intervalo_fisher(coef: float, n: int, varianza: float) -> list[float] | None:
     """Confidence interval of a correlation through Fisher's z. None with 3 pairs or fewer."""
     if n <= 3:
@@ -2638,19 +2656,30 @@ def _correlacion_par(x: pd.Series, y: pd.Series) -> dict:
     rp, pp = (float(v) for v in stats.pearsonr(x, y))
     rs, ps = (float(v) for v in stats.spearmanr(x, y))
     rp, rs = max(-1.0, min(1.0, rp)), max(-1.0, min(1.0, rs))
+    exacto = n <= SPEARMAN_EXACTO_HASTA
+    if exacto:
+        ps = _spearman_p_exacto(x, y)
     si_p, si_s = pp < ALFA, ps < ALFA
-    if si_p and si_s and rp * rs > 0:
+    # Smallest two sided p a rank test can give with n rows without ties: 2 / n!
+    if 2 / math.factorial(min(n, 20)) >= ALFA:
+        lectura = f"No se puede concluir con {n} filas: Spearman no puede bajar de p = {ALFA}. Junta más datos"
+    elif si_p and si_s and rp * rs > 0:
         sentido = "cuando una sube, la otra tiende a " + ("subir" if rp > 0 else "bajar")
-        lectura = f"Hay correlación: {sentido}"
+        lectura = (f"Hay correlación: {sentido}. Mira la gráfica antes de concluir, porque una curva o un dato "
+                   "atípico también pueden dar este resultado. Significativo no es lo mismo que importante: "
+                   "revisa r2")
     elif si_p or si_s:
         lectura = ("Pearson y Spearman no coinciden: revisa la gráfica en busca de datos atípicos o de una "
                    "relación curva antes de concluir")
     else:
         lectura = ("Sin evidencia de correlación lineal ni monótona. Eso no descarta una relación de otra forma, "
                    "por ejemplo una curva con máximo: revisa la gráfica")
-    return {"pearson_r": r(rp), "pearson_ic95": _intervalo_fisher(rp, n, 1.0), "pearson_p": r(pp, 6),
-            "spearman_rho": r(rs), "spearman_ic95": _intervalo_fisher(rs, n, 1 + rs ** 2 / 2),
-            "spearman_p": r(ps, 6), "lectura": lectura}
+    # The interval of Spearman covers much less than 95 % with few rows, and is empty of meaning at |rho| = 1
+    ic_s = None if exacto or abs(rs) >= 1 else _intervalo_fisher(rs, n, 1 + rs ** 2 / 2)
+    return {"pearson_r": r(rp), "r2": r(rp ** 2), "pearson_ic95": _intervalo_fisher(rp, n, 1.0),
+            "pearson_p": r_p(pp), "spearman_rho": r(rs), "spearman_ic95": ic_s, "spearman_p": r_p(ps),
+            "spearman_p_metodo": "exacto por permutaciones" if exacto else "aproximación t",
+            "lectura": lectura}
 
 
 def _grafica_correlacion(df: pd.DataFrame, ruta: str) -> None:
@@ -2658,27 +2687,31 @@ def _grafica_correlacion(df: pd.DataFrame, ruta: str) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     cols = list(df.columns)
-    if len(cols) == 2:
-        fig, ax = plt.subplots(figsize=(6, 5))
-        ax.scatter(df[cols[0]], df[cols[1]], s=20)
-        ax.set_xlabel(cols[0]); ax.set_ylabel(cols[1])
-        ax.set_title(f"Dispersión: {cols[1]} contra {cols[0]}")
-    else:
-        k = len(cols)
-        fig, ejes = plt.subplots(k, k, figsize=(2.4 * k, 2.4 * k), squeeze=False)
-        for i, fila in enumerate(cols):
-            for j, columna in enumerate(cols):
-                ax = ejes[i][j]
-                if i == j:
-                    ax.hist(df[columna])
-                else:
-                    ax.scatter(df[columna], df[fila], s=8)
-                if i == k - 1:
-                    ax.set_xlabel(columna)
-                if j == 0:
-                    ax.set_ylabel(fila)
-    fig.tight_layout(); fig.savefig(ruta, dpi=120)
-    plt.close(fig)
+    # A column name with $ signs is text, not a formula
+    with plt.rc_context({"text.parse_math": False}):
+        if len(cols) == 2:
+            fig, ax = plt.subplots(figsize=(6, 5))
+            ax.scatter(df[cols[0]], df[cols[1]], s=20)
+            ax.set_xlabel(cols[0]); ax.set_ylabel(cols[1])
+            ax.set_title(f"Dispersión: {cols[1]} contra {cols[0]}")
+        else:
+            k = len(cols)
+            fig, ejes = plt.subplots(k, k, figsize=(2.4 * k, 2.4 * k), squeeze=False)
+            for i, fila in enumerate(cols):
+                for j, columna in enumerate(cols):
+                    ax = ejes[i][j]
+                    if i == j:
+                        ax.hist(df[columna])
+                    else:
+                        ax.scatter(df[columna], df[fila], s=8)
+                    if i == k - 1:
+                        ax.set_xlabel(columna)
+                    if j == 0:
+                        ax.set_ylabel(fila)
+        try:
+            fig.tight_layout(); fig.savefig(ruta, dpi=120)
+        finally:
+            plt.close(fig)
 
 
 def cmd_correlacion(a):
@@ -2699,25 +2732,33 @@ def cmd_correlacion(a):
     for c in cols:
         if df[c].max() == df[c].min():
             sys.exit(f"Error: la columna '{c}' no varía y no se puede correlacionar.{detalle_ignoradas()}")
-    pares = [{"x": x, "y": y, **_correlacion_par(df[x], df[y])} for x, y in itertools.combinations(cols, 2)]
+    # Subtracting the first value does not change a correlation and avoids losing the variation of
+    # columns with a huge offset, such as timestamps
+    calculo = df.apply(lambda s: s - s.iloc[0])
+    pares = [{"x": x, "y": y, **_correlacion_par(calculo[x], calculo[y])} for x, y in itertools.combinations(cols, 2)]
     res = {"tipo": "correlación de Pearson y Spearman", "n": n, "pares": pares}
     if len(cols) > 2:
         for nombre, metodo in (("matriz_pearson", "pearson"), ("matriz_spearman", "spearman")):
-            m = df.corr(method=metodo)
+            m = calculo.corr(method=metodo)
             res[nombre] = {f: {c: r(m.loc[f, c]) for c in cols} for f in cols}
     avisos = []
     if n < 10:
-        avisos.append("Con menos de 10 filas el resultado es muy incierto y el valor p de Spearman es solo aproximado")
+        avisos.append("Con menos de 10 filas el resultado es muy incierto: no se da el intervalo de Spearman"
+                      + (" ni el de Pearson" if n <= 3 else ""))
     if len(pares) > 1:
         avisos.append(f"Se probaron {len(pares)} pares sin corregir el valor p: alguno puede salir significativo "
-                      "por azar")
+                      "por azar. Una fila con un hueco en cualquier columna se quita de todos los pares")
     if avisos:
         res["avisos"] = avisos
     res["nota"] = ("Correlación no es causa: para afirmar que una X cambia la Y hace falta un experimento o "
-                   "evidencia del proceso")
+                   "evidencia del proceso. El valor p y el intervalo de Pearson suponen datos normales")
     if a.grafica:
-        _grafica_correlacion(df, a.grafica)
-        res["grafica"] = a.grafica
+        ruta = a.grafica if Path(a.grafica).suffix else f"{a.grafica}.png"
+        try:
+            _grafica_correlacion(df, ruta)
+            res["grafica"] = ruta
+        except (OSError, ValueError) as e:
+            res["grafica_error"] = f"No se pudo guardar la gráfica en '{ruta}': revisa la carpeta y la extensión ({e})"
     return res
 
 

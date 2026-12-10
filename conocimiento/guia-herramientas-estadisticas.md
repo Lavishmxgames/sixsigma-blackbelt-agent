@@ -187,6 +187,10 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 
 * `correlacion` da Pearson (relación lineal) y Spearman (relación monótona, resiste mejor los datos atípicos), con intervalo de confianza del 95 % y valor p
 * Mira siempre la gráfica con `--grafica`: un solo dato atípico o una curva engañan al coeficiente
+* Significativo no es lo mismo que importante: con muchos datos una relación mínima sale significativa. Mira `r2`
+* El valor p y el intervalo de Pearson suponen datos normales
+* Con menos de 10 filas el valor p de Spearman es el exacto y no hay intervalo de Spearman. Con 4 o menos no se concluye
+* Una fila con un hueco en cualquiera de las columnas se quita de todos los pares: revisa `n`
 * Correlación no es causa. Para verificar una causa raíz en Analyze hace falta además un experimento o evidencia del proceso
 * Con 3 o más columnas se prueban varios pares sin corregir el valor p: alguno puede salir significativo por azar
 
