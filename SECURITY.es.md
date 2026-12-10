@@ -5,7 +5,8 @@ English: [SECURITY.md](SECURITY.md)
 ## Reportar una vulnerabilidad
 
 * No abras un issue con detalles del problema
-* Contacta al propietario ([@Lavishmxgames](https://github.com/Lavishmxgames)) por un canal privado ya acordado
+* Usa el reporte privado de GitHub: abre la pestaña Security de este repositorio y elige Report a vulnerability
+* Lo recibe el propietario ([@Lavishmxgames](https://github.com/Lavishmxgames)). Quienes ya trabajan con el propietario también pueden usar el canal privado que acordaron
 * Envía la descripción, su impacto y los pasos para reproducirlo
 * Solo la rama `main` recibe correcciones
 
