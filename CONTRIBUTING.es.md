@@ -62,8 +62,8 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 * `feat/nombre-corto`, `fix/nombre-corto`, `chore/nombre-corto`, `docs/nombre-corto`
 * Se trabaja desde un issue
-* `main` está protegida por convención: los cambios entran por un pull request que fusiona el dueño o que un agente fusiona por su orden según el ADR 0005, y el hook `pre-push` rechaza los push a `main`
-* La protección de ramas y el escaneo de secretos de GitHub no están disponibles para este repositorio privado en el plan gratuito. Si se vuelve público, aplica los ajustes listados en el [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
+* `main` tiene protección de rama de GitHub. Los cambios entran por un pull request que fusiona el dueño o que un agente fusiona por su orden según el ADR 0005, y el hook `pre-push` rechaza los push a `main`
+* Los ajustes del repositorio público quedan registrados en el [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
 * Solo se permite squash merge y la rama se borra después del merge
 * `.github/CODEOWNERS` indica el dueño de cada ruta
 

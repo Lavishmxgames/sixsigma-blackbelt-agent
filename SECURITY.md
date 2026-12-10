@@ -5,7 +5,7 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 ## Report a vulnerability
 
 * Do not open an issue with details of the problem
-* Use GitHub's private report: open the Security tab of this repository and choose Report a vulnerability
+* Use GitHub's private report: open the Security and quality tab of this repository and choose Report a vulnerability
 * The owner ([@Lavishmxgames](https://github.com/Lavishmxgames)) receives it, and people who already work with the owner can also use the private channel they agreed on
 * Send a description, its impact and the steps to reproduce it
 * Only the `main` branch receives fixes
@@ -21,7 +21,10 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 
 ## Protections in place
 
-* `main` is protected by convention: only the owner merges or orders a merge under ADR 0005, and the `pre-push` hook rejects pushes to `main`
+* `main` has GitHub branch protection: changes need a pull request and the 6 checks, history is linear, and force pushes and deletion are blocked. The owner, as administrator, can bypass it
+* Only the owner merges or orders a merge under ADR 0005, and the `pre-push` hook rejects pushes to `main`
 * CI scans every change with Gitleaks and audits the Python dependencies
+* GitHub secret scanning with push protection, Dependabot alerts and CodeQL code scanning are on
 * GitHub Actions use a read only token and are pinned to a full commit SHA
-* ADR 0003 lists the GitHub settings to apply if the repository becomes public
+* None of these detect company data, which depends on the rules in Project data
+* ADR 0003 records the GitHub settings of the public repository
