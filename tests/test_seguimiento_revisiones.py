@@ -182,5 +182,88 @@ class FilasDeExcel(Base):
         self.assertEqual([d["fila"] for d in res["filas_ignoradas"]["detalle"]], [3, 4, 5])
 
 
+class SeguimientoDeLasPruebasNoParametricas(Base):
+    """Second list of the issue, from the review of main after #98 and #101."""
+
+    def test_t_test_notes_a_rank_p_that_cannot_conclude(self):
+        # [1,1,2] against [3,4,5,6]: the smallest possible p is 0.0571, yet the tie corrected p is 0.04975.
+        res = self.json("prueba-t", "g,x\nA,1\nA,1\nA,2\nB,3\nB,4\nB,5\nB,6\n", "--col", "x", "--grupo", "g")
+        self.assertAlmostEqual(res["mann_whitney_p (no paramétrica)"], 0.04975, places=4)
+        nota = res["nota_mann_whitney"]
+        self.assertIn("0.05714", nota)
+        self.assertIn("no permite concluir", nota)
+        self.assertIn("mann-whitney", nota)
+
+    def test_mann_whitney_command_agrees_with_the_note(self):
+        res = self.json("mann-whitney", "g,x\nA,1\nA,1\nA,2\nB,3\nB,4\nB,5\nB,6\n", "--col", "x", "--grupo", "g")
+        self.assertIn("No se puede concluir", res["lectura"])
+
+    def test_t_test_has_no_note_when_the_rank_test_can_conclude(self):
+        res = self.json("prueba-t", "g,x\nA,1\nA,2\nA,3\nA,4\nB,8\nB,9\nB,10\nB,11\n", "--col", "x", "--grupo", "g")
+        self.assertNotIn("nota_mann_whitney", res)
+
+    def test_the_note_helper_names_the_command_and_the_p(self):
+        n = ss.nota_p_no_concluyente("Wilcoxon", "wilcoxon a.csv --antes x --despues y", 0.0625)
+        self.assertIn("0.0625", n)
+        self.assertIn("`wilcoxon a.csv --antes x --despues y`", n)
+
+    def test_paired_with_enough_pairs_has_no_note(self):
+        # With more than 5 pairs the smallest possible p is below 0.05, so the note never applies.
+        filas = "a,b\n" + "\n".join(f"{i},{i + 1 + (i % 3) * 0.1}" for i in range(1, 9))
+        res = self.json("pareada", filas, "--antes", "a", "--despues", "b")
+        self.assertNotIn("nota_wilcoxon", res)
+
+    def test_anova_with_2_non_normal_groups_suggests_mann_whitney(self):
+        e = np.round(np.random.default_rng(3).exponential(1.0, 25), 6)
+        filas = "g,x\n" + "\n".join(f"{g},{v}" for g, d in (("A", e), ("B", e + 4)) for v in d)
+        res = self.json("anova", filas, "--col", "x", "--grupo", "g")
+        self.assertIn("sugerencia", res)
+        self.assertIn(" mann-whitney ", res["sugerencia"])
+        self.assertNotIn("kruskal", res["sugerencia"])
+
+    def test_anova_with_3_non_normal_groups_still_suggests_kruskal(self):
+        e = np.round(np.random.default_rng(3).exponential(1.0, 25), 6)
+        filas = "g,x\n" + "\n".join(f"{g},{v}" for g, d in (("A", e), ("B", e + 4), ("C", e + 8)) for v in d)
+        res = self.json("anova", filas, "--col", "x", "--grupo", "g")
+        self.assertIn(" kruskal ", res["sugerencia"])
+
+    def assert_error_limpio(self, p, texto):
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn(texto, p.stderr)
+
+    def test_anova_with_all_values_equal(self):
+        p = self.correr("anova", "g,x\nA,5\nA,5\nB,5\nB,5\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "todos los valores de 'x' son iguales")
+
+    def test_anova_with_one_group(self):
+        p = self.correr("anova", "g,x\nA,1\nA,2\nA,3\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "necesita al menos 2 grupos y 'g' tiene 1")
+
+    def test_anova_with_an_empty_group(self):
+        p = self.correr("anova", "g,x\nA,1\nA,2\nB,n/d\nB,\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "el grupo 'B' no tiene datos numéricos en 'x'")
+        self.assertIn("fila 4 de 'x' = 'n/d'", p.stderr)
+
+    def test_t_test_with_an_empty_group(self):
+        p = self.correr("prueba-t", "g,x\nA,1\nA,2\nB,n/d\nB,\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "el grupo 'B' no tiene datos numéricos en 'x'")
+        self.assertIn("fila 4 de 'x' = 'n/d'", p.stderr)
+
+    def test_variances_with_3_groups_says_welch_t_compares_only_2(self):
+        res = self.json("varianzas", "g,x\n" + "\n".join(
+            f"{g},{v}" for g, d in (("A", [10.0, 10.1, 9.9, 10.05]), ("B", [10.0, 10.2, 9.8, 10.1]),
+                                   ("C", [5.0, 15.0, 2.0, 18.0])) for v in d), "--col", "x", "--grupo", "g")
+        self.assertIn("NO son iguales", res["lectura"])
+        self.assertIn("solo compara 2 grupos", res["lectura"])
+        self.assertIn("kruskal", res["lectura"])
+        self.assertIn("no tiene ANOVA de Welch", res["alternativa"])
+
+    def test_variances_with_2_groups_keeps_the_welch_advice(self):
+        t = ss.lectura_varianzas(0.01, None, grupos=2)
+        self.assertIn("usa la t de Welch", t)
+        self.assertNotIn("solo compara 2 grupos", t)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1659,6 +1659,10 @@ def cmd_prueba_t(a):
     grupos = {k: numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     if len(grupos) != 2:
         sys.exit(f"Error: --grupo debe tener exactamente 2 niveles; tiene {list(grupos)}. Usa 'anova' para 3 o más.")
+    sin_datos = [str(k) for k, v in grupos.items() if len(v) == 0]
+    if sin_datos:
+        sys.exit(f"Error: el grupo {', '.join(repr(k) for k in sin_datos)} no tiene datos numéricos en '{a.col}'. "
+                 "Revisa que la columna de datos tenga números en ese grupo." + detalle_ignoradas())
     (n1, g1), (n2, g2) = grupos.items()
     lev_p = stats.levene(g1, g2).pvalue
     t, p = stats.ttest_ind(g1, g2, equal_var=False)
@@ -1675,6 +1679,9 @@ def cmd_prueba_t(a):
             "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
             "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r_p(u_p) if mw else None,
             "normalidad_por_grupo": normalidad}
+    if mw and not mw["concluyente"]:
+        res["nota_mann_whitney"] = nota_p_no_concluyente("Mann-Whitney", f"mann-whitney {a.archivo} --col {a.col} "
+                                                         f"--grupo {a.grupo}", mw["p_minimo"])
     if sugerencia:
         res["sugerencia"] = sugerencia
     return res
@@ -1694,6 +1701,9 @@ def cmd_pareada(a):
             "diferencia_media (después-antes)": r(d.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
             "wilcoxon_p (no paramétrica)": r_p(w_p) if w_p is not None else None,
             "normalidad_diferencias": normalidad}
+    if w and not w["concluyente"]:
+        res["nota_wilcoxon"] = nota_p_no_concluyente("Wilcoxon", f"wilcoxon {a.archivo} --antes {a.antes} "
+                                                     f"--despues {a.despues}", w["p_minimo"])
     if sugerencia:
         res["sugerencia"] = sugerencia
     return res
@@ -1703,11 +1713,22 @@ def cmd_anova(a):
     df = leer(a.archivo)
     registrar_vacias(df, [a.grupo])
     grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
+    if len(grupos) < 2:
+        sys.exit(f"Error: el ANOVA necesita al menos 2 grupos y '{a.grupo}' tiene {len(grupos)}. "
+                 "Revisa la columna de grupos." + detalle_ignoradas())
+    sin_datos = [k for k, v in grupos.items() if len(v) == 0]
+    if sin_datos:
+        sys.exit(f"Error: el grupo {', '.join(repr(k) for k in sin_datos)} no tiene datos numéricos en '{a.col}'. "
+                 "Revisa que la columna de datos tenga números en ese grupo." + detalle_ignoradas())
+    if np.ptp(np.concatenate([v.to_numpy() for v in grupos.values()])) == 0:
+        sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y el ANOVA no se puede "
+                 "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
     f, p = stats.f_oneway(*grupos.values())
     residuos = normalidad_residuos(np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
                                    np.concatenate([v.to_numpy() for v in grupos.values()]), grupos=True)
-    sugerencia = sugerencia_no_parametrica([residuos.get("veredicto")], "kruskal", a.archivo,
-                                           f"--col {a.col} --grupo {a.grupo}")
+    # kruskal needs 3 or more groups: with 2 the rank test is mann-whitney
+    sugerencia = sugerencia_no_parametrica([residuos.get("veredicto")], "kruskal" if len(grupos) > 2
+                                           else "mann-whitney", a.archivo, f"--col {a.col} --grupo {a.grupo}")
     res = {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
             "F": r(f), "p": r(p, 6), "decision": decision(p),
@@ -1764,6 +1785,14 @@ def decision_no_concluyente(p: float, p_min: float, alfa: float = ALFA) -> str:
     """Decision text when the smallest possible p value is alfa or more: H0 cannot be rejected or decided."""
     return (f"p={p:.4g}, pero el menor valor p posible con estos datos es {p_min:.4g} (no menor que {alfa}): "
             "no se puede concluir, ni rechazar H0 ni afirmar que no hay diferencia. Junta más datos")
+
+
+def nota_p_no_concluyente(prueba: str, comando: str, p_min: float) -> str:
+    """Note for the rank test p value that a parametric command shows next to its own. When the smallest
+    possible p is alfa or more, that p cannot reject H0 and must not be read as evidence (issue #84)."""
+    return (f"El menor valor p posible de {prueba} con estos datos es {p_min:.4g}, no menor que {ALFA}: "
+            f"ese valor p no permite concluir, aunque salga menor que {ALFA}. Corre `{comando}` para ver la "
+            "lectura completa y junta más datos")
 
 
 def mann_whitney(g1, g2) -> dict:
@@ -3097,8 +3126,13 @@ def pruebas_varianzas(grupos: dict[str, pd.Series]) -> dict:
 
 
 def lectura_varianzas(p_levene: float, p_bartlett: float | None, alfa: float = ALFA,
-                      constantes: list[str] | None = None) -> str:
-    if p_levene < alfa:
+                      constantes: list[str] | None = None, grupos: int = 2) -> str:
+    if p_levene < alfa and grupos > 2:
+        texto = (f"Las varianzas NO son iguales (Levene p={r_p(p_levene)} < {alfa}). No uses el ANOVA clásico "
+                 "como definitivo. La t de Welch solo compara 2 grupos y el script no tiene ANOVA de Welch: "
+                 "compara los grupos de 2 en 2 con `prueba-t` (Welch) sabiendo que varias pruebas aumentan el "
+                 "riesgo de un falso positivo, confirma con `kruskal` y busca por qué un grupo varía más")
+    elif p_levene < alfa:
         texto = (f"Las varianzas NO son iguales (Levene p={r_p(p_levene)} < {alfa}). No uses el ANOVA clásico "
                  "como definitivo ni una t con varianzas iguales: usa la t de Welch (la que ya hace "
                  "`prueba-t`) y busca por qué un grupo varía más")
@@ -3122,8 +3156,9 @@ def cmd_varianzas(a):
     constantes = [k for k, v in grupos.items() if v.var() == 0]
     return {"tipo": "Igualdad de varianzas", "H0": "todas las varianzas son iguales",
             "grupos": {k: {"n": len(v), "desv": r(v.std()), "varianza": r(v.var())} for k, v in grupos.items()},
-            **res, "lectura": lectura_varianzas(p_l, p_b, constantes=constantes),
-            "alternativa": "prueba-t usa Welch por defecto y no asume varianzas iguales",
+            **res, "lectura": lectura_varianzas(p_l, p_b, constantes=constantes, grupos=len(grupos)),
+            "alternativa": ("prueba-t usa Welch por defecto y no asume varianzas iguales" if len(grupos) <= 2 else
+                            "prueba-t (Welch) compara 2 grupos a la vez; el script no tiene ANOVA de Welch"),
             "normalidad_por_grupo": {k: normalidad_supuesto(v) for k, v in grupos.items()}}
 
 
