@@ -4,6 +4,8 @@ Proyecto: ______  Green Belt: ______  Champion: ______  Dueño del proceso: ____
 
 Cada sección dice qué evidencia va y de qué entregable sale. Los valores entre corchetes con la marca (EJEMPLO) son inventados: bórralos y pon los tuyos. Todo número estadístico sale del script, nunca de memoria.
 
+* Los enlaces a otras plantillas valen dentro de `plantillas/`. Al copiar esta plantilla a tu proyecto, cambia cada enlace al nombre que tenga ese entregable en tu carpeta (ver la tabla de nombres en [proyectos/README.md](../proyectos/README.md)).
+
 * Los ejemplos cuentan un solo caso inventado: piezas con la medida crítica sobre el límite superior de 14.0 mm. Los números son coherentes entre secciones
 * Supuestos: lo que no sepas del proceso se pide, y lo que supongas se marca como supuesto en el texto
 * Sirve también para DMADV (V5, Cierre): usa las secciones 1, 2, 3, 8, 10 y 11 y reemplaza la línea base, las causas raíz y la solución por el diseño, la validación y el piloto de tu checklist
