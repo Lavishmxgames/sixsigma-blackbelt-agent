@@ -36,10 +36,10 @@ def git_paths(*args: str) -> set[str]:
 
 
 def forbidden(base: str, head: str) -> list[str]:
-    paths = git_paths("ls-tree", "-r", "-z", "--name-only", head)
+    paths = git_paths("ls-tree", "-r", "-z", "--full-tree", "--name-only", head)
     # -m also shows what a merge commit brings in, --no-renames reports a moved file as added
     paths |= git_paths("log", "-m", "--no-renames", "--diff-filter=d", "--name-only",
-                       "--format=", "-z", f"{base}..{head}")
+                       "--ignore-submodules=none", "--format=", "-z", f"{base}..{head}")
     return sorted(p for p in (path.lstrip("\n") for path in paths) if not allowed(p))
 
 
@@ -53,11 +53,14 @@ def main(argv: list[str]) -> int:
         print(f"Could not read the files with git: {error}")
         return 2
     for path in bad:
-        # ascii() keeps a crafted file name from writing a workflow command in the log
-        print(f"Not allowed under {ROOT}/: {ascii(path)}")
+        # A crafted file name must not write a workflow command: ascii() removes newlines,
+        # and the runner also reads "##[" anywhere in a line
+        safe = ascii(path).replace("#", "\\x23")
+        print(f"Not allowed under {ROOT}/: {safe}")
     if bad:
         print("Real projects are never committed (ADR 0003).")
         print("Deleting the file in a new commit is not enough: it stays in the history of the PR.")
+        print("Do not force push or rewrite the branch to make this pass.")
         print("Stop and tell the owner, see SECURITY.md.")
     return 1 if bad else 0
 
