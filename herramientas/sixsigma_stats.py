@@ -38,9 +38,9 @@ def leer(ruta: str) -> pd.DataFrame:
         sys.exit(f"Error: '{p.name}' empieza con una línea vacía y el encabezado debe estar en la primera línea. "
                  f"Borra esa línea y guarda el archivo de nuevo.")
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
-    # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
     _revisar_primera_fila(p, sep)
     try:
+        # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
         if sep == ";":
             df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
                                               **_SIN_NA_DE_TEXTO))
