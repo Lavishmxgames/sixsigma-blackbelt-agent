@@ -126,6 +126,52 @@ class TestEnsayo(unittest.TestCase):
         res = self.correr(df)
         self.assertAlmostEqual(res["todos_vs_estandar"]["kappa_fleiss"], 0.5, places=4)
 
+    def test_two_appraisers_shuffled_rows_same_numbers_and_first_appearance_order(self):
+        # Appraiser X as in FILAS. Appraiser Y: trial 1 is G G B G (wrong on part 4), trial 2 is right.
+        # Hand values (Fleiss with the standard, Minitab): Y trial 1 = 0.4667 (as in the docstring), trial 2 = 1,
+        # so Y = 0.7333 and the mean over the 4 appraiser trials (1, 0, 0.4667, 1) = 0.6167.
+        filas = [("X", p, t, v) for p, t, v in FILAS] + [
+            ("Y", 1, 1, "G"), ("Y", 2, 1, "G"), ("Y", 3, 1, "B"), ("Y", 4, 1, "G"),
+            ("Y", 1, 2, "G"), ("Y", 2, 2, "G"), ("Y", 3, 2, "B"), ("Y", 4, 2, "B")]
+
+        def df_de(f):
+            return pd.DataFrame([{"Parte": p, "Evaluador": e, "Ensayo": t, "Resultado": v, "Estandar": STD[p - 1]}
+                                 for e, p, t, v in f])
+
+        def ordenar(res):
+            # Lists sorted by appraiser. The texts that name appraisers ("conclusion", "alertas") list them in
+            # file order, so they are compared as sorted words and sorted alerts, not as exact strings.
+            out = {k: (sorted(v, key=lambda d: d["evaluador"]) if isinstance(v, list) and v
+                       and isinstance(v[0], dict) else v) for k, v in res.items()}
+            out["conclusion"] = sorted(out["conclusion"].replace(",", " ").split())
+            out["alertas"] = sorted(out["alertas"]) if isinstance(out["alertas"], list) else out["alertas"]
+            return out
+
+        base = self.correr(df_de(filas))
+        self.assertAlmostEqual(base["todos_vs_estandar"]["kappa_fleiss"], 0.6167, places=4)
+        vs = {d["evaluador"]: d["kappa_fleiss"] for d in base["cada_evaluador_vs_estandar"]}
+        self.assertAlmostEqual(vs["X"], 0.5, places=4)
+        self.assertAlmostEqual(vs["Y"], 0.7333, places=4)
+        for semilla in range(20):
+            mezcladas = filas[:]
+            random.Random(semilla).shuffle(mezcladas)
+            res = self.correr(df_de(mezcladas))
+            self.assertEqual(ordenar(res), ordenar(base), msg=semilla)
+            # Decision: lists follow the order in which each appraiser first appears in the file.
+            primera = list(dict.fromkeys(e for e, *_ in mezcladas))
+            for clave in ("dentro_de_cada_evaluador", "cada_evaluador_vs_estandar"):
+                self.assertEqual([d["evaluador"] for d in res[clave]], primera, msg=(semilla, clave))
+            # Same shuffle, same order: running twice gives exactly the same output.
+            self.assertEqual(res, self.correr(df_de(mezcladas)), msg=semilla)
+
+    def test_unbalanced_error_names_the_trials_with_trial_column(self):
+        df = tabla(FILAS)
+        df = df.drop(index=7)  # part 4 loses trial 2
+        r = self.cli(df, "--ensayo", "Ensayo")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("balanceado", r.stderr)
+        self.assertIn("parte 4, evaluador X: 1 (ensayos 1)", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

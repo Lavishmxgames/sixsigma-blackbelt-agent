@@ -1232,6 +1232,7 @@ def cmd_kappa(a):
     for c in cols:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    # Always runs, with or without --ensayo or --estandar: the same column cannot play two roles.
     if len(set(cols)) != len(cols):
         sys.exit("Error: parte, evaluador, resultado, estándar y ensayo deben ser columnas distintas.")
     df = df[cols].copy()
@@ -1284,7 +1285,11 @@ def cmd_kappa(a):
     if reps.nunique() != 1:
         # The expected count is the most common one; ties go to the larger count.
         esperado = int(reps.value_counts().sort_index(ascending=False).idxmax())
-        malas = [f"parte {p}, evaluador {e}: {n}" for (p, e), n in reps.items() if n != esperado]
+        # With --ensayo the message also names the trial numbers each appraiser has on that part.
+        con_ensayos = df.groupby([a.parte, a.evaluador])["_ensayo"].agg(lambda s: sorted(s, key=str)) if ensayo else {}
+        malas = [f"parte {p}, evaluador {e}: {n}"
+                 + (f" (ensayos {', '.join(map(str, con_ensayos[(p, e)]))})" if ensayo and n else "")
+                 for (p, e), n in reps.items() if n != esperado]
         lista = "; ".join(malas[:10]) + (f"; y {len(malas) - 10} más" if len(malas) > 10 else "")
         sys.exit("Error: el estudio debe ser balanceado: cada evaluador califica cada parte el mismo número "
                  f"de veces. Se esperaban {esperado} calificaciones y hay otro número en: {lista}. "
