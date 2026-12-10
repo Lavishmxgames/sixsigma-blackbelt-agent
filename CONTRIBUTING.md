@@ -3,7 +3,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 # Contributing
 
 * Setup guide: [docs/setup.md](docs/setup.md)
-* Code of conduct: [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md)
+* Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 * Outside contributors: [docs/external-contributors.md](docs/external-contributors.md)
 * README: [README.md](README.md)
 * Documentation index: [docs/README.md](docs/README.md)
@@ -22,6 +22,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 
 * Every document is written in plain, polite, clear and short English, in `NAME.md`
 * Next to it sits a Spanish counterpart, `NAME.es.md`, with the same structure and headings
+* One exception: the Spanish code of conduct is `CODIGO_DE_CONDUCTA.md`, because GitHub shows `CODE_OF_CONDUCT.es.md` instead of the English file
 * The Spanish text is natural neutral Spanish with accents and the letter n with tilde, not a machine translation
 * Each file has one link line to its counterpart within its first 5 lines. ADRs put it right below the title
   * In the English file: `Español: [NAME.es.md](NAME.es.md)`

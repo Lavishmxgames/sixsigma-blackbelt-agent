@@ -8,7 +8,7 @@ Gracias por tu interés. Esta guía es corta.
 
 ## Antes de empezar
 
-* Lee [CONTRIBUTING.es.md](../CONTRIBUTING.es.md) y el [código de conducta](../.github/CODE_OF_CONDUCT.es.md)
+* Lee [CONTRIBUTING.es.md](../CONTRIBUTING.es.md) y el [código de conducta](../CODIGO_DE_CONDUCTA.md)
 * Abre un issue, o comenta en uno existente, para acordar primero el cambio
 * Nunca incluyas datos reales de una empresa. Usa datos inventados con la misma forma, ver [SECURITY.es.md](../SECURITY.es.md)
 
