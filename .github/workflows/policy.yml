@@ -61,15 +61,14 @@ jobs:
           echo "$PR_BODY" | grep -q '## Summary' || { echo "Missing section: Summary"; exit 1; }
 
       - name: Labels and milestone inherited from the issue
+        # Read from the API at run time: the opened event can arrive before gh pr create adds the labels
+        # The logic lives in scripts/check_pr_labels.py so it can be tested, see issue #100
         if: github.actor != 'dependabot[bot]'
         env:
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-          MILESTONE: ${{ github.event.pull_request.milestone.title }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          fail=0
-          for prefix in "type: " "area: " "phase: "; do
-            echo ",$LABELS" | grep -q ",$prefix" || { echo "Missing a label that starts with: $prefix"; fail=1; }
-          done
-          [ -n "$MILESTONE" ] || { echo "Missing milestone"; fail=1; }
-          [ "$fail" = 0 ] || echo "Copy the labels and the milestone from the issue the PR closes."
-          exit $fail
+          gh api "repos/$REPO/pulls/$PR_NUMBER" \
+            --jq '{labels: [.labels[].name], milestone: .milestone.title}' \
+            | python3 scripts/check_pr_labels.py
