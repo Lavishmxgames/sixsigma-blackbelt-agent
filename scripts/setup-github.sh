@@ -34,6 +34,7 @@ label "tanda: arranque" "7057ff" "Batch: what the Green Belt needs to start"
 label "tanda: estadistica" "7057ff" "Batch: missing statistical tools"
 label "tanda: aprendizaje" "7057ff" "Batch: example project and templates"
 label "tanda: dependencias" "7057ff" "Batch: dependency bumps and small clean ups"
+label "tanda: robustez" "7057ff" "Batch: make the statistics script harder to misuse"
 label "tanda: backlog" "7057ff" "Batch: ideas that wait for approval"
 label "risk: company data" "7a1f5c" "Touches confidential project data, needs an independent security review"
 
