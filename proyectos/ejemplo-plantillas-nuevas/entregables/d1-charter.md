@@ -69,3 +69,5 @@ Responsables y comunicación: ver [d2-raci-comunicacion.md](d2-raci-comunicacion
 ## Firmas
 
 Champion: Roberto Salas  Green Belt: Laura Méndez  Fecha: 2026-01-30
+
+Esta es la versión al cierre del proyecto: las firmas son de Define, la línea base del peso se agregó en Measure y las fechas reales se anotaron al cerrar cada fase.

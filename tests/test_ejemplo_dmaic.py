@@ -265,7 +265,8 @@ class TestTextoNeutral(unittest.TestCase):
         self.assertIn('git archive HEAD | tar -x -C "$DESTINO"', leeme)
         for ruta in ("proyectos/ejemplo-dmaic/LEEME.md", "proyectos/ejemplo-dmaic/datos/generar_datos.py",
                      "tests/test_ejemplo_dmaic.py", "docs/work-batches.md", "docs/work-batches.es.md",
-                     ".claude/agents/principal-qa.md"):
+                     ".claude/agents/principal-qa.md", "proyectos/ejemplo-plantillas-nuevas",
+                     "tests/test_ejemplo_plantillas_nuevas.py"):
             self.assertIn(f'"$DESTINO/{ruta}"', leeme)
 
 

@@ -10,6 +10,7 @@ invented data, to prove that they chain. These tests keep it honest:
 * the data files are the same as the ones of ejemplo-dmaic, and Git does not ignore the folder
 All data is invented.
 """
+import csv
 import json
 import re
 import shutil
@@ -200,6 +201,26 @@ class Numeros(unittest.TestCase):
         for valor in ("4.065e-28", "4.185e-55", "0.7269", "0.026"):
             self.assertIn(valor, final)
 
+    def test_shift_has_no_evidence_of_an_effect(self):
+        turno = script("prueba-t", str(DATOS / "estratificado.csv"), "--col", "Peso_g", "--grupo", "Turno")
+        self.assertEqual(turno["p"], 0.904961)
+        self.assertEqual(turno["mann_whitney_p (no paramétrica)"], 0.8051)
+        final = texto("c3-reporte-final.md")
+        for valor in ("p = 0.905", "p = 0.8051"):
+            self.assertIn(valor, final)
+
+    def test_temperatures_outside_the_window_are_declared(self):
+        with open(DATOS / "control.csv", encoding="utf-8", newline="") as f:
+            fuera = [float(r["TempMolde_C"]) for r in csv.DictReader(f)
+                     if not 58 <= float(r["TempMolde_C"]) <= 62]
+        self.assertEqual(sorted(fuera), [62.1, 62.2, 62.2])
+        self.assertIn("3 lecturas de temperatura de molde sobre 62 °C", texto("c3-reporte-final.md"))
+
+    def test_temperature_of_the_machines_that_were_also_changed(self):
+        anova = script("anova", str(DATOS / "estratificado.csv"), "--col", "TempMolde_C", "--grupo", "Maquina")
+        self.assertEqual((anova["grupos"]["M1"]["media"], anova["grupos"]["M2"]["media"]), (60.0225, 60.4525))
+        self.assertIn("60.0225 y 60.4525 °C", texto("c3-reporte-final.md"))
+
     def test_baseline_is_not_called_stable(self):
         base = script("carta-imr", str(DATOS / "linea-base.csv"), "--col", "Peso_g")
         self.assertTrue(base["conclusion"].startswith("Proceso INESTABLE"))
@@ -217,13 +238,13 @@ class Ahorros(unittest.TestCase):
             self.assertIn("91 245", texto(nombre))
 
     def test_first_year_net_and_payback(self):
-        ahorro, inversion = 91245.0, 114000.0
-        self.assertEqual(ahorro - inversion, -22755.0)
-        self.assertAlmostEqual(inversion / ahorro * 12, 15.0, places=1)
+        ahorro, inversion = 91245.0, 3 * 38000.0 + 6000.0
+        self.assertEqual(ahorro - inversion, -28755.0)
+        self.assertAlmostEqual(inversion / ahorro * 12, 15.8, places=1)
         c2 = texto("c2-calculo-ahorros.md")
-        self.assertIn("menos 22 755 MXN", c2)
-        self.assertIn("15.0 meses", c2)
-        self.assertIn("menos 22 755 MXN", texto("c3-reporte-final.md"))
+        self.assertIn("menos 28 755 MXN", c2)
+        self.assertIn("15.8 meses", c2)
+        self.assertIn("menos 28 755 MXN", texto("c3-reporte-final.md"))
 
     def test_charter_benefit_estimate(self):
         self.assertAlmostEqual((0.04 - 0.005) * 550000 * 4.20, 80850.0, places=6)

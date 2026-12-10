@@ -20,6 +20,7 @@ Caso inventado para práctica. Los límites de la carta salen de `datos/control.
 ## Entrenamiento
 | Persona | Tema | Fecha |
 |---|---|---|
+| Técnicos del turno vespertino (S2) | Presión de sostenimiento de la hoja HA-L3-07 y bloqueo con clave | 2026-06-19 |
 | Beto Ruiz y Ciro Lara | Hoja HA-L3-07 rev. C y carta I-MR | 2026-06-22 |
 | Técnicos de ajuste de ambos turnos (6 personas) | Hoja HA-L3-07 rev. C, alarma de temperatura y carta I-MR | 2026-06-23 a 2026-06-26 |
 | Paola Núñez y equipo de mantenimiento | Calibración del termorregulador nuevo | 2026-06-15 |
