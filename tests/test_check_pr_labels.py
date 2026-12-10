@@ -62,7 +62,9 @@ class CommandLineTest(unittest.TestCase):
         bad = self.run_script(json.dumps({"labels": [], "milestone": None}))
         self.assertEqual(bad.returncode, 1)
         self.assertIn("Missing milestone", bad.stdout)
-        self.assertEqual(self.run_script("not json").returncode, 2)
+        invalid = self.run_script("not json")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("Could not read the GitHub API response", invalid.stdout)
         self.assertEqual(self.run_script("{}").returncode, 2)
 
 
