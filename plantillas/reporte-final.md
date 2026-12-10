@@ -25,7 +25,7 @@ Cada sección dice qué evidencia va y de qué entregable sale. Los valores entr
 ## 4. Línea base
 * Evidencia: sistema de medición validado, estabilidad, capacidad y nivel sigma antes de mejorar
 * Sale de: Gage R&R o Kappa (`gage-rr`, `kappa`), carta de control (`carta-imr`), capacidad (`capacidad`) y `sigma`
-* Ejemplo (EJEMPLO, inventado): "Gage R&R [9.8 %] de la variación del estudio, ndc [14]; proceso estable; media [12.6 mm], desviación total [1.0 mm], Ppk [0.47], unas [80,757] ppm sobre el LSE, o sea [8 %]."
+* Ejemplo (EJEMPLO, inventado): "Gage R&R [9.8 %] de la variación del estudio, ndc [14]; proceso estable; media [12.6 mm], desviación total [1.0 mm], Ppk [0.47], unas [80,757] ppm sobre el LSE, o sea [8 %]. El Ppk es de largo plazo y no es el Cpk: mira la sección 7."
 * Revisa la coherencia: ndc = floor(1.41 * parte / grr), así que un Gage R&R de [9.8 %] da ndc [14] y no [7]
 
 ## 5. Causas raíz verificadas
@@ -41,7 +41,7 @@ Cada sección dice qué evidencia va y de qué entregable sale. Los valores entr
 ## 7. Resultados antes y después
 * Evidencia: la comparación estadística, el tamaño del efecto y la capacidad después, con los mismos datos y especificaciones de la línea base
 * Sale de: `prueba-t` o `pareada`, `capacidad` y `carta-imr`, sobre los datos del piloto
-* Ejemplo (EJEMPLO, inventado): "Media antes [12.6 mm] y después [11.6 mm], diferencia [1.0 mm]; p < [0.001]; desviación total después [0.7 mm], Ppk después [1.14] y unas [303] ppm sobre el LSE, o sea [0.03 %], dentro de la meta de [1 %]."
+* Ejemplo (EJEMPLO, inventado): "Media antes [12.6 mm] y después [11.6 mm], diferencia [1.0 mm], con [n = 30] por grupo (EJEMPLO) y la prueba `prueba-t` (Welch); p < [0.001] (el script da [0.00004]); desviación total después [0.7 mm], Ppk después [1.14] y unas [303] ppm sobre el LSE, o sea [0.03 %], dentro de la meta de [1 %]."
 * Ppk y los ppm son de largo plazo: usan la desviación total (la de `sigma_total` de `capacidad`) y salen de la misma cuenta. Por eso se reportan juntos. Cpk usa la sigma dentro del subgrupo (corto plazo) y no cuadra con esos ppm
 * Para reproducir el ejemplo: ppm = P(Z > (LSE - media) / desviación total) * 1,000,000. Antes: (14.0 - 12.6) / 1.0 = 1.4, y P(Z > 1.4) = 0.0808, o sea 80,757 ppm. Después: (14.0 - 11.6) / 0.7 = 3.43, y P(Z > 3.43) = 0.0003, o sea 303 ppm. Ppk = (LSE - media) / (3 * desviación total): 1.4 / 3 = 0.47 y 2.4 / 2.1 = 1.14
 
