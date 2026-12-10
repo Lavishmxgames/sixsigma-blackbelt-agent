@@ -21,6 +21,7 @@ Español: [0003-real-projects-out-of-the-repository.es.md](0003-real-projects-ou
 * `.gitignore` leaves out all of `proyectos/` except the readme, the template and the example with invented data
 * Real projects live only in the Green Belt's local folder, or in a separate private repository or an approved shared folder when they need to be shared
 * The repository stays private, and `main` is protected by convention: the `pre-push` hook and the rule that only the owner merges
+* This decision was written while the repository was private. It is kept as it was: see "Applied on 2026-12-10" for the current state, where the repository is public and `main` has real protection
 
 ## If the repository becomes public
 

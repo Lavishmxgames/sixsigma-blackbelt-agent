@@ -37,7 +37,7 @@ Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de G
 
 ## Confidencialidad
 
-* Este repositorio es privado. Los proyectos reales tienen datos de la empresa y nunca se suben: Git los ignora, ver [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
+* Este repositorio es público. Los proyectos reales tienen datos de la empresa y nunca se suben: Git los ignora, ver [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
 * Ver [SECURITY.es.md](SECURITY.es.md)
 
 ## Licencia
