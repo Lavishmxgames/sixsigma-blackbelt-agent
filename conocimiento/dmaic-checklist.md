@@ -71,4 +71,4 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | C4 | Poka-yokes o controles a prueba de error donde fue posible | Evidencia |
 | C5 (crítico) | Beneficio validado (de preferencia por Finanzas) | `calculo-ahorros.md` |
 | C6 | Entrega formal al dueño del proceso | Acta de cierre |
-| C7 | Lecciones aprendidas y oportunidades de replicación | Documento de cierre |
+| C7 | Lecciones aprendidas y oportunidades de replicación | `reporte-final.md` |
