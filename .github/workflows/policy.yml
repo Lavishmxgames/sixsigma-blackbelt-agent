@@ -62,7 +62,7 @@ jobs:
 
       - name: Labels and milestone inherited from the issue
         # Read from the API at run time: the opened event can arrive before gh pr create adds the labels
-        # The logic lives in scripts/check_pr_labels.py so it can be tested, see issue #100
+        # The logic lives in .github/scripts/check_pr_labels.py so it can be tested, see issue #100
         if: github.actor != 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,4 +73,4 @@ jobs:
           set -o pipefail
           gh api "repos/$REPO/pulls/$PR_NUMBER" \
             --jq '{labels: [.labels[].name], milestone: .milestone.title}' \
-            | python3 scripts/check_pr_labels.py
+            | python3 .github/scripts/check_pr_labels.py

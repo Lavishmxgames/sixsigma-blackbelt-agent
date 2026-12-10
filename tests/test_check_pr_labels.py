@@ -1,4 +1,4 @@
-"""Tests for scripts/check_pr_labels.py, the label and milestone rule of the Policy workflow. Issue #100."""
+"""Tests for .github/scripts/check_pr_labels.py, the label and milestone rule of the Policy workflow. Issue #100."""
 import importlib.util
 import json
 import subprocess
@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_pr_labels.py"
+SCRIPT = Path(__file__).resolve().parent.parent / ".github" / "scripts" / "check_pr_labels.py"
 spec = importlib.util.spec_from_file_location("check_pr_labels", SCRIPT)
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
