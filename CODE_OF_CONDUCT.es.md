@@ -28,8 +28,9 @@ English: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
 ## Cómo reportar un problema
 
-* Escribe al dueño ([@Lavishmxgames](https://github.com/Lavishmxgames)) por un canal privado
-* Si no tienes uno, abre un issue que solo pida contacto, sin detalles
+* Usa el reporte privado de vulnerabilidades de GitHub cuando esté activado en el repositorio
+* Mientras tanto, abre un issue que solo pida al dueño ([@Lavishmxgames](https://github.com/Lavishmxgames)) un contacto privado, sin detalles
+* Si el reporte es sobre el dueño, puedes reportar el contenido a GitHub Support
 * Los reportes se atienden con cuidado y se mantienen en privado
 
 ## Consecuencias

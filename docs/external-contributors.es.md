@@ -12,6 +12,11 @@ Gracias por tu interés. Esta guía es corta.
 * Abre un issue, o comenta en uno existente, para acordar primero el cambio
 * Nunca incluyas datos reales de una empresa. Usa datos inventados con la misma forma, ver [SECURITY.es.md](../SECURITY.es.md)
 
+## Preguntas
+
+* Pregunta en el issue en el que quieres trabajar
+* El dueño responde cuando puede, sin un plazo fijo
+
 ## Haz un cambio
 
 * Haz un fork del repositorio y crea una rama desde `main`, por ejemplo `docs/nombre-corto`

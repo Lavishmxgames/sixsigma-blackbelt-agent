@@ -12,6 +12,11 @@ Thank you for your interest. This guide is short.
 * Open an issue, or comment on an existing one, so we agree on the change first
 * Never include real company data. Use invented data with the same shape, see [SECURITY.md](../SECURITY.md)
 
+## Questions
+
+* Ask in the issue you want to work on
+* The owner answers when possible, with no fixed time
+
 ## Make a change
 
 * Fork the repository and create a branch from `main`, for example `docs/short-name`
