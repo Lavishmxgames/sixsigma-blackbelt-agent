@@ -94,6 +94,25 @@ class SalidaUtf8(unittest.TestCase):
         self.assertEqual(err.encoding, "utf-8")
         self.assertEqual(escrito.decode("utf-8").strip(), "≥ α")
 
+    def test_each_stream_keeps_its_error_handler(self):
+        # reconfigure(encoding=...) without errors resets the handler to "strict". stderr starts with
+        # "backslashreplace": under "strict" an error message with an unencodable character (such as a
+        # file name with bytes that are not UTF-8, a lone surrogate) would raise and print nothing.
+        out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="surrogateescape", newline="\n")
+        err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="backslashreplace", newline="\n")
+        original = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = out, err
+        try:
+            ss.usar_utf8_en_la_salida()
+            print("Error: 'datos\udce9.csv' ≥", file=sys.stderr)
+            err.flush()
+            escrito = err.buffer.getvalue()
+        finally:
+            sys.stdout, sys.stderr = original
+        self.assertEqual(out.errors, "surrogateescape")
+        self.assertEqual(err.errors, "backslashreplace")
+        self.assertEqual(escrito.decode("utf-8").strip(), "Error: 'datos\\udce9.csv' ≥")
+
     def test_a_text_stream_is_switched_to_utf8(self):
         original = sys.stdout
         envoltura = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n")
