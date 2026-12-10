@@ -1623,6 +1623,11 @@ def cmd_anova(a):
         res["sugerencia"] = sugerencia
     if getattr(a, "tukey", False):
         res["tukey"] = tukey_pares(grupos)
+        p_levene = stats.levene(*grupos.values()).pvalue
+        if p_levene < ALFA:
+            res["tukey"]["nota_varianzas"] = (
+                f"Levene da p={r_p(p_levene)} < {ALFA}: Tukey supone varianzas iguales, así que estos intervalos "
+                "pueden ser engañosos. Revisa con `varianzas` y trata los pares como orientativos")
     return res
 
 
@@ -2949,6 +2954,22 @@ def grupos_de(df: pd.DataFrame, col: str, grupo: str) -> dict[str, pd.Series]:
     return {str(k): numerico(v).dropna().astype(float) for k, v in df.groupby(grupo)[col]}
 
 
+def error_grupos_chicos(grupos: dict[str, pd.Series], para: str) -> None:
+    """Exits when a group has fewer than 2 values. If a group ended with no numeric data, the cells that were
+    ignored are listed here, because a failed command does not print filas_ignoradas."""
+    chicos = [k for k, v in grupos.items() if len(v) < 2]
+    if not chicos:
+        return
+    msg = (f"Error: cada grupo necesita al menos 2 datos para {para}; con menos: "
+           + ", ".join(f"{k} (n={len(grupos[k])})" for k in chicos))
+    if any(len(grupos[k]) == 0 for k in chicos) and _IGNORADAS:
+        vistas = list(_IGNORADAS.values())[:5]
+        msg += (". Un grupo quedó sin datos numéricos: revisa filas_ignoradas (texto o celdas en blanco en la "
+                "columna de datos). Primeras filas ignoradas: "
+                + "; ".join(f"fila {d['fila']} de '{d['columna']}' = {d['valor']!r}" for d in vistas))
+    sys.exit(msg)
+
+
 def pruebas_varianzas(grupos: dict[str, pd.Series]) -> dict:
     """Levene with the median (Brown-Forsythe) and Bartlett for equal variances.
 
@@ -2960,10 +2981,7 @@ def pruebas_varianzas(grupos: dict[str, pd.Series]) -> dict:
     No comparison with Minitab was done."""
     if len(grupos) < 2:
         sys.exit(f"Error: se necesitan al menos 2 grupos para comparar varianzas; hay {len(grupos)}.")
-    chicos = [k for k, v in grupos.items() if len(v) < 2]
-    if chicos:
-        sys.exit("Error: cada grupo necesita al menos 2 datos para tener varianza; con menos: "
-                 + ", ".join(f"{k} (n={len(grupos[k])})" for k in chicos))
+    error_grupos_chicos(grupos, "tener varianza")
     constantes = [k for k, v in grupos.items() if v.var() == 0]
     if len(constantes) == len(grupos):
         sys.exit("Error: todos los datos de cada grupo son iguales (varianza 0); no hay nada que comparar.")
@@ -2984,7 +3002,8 @@ def pruebas_varianzas(grupos: dict[str, pd.Series]) -> dict:
     return res
 
 
-def lectura_varianzas(p_levene: float, p_bartlett: float | None, alfa: float = ALFA) -> str:
+def lectura_varianzas(p_levene: float, p_bartlett: float | None, alfa: float = ALFA,
+                      constantes: list[str] | None = None) -> str:
     if p_levene < alfa:
         texto = (f"Las varianzas NO son iguales (Levene p={r_p(p_levene)} < {alfa}). No uses el ANOVA clásico "
                  "como definitivo ni una t con varianzas iguales: usa la t de Welch (la que ya hace "
@@ -2992,6 +3011,9 @@ def lectura_varianzas(p_levene: float, p_bartlett: float | None, alfa: float = A
     else:
         texto = (f"Sin evidencia de varianzas distintas (Levene p={r_p(p_levene)} ≥ {alfa}). No es una prueba "
                  "de que sean iguales; con pocos datos por grupo tiene poca potencia")
+        if constantes:
+            texto += (". Un grupo tiene varianza 0 (" + ", ".join(constantes) + "): con n pequeño la potencia es "
+                      "baja, así que no lo tomes como prueba de varianzas iguales")
     if p_bartlett is not None and (p_bartlett < alfa) != (p_levene < alfa):
         texto += (". Levene y Bartlett no coinciden: Bartlett se altera con datos no normales, así que revisa la "
                   "normalidad y guíate por Levene")
@@ -3003,9 +3025,10 @@ def cmd_varianzas(a):
     grupos = grupos_de(df, a.col, a.grupo)
     res = pruebas_varianzas(grupos)
     p_l, p_b = res.pop("_p_levene"), res.pop("_p_bartlett")
+    constantes = [k for k, v in grupos.items() if v.var() == 0]
     return {"tipo": "Igualdad de varianzas", "H0": "todas las varianzas son iguales",
             "grupos": {k: {"n": len(v), "desv": r(v.std()), "varianza": r(v.var())} for k, v in grupos.items()},
-            **res, "lectura": lectura_varianzas(p_l, p_b),
+            **res, "lectura": lectura_varianzas(p_l, p_b, constantes=constantes),
             "alternativa": "prueba-t usa Welch por defecto y no asume varianzas iguales",
             "normalidad_por_grupo": {k: normalidad_supuesto(v) for k, v in grupos.items()}}
 
@@ -3021,9 +3044,9 @@ def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
     Minitab was done."""
     if len(grupos) < 2:
         sys.exit(f"Error: Tukey necesita al menos 2 grupos; hay {len(grupos)}.")
-    if sum(len(v) for v in grupos.values()) - len(grupos) < 1:
-        sys.exit("Error: Tukey necesita al menos un grupo con 2 datos para estimar el error (hay un dato por grupo).")
-    if all(v.var() == 0 for v in grupos.values() if len(v) > 1):
+    # scipy.stats.tukey_hsd raises ValueError with a group of 1 value, even if another group has more
+    error_grupos_chicos(grupos, "estimar el error de Tukey")
+    if all(v.var() == 0 for v in grupos.values()):
         sys.exit("Error: dentro de cada grupo todos los datos son iguales (error 0); Tukey no se puede calcular.")
     nombres = list(grupos)
     nivel = round((1 - alfa) * 100)

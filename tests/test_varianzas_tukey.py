@@ -48,6 +48,21 @@ class VarianzasAMano(unittest.TestCase):
         self.assertAlmostEqual(res["bartlett"]["estadistico_chi2"], 0.7141, places=4)
         self.assertAlmostEqual(res["_p_bartlett"], stats.chi2.sf(0.71406, 1), places=4)
 
+    def test_levene_mediana_distinta_de_media_a_mano(self):
+        # A = 1 2 6 and B = 1 3 5. With the median: |x - median| is 1 0 4 and 2 0 2, means 5/3 and 4/3,
+        # grand mean 3/2, SSB = 1/6, SSW = 78/9 + 24/9 = 34/3, F = (1/6) / ((34/3) / 4) = 1/17.
+        # With the mean (3 for both): 2 1 3 and 2 0 2, means 2 and 4/3, grand mean 5/3, SSB = 2/3,
+        # SSW = 2 + 8/3 = 14/3, F = (2/3) / ((14/3) / 4) = 4/7. The command must give the median one.
+        res = ss.pruebas_varianzas(grupos_de_dict({"A": [1, 2, 6], "B": [1, 3, 5]}))
+        self.assertAlmostEqual(res["levene"]["estadistico_F"], 1 / 17, places=4)
+        self.assertAlmostEqual(res["_p_levene"], stats.f.sf(1 / 17, 1, 4), places=10)
+        self.assertNotAlmostEqual(res["levene"]["estadistico_F"], 4 / 7, places=2)
+
+    def test_lectura_con_grupo_de_varianza_cero(self):
+        texto = ss.lectura_varianzas(0.40, None, constantes=["A"])
+        self.assertIn("varianza 0 (A)", texto)
+        self.assertIn("potencia", texto)
+
     def test_ejemplo_publicado_bartlett(self):
         res = ss.pruebas_varianzas(grupos_de_dict(GRABADO))
         self.assertAlmostEqual(res["bartlett"]["estadistico_chi2"], 0.43, places=2)
@@ -123,6 +138,12 @@ class Errores(unittest.TestCase):
             ss.tukey_pares(grupos_de_dict({"A": [1], "B": [4]}))
         self.assertIn("estimar el error", str(cm.exception))
 
+    def test_tukey_con_un_grupo_de_un_dato_y_otro_de_varios(self):
+        # scipy.stats.tukey_hsd raises ValueError here, the user must get a clear message instead
+        with self.assertRaises(SystemExit) as cm:
+            ss.tukey_pares(grupos_de_dict({"A": [1, 2, 3], "B": [4]}))
+        self.assertIn("B (n=1)", str(cm.exception))
+
     def test_varianza_cero_en_todos(self):
         with self.assertRaises(SystemExit):
             ss.pruebas_varianzas(grupos_de_dict({"A": [1, 1], "B": [4, 4]}))
@@ -148,6 +169,24 @@ class Comando(unittest.TestCase):
         self.assertEqual(res["filas_ignoradas"]["cantidad"], 1)
         self.assertIn("Welch", res["alternativa"])
 
+    def test_grupo_sin_datos_numericos_apunta_a_filas_ignoradas(self):
+        df = pd.DataFrame({"Y": [1, 2, 3, "x", "y"], "G": ["A", "A", "A", "B", "B"]})
+        p = self.correr(df, "varianzas", "--col", "Y", "--grupo", "G")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("filas_ignoradas", p.stderr)
+        self.assertIn("B (n=0)", p.stderr)
+
+    def test_tukey_avisa_si_levene_rechaza(self):
+        import json
+        df = pd.DataFrame({"G": ["A"] * 6 + ["B"] * 6,
+                           "Y": [10, 10.1, 9.9, 10, 10.05, 9.95, 5, 15, 2, 18, 8, 12]})
+        res = json.loads(self.correr(df, "anova", "--col", "Y", "--grupo", "G", "--tukey").stdout)
+        self.assertLess(res["levene_p (varianzas iguales)"], 0.05)
+        self.assertIn("varianzas iguales", res["tukey"]["nota_varianzas"])
+        ok = pd.DataFrame({"G": ["A"] * 4 + ["B"] * 4, "Y": [5.0, 5.2, 4.8, 5.1, 6.5, 6.7, 6.4, 6.6]})
+        res = json.loads(self.correr(ok, "anova", "--col", "Y", "--grupo", "G", "--tukey").stdout)
+        self.assertNotIn("nota_varianzas", res["tukey"])
+
     def test_anova_sin_tukey_no_cambia_y_con_tukey_lista_pares(self):
         filas = [(k, v) for k, vs in GRABADO.items() for v in vs]
         df = pd.DataFrame(filas, columns=["G", "Y"])
@@ -156,7 +195,12 @@ class Comando(unittest.TestCase):
         con = json.loads(self.correr(df, "anova", "--col", "Y", "--grupo", "G", "--tukey").stdout)
         self.assertNotIn("tukey", sin)
         self.assertEqual(len(con["tukey"]["pares"]), 6)
-        self.assertEqual(con["p"], sin["p"])
+        # Keys of the output before --tukey existed, plus the reading report
+        antiguas = {"tipo", "H0", "grupos", "F", "p", "decision", "levene_p (varianzas iguales)",
+                    "kruskal_wallis_p (no paramétrica)", "normalidad_residuos", "filas_ignoradas"}
+        self.assertEqual(set(sin), antiguas)
+        self.assertEqual(set(con) - {"tukey"}, antiguas)
+        self.assertEqual({k: v for k, v in con.items() if k != "tukey"}, sin)
 
     def test_prueba_t_dice_que_usa_welch(self):
         df = pd.DataFrame({"Y": [1, 2, 3, 2, 4, 7], "G": ["A", "A", "A", "B", "B", "B"]})
