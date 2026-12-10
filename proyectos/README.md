@@ -21,6 +21,8 @@ Cada proyecto tiene:
 * `proyectos/ejemplo-dmaic/` es un proyecto DMAIC completo con datos inventados, para practicar análisis y revisiones de tollgate
 * Empieza por su `LEEME.md`
 * Para practicar, sigue el paso 5 de ese `LEEME.md`: exporta el repositorio a una carpeta temporal y trabaja ahí, nunca dentro de `ejemplo-dmaic/` en el repositorio
+* `proyectos/ejemplo-plantillas-nuevas/` es el mismo caso llenado con las plantillas de acta, RACI, plan de piloto, plan de control, ahorros y reporte final. Sirve para ver cómo se encadenan; empieza por su `estado.md` y `NOTAS-DE-LLENADO.md`
+* Tampoco trabajes dentro de `ejemplo-plantillas-nuevas/`: copia lo que necesites a una carpeta nueva
 
 ## Respaldo y revisión
 
