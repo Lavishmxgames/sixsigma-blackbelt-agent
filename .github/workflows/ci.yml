@@ -38,6 +38,31 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -v
 
+  floors:
+    name: Tests (minimum versions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install exactly each floor of the requirements
+        run: |
+          # Every requirement must be name>=floor, so that none is installed unpinned by mistake
+          if grep -vE '^(#.*)?$|^[A-Za-z0-9_.-]+>=[0-9]+(\.[0-9]+)*$' herramientas/requirements.txt; then
+            echo "These lines of herramientas/requirements.txt are not a plain name>=floor."
+            exit 1
+          fi
+          sed 's/>=/==/' herramientas/requirements.txt > "$RUNNER_TEMP/floors.txt"
+          pip install -r "$RUNNER_TEMP/floors.txt"
+          pip check
+          pip list
+      - name: Test
+        run: python -m unittest discover -s tests -v
+
   docs:
     name: Document pairs
     runs-on: ubuntu-latest
