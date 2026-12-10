@@ -2,8 +2,9 @@
 
 Expected values come from hand computation with the textbook formulas (binomial and hypergeometric
 sums, z statistics), from the beta quantile form of the Clopper-Pearson interval, and from scipy and
-statsmodels used as independent implementations. All data is invented. The Minitab documentation
-example could not be checked offline: the formulas follow Minitab's Methods and formulas pages.
+statsmodels used as independent implementations. All data is invented. No comparison with Minitab was
+done: results can differ (Minitab uses separate p estimates in the 2 proportion z and adjusted Blaker for the
+exact 1 proportion test by default).
 """
 import json
 import math
@@ -52,7 +53,7 @@ class TestUnaProporcion(unittest.TestCase):
         self.assertEqual(res["metodo"], "binomial exacta")
 
     def test_exact_two_sided_sums_probabilities_not_larger_than_observed(self):
-        # 7 of 40 against 0.10: the two sided p adds every P(k) <= P(7), as Minitab does
+        # 7 of 40 against 0.10: the two sided p adds every P(k) <= P(7) (scipy binomtest rule)
         obs = binom_pmf(7, 40, 0.1)
         esperado = sum(binom_pmf(k, 40, 0.1) for k in range(41) if binom_pmf(k, 40, 0.1) <= obs * (1 + 1e-7))
         res = ss.cmd_prueba_proporciones(args(eventos=7, n=40, p0=0.1))
@@ -111,6 +112,18 @@ class TestUnaProporcion(unittest.TestCase):
         res = ss.cmd_prueba_proporciones(args(eventos=60, n=100, p0=0.5, alternativa="menor"))
         self.assertAlmostEqual(res["p"], 0.9772499, places=4)
         self.assertIsNone(res["intervalo_confianza"]["inferior"])
+
+    def test_exact_one_sided_shows_0_or_1_for_the_missing_bound(self):
+        res = ss.cmd_prueba_proporciones(args(eventos=3, n=20, p0=0.1, alternativa="mayor"))
+        self.assertEqual(res["intervalo_confianza"]["superior"], 1.0)
+        self.assertGreater(res["intervalo_confianza"]["inferior"], 0.0)
+        res = ss.cmd_prueba_proporciones(args(eventos=3, n=20, p0=0.1, alternativa="menor"))
+        self.assertEqual(res["intervalo_confianza"]["inferior"], 0.0)
+
+    def test_fisher_null_odds_ratio_is_stated_as_undefined_or_infinite(self):
+        # 0/10 vs 8/10: a = 0, so ad / bc = 0 and the odds ratio is not informative
+        res = ss.cmd_prueba_proporciones(args(eventos=0, n=10, eventos2=8, n2=10, metodo="fisher"))
+        self.assertEqual(res["razon_de_momios"], "no definida o infinita")
 
     def test_method_choice_and_reason(self):
         # n p0 = 2 < 5 picks the exact test; n p0 = 50 picks the normal one

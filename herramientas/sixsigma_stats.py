@@ -1859,22 +1859,25 @@ def cmd_chi2(a):
 
 
 # ------------------------------------------------------ pruebas de proporciones
-# One and two proportion tests with a confidence interval, the way Minitab's Stat > Basic Statistics >
-# 1 Proportion and 2 Proportions do them. References:
+# One and two proportion tests with a confidence interval. This is NOT a copy of Minitab's Stat > Basic
+# Statistics > 1 Proportion and 2 Proportions: results can differ from Minitab and no comparison with
+# Minitab was done. Minitab's 2 proportion z uses separate p estimates by default (pooled only as an
+# option for a hypothesized difference of 0) and its default exact method for 1 proportion is adjusted
+# Blaker (Clopper-Pearson for one sided alternatives). Here:
 # * 1 proportion, normal: z = (p_hat - p0) / sqrt(p0 (1 - p0) / n) (Montgomery and Runger, Applied
 #   Statistics and Probability for Engineers, sec. 9-5). Interval p_hat +- z sqrt(p_hat (1 - p_hat) / n)
-#   (Wald, Minitab: Methods and formulas for 1 Proportion, normal approximation).
-# * 1 proportion, exact: binomial p value, two sided as the sum of the probabilities that are not
-#   larger than the observed one (scipy.stats.binomtest, same rule as Minitab) and the Clopper-Pearson
-#   interval (Minitab: Methods and formulas for 1 Proportion, exact method).
-# * 2 proportions, normal: z = (p1 - p2) / sqrt(p (1 - p) (1/n1 + 1/n2)) with the pooled p under H0, and
-#   the interval for p1 - p2 with the unpooled standard error sqrt(p1 q1 / n1 + p2 q2 / n2) (Montgomery
-#   and Runger, sec. 10-6; Minitab: Methods and formulas for 2 Proportions).
-# * 2 proportions, Fisher: exact p value of the 2x2 table (scipy.stats.fisher_exact). Minitab shows the
-#   normal interval for p1 - p2 next to it, and so does this command.
+#   (Wald, textbook form).
+# * 1 proportion, exact: binomial p value (scipy.stats.binomtest; two sided as the sum of the
+#   probabilities that are not larger than the observed one) and the Clopper-Pearson interval, also for
+#   the two sided case (not Minitab's default adjusted Blaker).
+# * 2 proportions, normal: z = (p1 - p2) / sqrt(p (1 - p) (1/n1 + 1/n2)) with the pooled p under H0, as in
+#   the textbook, and the interval for p1 - p2 with the unpooled standard error
+#   sqrt(p1 q1 / n1 + p2 q2 / n2) (Montgomery and Runger, sec. 10-6).
+# * 2 proportions, Fisher: exact p value of the 2x2 table (scipy.stats.fisher_exact, two sided rule of
+#   scipy). The normal interval for p1 - p2 is shown next to it.
 # * Conditions of the normal approximation: expected successes and failures of at least 5 (Montgomery
 #   and Runger, sec. 9-5 and 10-6). The interval needs 5 observed successes and 5 observed failures.
-# No continuity correction, as in Minitab's default.
+# No continuity correction.
 ALTERNATIVAS_PROP = {"distinto": "two-sided", "menor": "less", "mayor": "greater"}
 METODOS_PROP = {1: ("exacto", "normal"), 2: ("fisher", "normal")}
 PROP_MIN_ESPERADO = 5
@@ -1932,8 +1935,8 @@ def prueba_1_proporcion(x: int, n: int, p0: float, alfa: float, alternativa: str
         prueba = stats.binomtest(x, n, p0, alternative=ALTERNATIVAS_PROP[alternativa])
         ci = prueba.proportion_ci(confidence_level=1 - alfa, method="exact")
         p, estadistico, nombre = float(prueba.pvalue), None, "binomial exacta"
-        bajo = -math.inf if alternativa == "menor" else ci.low  # a one sided interval has one bound
-        alto = math.inf if alternativa == "mayor" else ci.high
+        bajo = 0.0 if alternativa == "menor" else ci.low  # a one sided interval has one bound, the other is 0 or 1
+        alto = 1.0 if alternativa == "mayor" else ci.high
         nombre_ic = "Clopper-Pearson (exacto)"
     else:
         z = (p_hat - p0) / math.sqrt(p0 * (1 - p0) / n)
@@ -1993,7 +1996,7 @@ def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alter
     ee = math.sqrt(p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2)
     bajo, alto = _ic_normal_prop(p1 - p2, ee, alfa, alternativa)
     if min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:
-        avisos.append("El intervalo de la diferencia es normal (como en Minitab) y algún grupo tiene menos de 5 "
+        avisos.append("El intervalo de la diferencia es normal (Wald) y algún grupo tiene menos de 5 "
                       "éxitos o 5 fallos observados: no es confiable. Con pocos datos apóyate en el valor p de Fisher (--metodo fisher).")
     g1, g2 = nombres
     afirmacion = ("las proporciones son distintas" if alternativa == "distinto"
@@ -2007,7 +2010,7 @@ def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alter
            "intervalo_confianza_diferencia": _texto_ic(bajo, alto, 1 - alfa, False),
            "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
     if odds is not None:
-        res["razon_de_momios"] = r(odds, 4)
+        res["razon_de_momios"] = r(odds, 4) if math.isfinite(odds) and odds > 0 else "no definida o infinita"
     if avisos:
         res["advertencias"] = avisos
     res["interpretacion"] = (f"{g1}: {x1} de {n1} ({p1:.1%}); {g2}: {x2} de {n2} ({p2:.1%}), prueba {nombre}: "
