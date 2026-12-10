@@ -106,6 +106,23 @@ Comandos `doe-diseno` y `doe` de `herramientas/sixsigma_stats.py`.
 * El diseño debe estar completo y balanceado. Si falta una corrida, se repite; el script no estima con huecos.
 * Más de 7 factores o pocas corridas posibles: diseño fraccionado, que este script todavía no genera.
 
+## Pruebas de proporciones
+
+Comando `prueba-proporciones` de `herramientas/sixsigma_stats.py`.
+
+| Pregunta | Qué hacer |
+|---|---|
+| ¿La proporción de defectuosos es distinta del objetivo? | 1 proporción: `--col`, `--exito` y `--p0` (o `--eventos` y `--n`) |
+| ¿Dos líneas, turnos o antes y después tienen la misma proporción? | 2 proporciones: agrega `--grupo` (o `--eventos2` y `--n2`) |
+| ¿Quiero saber si mejoró (bajó)? | `--alternativa menor` o `mayor`, definida antes de ver los datos |
+
+* Método según los datos: la aproximación normal si n·p0 y n·(1-p0) (1 proporción) o las 4 frecuencias esperadas (2 proporciones) son al menos 5. Con menos, la prueba exacta binomial (1 proporción) o la de Fisher (2 proporciones). El resultado dice cuál usó y por qué.
+* Con proporciones chicas (defectos de 1 a 2 %) y muestras de decenas, casi siempre aplica el método exacto: no uses la normal.
+* El intervalo de 1 proporción es de Clopper-Pearson con el método exacto y de Wald con el normal. El de la diferencia es siempre de Wald, como en Minitab.
+* Sin corrección por continuidad, igual que Minitab por defecto.
+* No rechazar H0 con pocos datos no prueba que las proporciones sean iguales: revisa el intervalo y corre `tamano-muestra` con `--n`.
+* Una columna de resultados debe tener 2 valores. Con más, corrige los datos: contar "todo lo demás" como bueno esconde errores de captura.
+
 ## Tamaño de muestra y potencia
 
 Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
