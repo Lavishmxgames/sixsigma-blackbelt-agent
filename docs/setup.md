@@ -11,7 +11,7 @@ Español: [setup.es.md](setup.es.md)
 
 ## Sign in to GitHub
 
-The repository is private. Accept the invitation and sign in before cloning, in one of these ways:
+The repository is public, so cloning needs no invitation. To push a branch you must be a collaborator: accept the invitation and sign in, in one of these ways:
 
 * GitHub CLI: run `gh auth login` and choose GitHub.com, HTTPS and the web browser
 * Git Credential Manager, included in Git for Windows: it opens the browser the first time you clone
@@ -51,7 +51,7 @@ git config core.hooksPath .githooks
 ## Common errors
 
 * `Authentication failed`: sign in again with `gh auth login`, then run `gh auth setup-git`
-* `Repository not found`: accept the invitation and check with `gh auth status` that you use the invited account
+* `Repository not found` or a permission error when you push a branch: accept the invitation and check with `gh auth status` that you use the invited account. Cloning needs no invitation, pushing does
 * `Permission denied (publickey)`: you are using the SSH address. Clone with the HTTPS address above, or run `git remote set-url origin https://github.com/Lavishmxgames/sixsigma-blackbelt-agent.git`
 
 ## First steps with the agent
