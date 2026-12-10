@@ -62,6 +62,8 @@ def leer(ruta: str) -> pd.DataFrame:
         else:
             df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
                                                 **_SIN_NA_DE_TEXTO))
+            if sep == ",":  # with a tab, 10,125 is a decimal comma and there is nothing to ask
+                _avisar_miles_con_coma(df)
     except pd.errors.ParserError as e:
         sys.exit(_mensaje_csv_malo(str(e), p.name))
     except pd.errors.EmptyDataError:
@@ -108,6 +110,32 @@ def exigir_columnas(df: pd.DataFrame, *nombres) -> None:
     for c in nombres:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+
+
+_MILES_CON_COMA = r"[-+]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?"  # 1,200 or 1,234,567.5
+
+
+def _avisar_miles_con_coma(df: pd.DataFrame) -> None:
+    """In a comma CSV a quoted cell such as "1,200" is text, so it is ignored and reported as such. It can be
+    a thousands separator (1200) or a decimal comma (1.2): the script cannot tell, so the warning says so and
+    asks the owner of the data. Only columns that are numbers (more than half of their cells are numbers or
+    look like one with a comma) get it: a group label such as "1,200" in a text column is not a number."""
+    for c in df.columns:
+        if pd.api.types.is_numeric_dtype(df[c]):  # text columns are "object" or "str" depending on pandas
+            continue
+        celdas = df[c].dropna().astype(str).str.strip()
+        if len(celdas) == 0:
+            continue
+        miles = celdas[celdas.str.fullmatch(_MILES_CON_COMA)]
+        parecen_numero = pd.to_numeric(celdas, errors="coerce").notna() | celdas.str.fullmatch(_MILES_CON_COMA)
+        if len(miles) and parecen_numero.mean() > 0.5:
+            filas = ", ".join(str(int(i) + 2) for i in miles.index[:5])
+            _AVISOS_LECTURA[str(c)] = (
+                f"{len(miles)} celdas de '{c}' tienen un número con coma (filas {filas}"
+                f"{', ...' if len(miles) > 5 else ''}), por ejemplo '{miles.iloc[0]}'. Puede ser un separador de "
+                "miles (1,200 es 1200) o una coma decimal (1,200 es 1.2): es ambiguo. No se leen como números y "
+                "se ignoran. Pregunta a quien captó los datos y escribe el número sin comillas, con punto decimal "
+                "y sin separador de miles.")
 
 
 def _revisar_primera_fila(p: Path, sep: str) -> None:
@@ -220,7 +248,8 @@ def informe_lectura(res: dict) -> dict:
     res["filas_ignoradas"] = {
         "cantidad": len(filas),
         "detalle": filas[:MAX_DETALLE_IGNORADAS],
-        "nota": "fila es el número de fila del archivo (la fila 1 es el encabezado); valor null es una celda en blanco o con NA, n/a o null. Los valores largos se cortan a 40 caracteres. "
+        "nota": "cantidad cuenta celdas ignoradas, no filas: una fila con 2 celdas ignoradas suma 2. "
+                "fila es el número de fila del archivo (la fila 1 es el encabezado); valor null es una celda en blanco o con NA, n/a o null. Los valores largos se cortan a 40 caracteres. "
                 "Revisa estas filas antes de interpretar el resultado.",
     }
     if len(filas) > MAX_DETALLE_IGNORADAS:
@@ -239,6 +268,19 @@ def registrar_vacias(df: pd.DataFrame, columnas) -> None:
         for idx in df.index[df[c].isna()]:
             fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx
             _IGNORADAS.setdefault((c, fila), {"columna": str(c), "fila": fila, "valor": None})
+
+
+def detalle_ignoradas(maximo: int = 5) -> str:
+    """Text with the first ignored cells and their file rows, to add to an error message. A command that
+    fails does not print filas_ignoradas, and the ignored cells are often why it failed."""
+    if not _IGNORADAS:
+        return ""
+    vistas = sorted(_IGNORADAS.values(), key=lambda d: (isinstance(d["fila"], str), str(d["columna"]),
+                                                       d["fila"] if isinstance(d["fila"], int) else 0))[:maximo]
+    resto = len(_IGNORADAS) - len(vistas)
+    return (" Primeras filas ignoradas: "
+            + "; ".join(f"fila {d['fila']} de '{d['columna']}' = {d['valor']!r}" for d in vistas)
+            + (f"; y {resto} más" if resto > 0 else "") + ".")
 
 
 def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
@@ -401,12 +443,26 @@ def normalidad_supuesto(x) -> dict:
     return {k: n[k] for k in ("veredicto", "anderson_darling_p", "shapiro_p", "conclusion") if k in n}
 
 
-def normalidad_residuos(residuos, y) -> dict:
+def normalidad_residuos(residuos, y, grupos: bool = False) -> dict:
     """Normality of residuals. A fit with residuals at rounding noise (a perfect fit) has no residuals to test:
-    the noise of 1e-15 would be tested and reported as "no concluyente", which means nothing."""
+    the noise of 1e-15 would be tested and reported as "no concluyente", which means nothing.
+
+    The scale to compare with is the spread of y around its mean, not its size: y = 1e9 +- 0.5 has residuals
+    of 0.5 that are real, and a size based scale would call them noise. The floor is the float resolution at
+    the size of y, so a constant y with rounding noise is still "no aplica". With grupos=True (ANOVA) the
+    residuals are the deviations from each group mean, and the message says the data of each group are equal."""
     residuos = np.asarray(residuos, dtype=float)
-    escala = float(np.max(np.abs(np.asarray(y, dtype=float)))) if len(residuos) else 0.0
-    if len(residuos) and float(np.max(np.abs(residuos))) <= 1e-9 * max(escala, 1e-300):
+    y = np.asarray(y, dtype=float)
+    if len(residuos):
+        dispersion = float(np.max(np.abs(y - y.mean())))
+        piso = 64 * float(np.spacing(float(np.max(np.abs(y)))))
+        casi_cero = float(np.max(np.abs(residuos))) <= max(1e-9 * dispersion, piso)
+    else:
+        casi_cero = False
+    if casi_cero and grupos:
+        return {"veredicto": None, "conclusion": "No aplica: los datos de cada grupo son idénticos, así que no hay "
+                "residuos que probar. Revisa que sean mediciones y no un valor repetido"}
+    if casi_cero:
         return {"veredicto": None, "conclusion": "No aplica: los residuos son casi cero (ajuste perfecto), "
                 "así que no hay nada que probar. Revisa que el modelo no sea un ajuste trivial"}
     return normalidad_supuesto(residuos)
@@ -1145,20 +1201,21 @@ def carta_xbar(a, tipo: str) -> dict:
     """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
     grupos = subgrupos_de(leer(a.archivo), a.col, a.subgrupo)
     if len(grupos) < 2:
-        sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control.")
+        sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control."
+                 + detalle_ignoradas())
     etiquetas = [g for g, _ in grupos]
     tamanos = np.array([len(v) for _, v in grupos])
     chicos = [str(g) for g, v in grupos if len(v) < 2]
     if chicos:
         sys.exit(f"Error: cada subgrupo necesita al menos 2 datos. Subgrupos con 1 dato: {chicos}. "
-                 "Si los datos son individuales, usa carta-imr.")
+                 "Si los datos son individuales, usa carta-imr." + detalle_ignoradas())
     medias = np.array([v.mean() for _, v in grupos])
     media_global = float(np.concatenate([v for _, v in grupos]).mean())
     avisos = []
     if tipo == "R":
         if len(set(tamanos)) > 1:
             sys.exit(f"Error: la carta Xbar-R necesita subgrupos del mismo tamaño y aquí van de {tamanos.min()} "
-                     f"a {tamanos.max()}. Usa carta-xbar-s, que acepta tamaños distintos.")
+                     f"a {tamanos.max()}. Usa carta-xbar-s, que acepta tamaños distintos." + detalle_ignoradas())
         n = int(tamanos[0])
         disp = np.array([v.max() - v.min() for _, v in grupos])
         prom = float(disp.mean())
@@ -1271,7 +1328,8 @@ def cmd_gage_rr(a):
     if reps.nunique() != 1 or reps.iloc[0] < 2:
         extra = (f" Se ignoraron {ignoradas} mediciones no numéricas o infinitas, y eso pudo desbalancear el estudio."
                  if ignoradas else "")
-        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)." + extra)
+        sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)."
+                 + extra + detalle_ignoradas())
     rep = int(reps.iloc[0])
     y = df[a.medicion]
     gm = y.mean()
@@ -1673,6 +1731,14 @@ def cmd_prueba_t(a):
     grupos = {k: numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
     if len(grupos) != 2:
         sys.exit(f"Error: --grupo debe tener exactamente 2 niveles; tiene {list(grupos)}. Usa 'anova' para 3 o más.")
+    sin_datos = [str(k) for k, v in grupos.items() if len(v) == 0]
+    if sin_datos:
+        sys.exit(f"Error: el grupo {', '.join(repr(k) for k in sin_datos)} no tiene datos numéricos en '{a.col}'. "
+                 "Revisa que la columna de datos tenga números en ese grupo." + detalle_ignoradas())
+    error_grupos_chicos({str(k): v for k, v in grupos.items()}, "la prueba t")
+    if np.ptp(np.concatenate([v.to_numpy() for v in grupos.values()])) == 0:
+        sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y la prueba t no se puede "
+                 "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
     (n1, g1), (n2, g2) = grupos.items()
     lev_p = stats.levene(g1, g2).pvalue
     t, p = stats.ttest_ind(g1, g2, equal_var=False)
@@ -1689,6 +1755,9 @@ def cmd_prueba_t(a):
             "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
             "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r_p(u_p) if mw else None,
             "normalidad_por_grupo": normalidad}
+    if mw and not mw["concluyente"]:
+        res["nota_mann_whitney"] = nota_p_no_concluyente("Mann-Whitney", f"mann-whitney {a.archivo} --col {a.col} "
+                                                         f"--grupo {a.grupo}", mw["p_minimo"])
     if sugerencia:
         res["sugerencia"] = sugerencia
     return res
@@ -1710,6 +1779,9 @@ def cmd_pareada(a):
             "diferencia_media (después-antes)": r(d.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
             "wilcoxon_p (no paramétrica)": r_p(w_p) if w_p is not None else None,
             "normalidad_diferencias": normalidad}
+    if w and not w["concluyente"]:
+        res["nota_wilcoxon"] = nota_p_no_concluyente("Wilcoxon", f"wilcoxon {a.archivo} --antes {a.antes} "
+                                                     f"--despues {a.despues}", w["p_minimo"])
     if sugerencia:
         res["sugerencia"] = sugerencia
     return res
@@ -1720,17 +1792,37 @@ def cmd_anova(a):
     exigir_columnas(df, a.col, a.grupo)
     registrar_vacias(df, [a.grupo])
     grupos = {str(k): numerico(v).dropna() for k, v in df.groupby(a.grupo)[a.col]}
+    if len(grupos) < 2:
+        sys.exit(f"Error: el ANOVA necesita al menos 2 grupos y '{a.grupo}' tiene {len(grupos)}. "
+                 "Revisa la columna de grupos." + detalle_ignoradas())
+    sin_datos = [k for k, v in grupos.items() if len(v) == 0]
+    if sin_datos:
+        sys.exit(f"Error: el grupo {', '.join(repr(k) for k in sin_datos)} no tiene datos numéricos en '{a.col}'. "
+                 "Revisa que la columna de datos tenga números en ese grupo." + detalle_ignoradas())
+    if np.ptp(np.concatenate([v.to_numpy() for v in grupos.values()])) == 0:
+        sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y el ANOVA no se puede "
+                 "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
+    if sum(len(v) for v in grupos.values()) <= len(grupos):
+        sys.exit(f"Error: hay {len(grupos)} grupos y solo {sum(len(v) for v in grupos.values())} datos: con 1 dato "
+                 "por grupo no hay variación dentro de los grupos y el ANOVA no se puede calcular. Junta más datos.")
     f, p = stats.f_oneway(*grupos.values())
     residuos = normalidad_residuos(np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
-                                   np.concatenate([v.to_numpy() for v in grupos.values()]))
-    sugerencia = sugerencia_no_parametrica([residuos.get("veredicto")], "kruskal", a.archivo,
-                                           f"--col {a.col} --grupo {a.grupo}")
+                                   np.concatenate([v.to_numpy() for v in grupos.values()]), grupos=True)
+    # kruskal needs 3 or more groups: with 2 the rank test is mann-whitney
+    sugerencia = sugerencia_no_parametrica([residuos.get("veredicto")], "kruskal" if len(grupos) > 2
+                                           else "mann-whitney", a.archivo, f"--col {a.col} --grupo {a.grupo}")
     res = {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
             "F": r(f), "p": r(p, 6), "decision": decision(p),
             "levene_p (varianzas iguales)": r(stats.levene(*grupos.values()).pvalue),
             "kruskal_wallis_p (no paramétrica)": r(kruskal_wallis(list(grupos.values()))["p"], 6),
             "normalidad_residuos": residuos}
+    if len(grupos) == 2:  # the Kruskal p of 2 groups is a Mann-Whitney p: same limit on the smallest p
+        mw = mann_whitney(*grupos.values())
+        if not mw["concluyente"]:
+            res["nota_mann_whitney"] = nota_p_no_concluyente(
+                "Mann-Whitney (Kruskal con 2 grupos)", f"mann-whitney {a.archivo} --col {a.col} --grupo {a.grupo}",
+                mw["p_minimo"])
     if sugerencia:
         res["sugerencia"] = sugerencia
     if getattr(a, "tukey", False):
@@ -1781,6 +1873,14 @@ def decision_no_concluyente(p: float, p_min: float, alfa: float = ALFA) -> str:
     """Decision text when the smallest possible p value is alfa or more: H0 cannot be rejected or decided."""
     return (f"p={p:.4g}, pero el menor valor p posible con estos datos es {p_min:.4g} (no menor que {alfa}): "
             "no se puede concluir, ni rechazar H0 ni afirmar que no hay diferencia. Junta más datos")
+
+
+def nota_p_no_concluyente(prueba: str, comando: str, p_min: float) -> str:
+    """Note for the rank test p value that a parametric command shows next to its own. When the smallest
+    possible p is alfa or more, that p cannot reject H0 and must not be read as evidence (issue #84)."""
+    return (f"El menor valor p posible de {prueba} con estos datos es {p_min:.4g}, no menor que {ALFA}: "
+            f"ese valor p no permite concluir, aunque salga menor que {ALFA}. Corre `{comando}` para ver la "
+            "lectura completa y junta más datos")
 
 
 def mann_whitney(g1, g2) -> dict:
@@ -2499,13 +2599,17 @@ def cmd_regresion(a):
     exigir_columnas(df, a.y, *a.x)
     df = df[[a.y, *a.x]].apply(numerico).dropna()
     modelo = sm.OLS(df[a.y], sm.add_constant(df[a.x])).fit()
+    # The check of the residuals refits with x and y centered: the residuals are the same, but with a large
+    # offset in x (Excel dates 45001 to 45012) the raw fit leaves noise that is not "almost zero" next to
+    # the spread of y, and a perfect fit would be called "no normal".
+    centrado = sm.OLS(df[a.y] - df[a.y].mean(), sm.add_constant(df[a.x] - df[a.x].mean())).fit()
     coef = [{"termino": k, "coef": r(modelo.params[k]), "p": r(modelo.pvalues[k], 6),
              "significativo": bool(modelo.pvalues[k] < ALFA)} for k in modelo.params.index]
     res = {"tipo": "regresión lineal (mínimos cuadrados)", "n": int(modelo.nobs),
            "ecuacion": f"{a.y} = " + " + ".join(f"{r(modelo.params[k])}·{k}" if k != "const" else f"{r(modelo.params[k])}"
                                                  for k in modelo.params.index),
            "R2": r(modelo.rsquared), "R2_ajustado": r(modelo.rsquared_adj), "p_modelo": r(modelo.f_pvalue, 6),
-           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(modelo.resid.values, df[a.y].values)["conclusion"]}
+           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(centrado.resid.values, df[a.y].values)["conclusion"]}
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
         res["correlacion_pearson"] = {"r": r(rr), "p": r(pr, 6)}
@@ -2679,7 +2783,7 @@ def cmd_doe(a):
     celdas = xf.groupby(factores).size()
     if len(celdas) < 2 ** k:
         sys.exit(f"Error: faltan combinaciones del diseño: hay {len(celdas)} de {2 ** k}. Revisa las corridas "
-                 "perdidas o sin respuesta; un factorial completo necesita todas.")
+                 "perdidas o sin respuesta; un factorial completo necesita todas." + detalle_ignoradas())
     if celdas.nunique() != 1:
         tipica = int(celdas.value_counts().idxmax())  # the most common count; ties go to the first seen
         raras = [(comb, int(n)) for comb, n in celdas.items() if n != tipica]
@@ -2687,7 +2791,8 @@ def cmd_doe(a):
         if len(raras) > 3:
             detalle += f"; y {len(raras) - 3} más"
         sys.exit(f"Error: el diseño no está balanceado: la mayoría de las combinaciones tiene {tipica} corridas con "
-                 f"respuesta y {detalle}. Quita la corrida de más, o repite las que faltan o las que quedaron sin respuesta.")
+                 f"respuesta y {detalle}. Quita la corrida de más, o repite las que faltan o las que quedaron sin respuesta."
+                 + detalle_ignoradas())
     replicas = int(celdas.iloc[0])
     n_f, n_c = int(factorial.sum()), int(centro.sum())
 
@@ -3078,10 +3183,8 @@ def error_grupos_chicos(grupos: dict[str, pd.Series], para: str) -> None:
     msg = (f"Error: cada grupo necesita al menos 2 datos para {para}; con menos: "
            + ", ".join(f"{k} (n={len(grupos[k])})" for k in chicos))
     if any(len(grupos[k]) == 0 for k in chicos) and _IGNORADAS:
-        vistas = list(_IGNORADAS.values())[:5]
         msg += (". Un grupo quedó sin datos numéricos: revisa filas_ignoradas (texto o celdas en blanco en la "
-                "columna de datos). Primeras filas ignoradas: "
-                + "; ".join(f"fila {d['fila']} de '{d['columna']}' = {d['valor']!r}" for d in vistas))
+                "columna de datos)." + detalle_ignoradas())
     sys.exit(msg)
 
 
@@ -3118,8 +3221,13 @@ def pruebas_varianzas(grupos: dict[str, pd.Series]) -> dict:
 
 
 def lectura_varianzas(p_levene: float, p_bartlett: float | None, alfa: float = ALFA,
-                      constantes: list[str] | None = None) -> str:
-    if p_levene < alfa:
+                      constantes: list[str] | None = None, grupos: int = 2) -> str:
+    if p_levene < alfa and grupos > 2:
+        texto = (f"Las varianzas NO son iguales (Levene p={r_p(p_levene)} < {alfa}). No uses el ANOVA clásico "
+                 "como definitivo. La t de Welch solo compara 2 grupos y el script no tiene ANOVA de Welch: "
+                 "compara los grupos de 2 en 2 con `prueba-t` (Welch) sabiendo que varias pruebas aumentan el "
+                 "riesgo de un falso positivo, confirma con `kruskal` y busca por qué un grupo varía más")
+    elif p_levene < alfa:
         texto = (f"Las varianzas NO son iguales (Levene p={r_p(p_levene)} < {alfa}). No uses el ANOVA clásico "
                  "como definitivo ni una t con varianzas iguales: usa la t de Welch (la que ya hace "
                  "`prueba-t`) y busca por qué un grupo varía más")
@@ -3143,8 +3251,9 @@ def cmd_varianzas(a):
     constantes = [k for k, v in grupos.items() if v.var() == 0]
     return {"tipo": "Igualdad de varianzas", "H0": "todas las varianzas son iguales",
             "grupos": {k: {"n": len(v), "desv": r(v.std()), "varianza": r(v.var())} for k, v in grupos.items()},
-            **res, "lectura": lectura_varianzas(p_l, p_b, constantes=constantes),
-            "alternativa": "prueba-t usa Welch por defecto y no asume varianzas iguales",
+            **res, "lectura": lectura_varianzas(p_l, p_b, constantes=constantes, grupos=len(grupos)),
+            "alternativa": ("prueba-t usa Welch por defecto y no asume varianzas iguales" if len(grupos) <= 2 else
+                            "prueba-t (Welch) compara 2 grupos a la vez; el script no tiene ANOVA de Welch"),
             "normalidad_por_grupo": {k: normalidad_supuesto(v) for k, v in grupos.items()}}
 
 
