@@ -69,6 +69,8 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          # The default shell is bash -e without pipefail: a gh failure after valid JSON must not pass
+          set -o pipefail
           gh api "repos/$REPO/pulls/$PR_NUMBER" \
             --jq '{labels: [.labels[].name], milestone: .milestone.title}' \
             | python3 scripts/check_pr_labels.py
