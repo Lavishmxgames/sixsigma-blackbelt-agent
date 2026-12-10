@@ -4,13 +4,15 @@ English: [external-contributors.md](external-contributors.md)
 
 Gracias por tu interés. Esta guía es corta.
 
-* El repositorio es público. Por ahora, las personas externas participan con issues: solo los colaboradores pueden abrir pull requests
-* La licencia MIT permite hacer un fork del repositorio y usarlo, ver [LICENSE](../LICENSE)
+* El repositorio es público. Por ahora, solo los colaboradores pueden abrir issues y pull requests
+* La licencia MIT permite a cualquiera hacer un fork del repositorio y usarlo, ver [LICENSE](../LICENSE)
+* Para reportar una vulnerabilidad en privado, ver [SECURITY.es.md](../SECURITY.es.md)
 
 ## Antes de empezar
 
+* Estos pasos son para las personas que el dueño invitó como colaboradoras
 * Lee [CONTRIBUTING.es.md](../CONTRIBUTING.es.md) y el [código de conducta](../CODIGO_DE_CONDUCTA.md)
-* Abre un issue, o comenta en uno existente, para reportar un problema o proponer un cambio
+* Abre un issue, o comenta en uno existente, para acordar primero el cambio
 * Nunca incluyas datos reales de una empresa. Usa datos inventados con la misma forma, ver [SECURITY.es.md](../SECURITY.es.md)
 
 ## Preguntas
@@ -20,7 +22,6 @@ Gracias por tu interés. Esta guía es corta.
 
 ## Haz un cambio
 
-* Estos pasos son para las personas que el dueño invitó como colaboradoras
 * Crea una rama desde `main`, por ejemplo `docs/nombre-corto`
 * Instala las herramientas, ver [setup.es.md](setup.es.md)
 * Activa los hooks: `git config core.hooksPath .githooks`
@@ -39,7 +40,6 @@ Gracias por tu interés. Esta guía es corta.
 
 ## Qué hace el dueño
 
-* Lee los issues y responde si el cambio se va a hacer
 * Pone los labels y el milestone
 * Revisa el cambio. Los cambios a `CLAUDE.md`, `.claude/`, `conocimiento/`, `.githooks/`, `.github/`, `CONTRIBUTING*`, `SECURITY*` y `docs/adr/` los fusiona solo el dueño
 * Decide la fusión, siempre con squash
