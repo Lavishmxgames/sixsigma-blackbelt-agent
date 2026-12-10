@@ -91,6 +91,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 * Corre `scripts/check-local.sh`: las pruebas y los pares de documentos
 * Un cambio estadístico necesita una prueba cuyo valor esperado se calcule a mano o se compare con una herramienta de referencia como Minitab
 * Una prueba de comportamiento nuevo debe fallar con el código anterior
+* `tests/test_nombres_unicos.py` falla si `herramientas/sixsigma_stats.py` define dos funciones de primer nivel con el mismo nombre. Python usa la última sin avisar, así que renombra una de ellas
 * Di lo que no se pudo verificar
 
 ### Cuando CI no puede correr por facturación
