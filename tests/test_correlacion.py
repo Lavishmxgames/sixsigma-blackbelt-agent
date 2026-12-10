@@ -93,9 +93,10 @@ class Correlacion(unittest.TestCase):
             self.assertIn("no coinciden", self.resultado({"x": x, "y": y})["pares"][0]["lectura"])
 
     def test_huge_offset_keeps_the_variation(self):
-        k = [i * 0.125 for i in range(1, 13)]
+        # Whole numbers, so every pandas version reads them exactly: decimals this long are rounded by the
+        # CSV reader of the oldest supported pandas before any calculation
         y = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        res = self.resultado({"x": [1e15 + v for v in k], "y": y, "z": y[::-1]})
+        res = self.resultado({"x": [8999999999999900 + v for v in y], "y": y, "z": y[::-1]})
         self.assertEqual(res["pares"][0]["pearson_r"], 1.0)
         self.assertEqual(res["matriz_pearson"]["x"]["y"], 1.0)
 
