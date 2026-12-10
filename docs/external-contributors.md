@@ -4,6 +4,8 @@ Español: [external-contributors.es.md](external-contributors.es.md)
 
 Thank you for your interest. This guide is short.
 
+* It applies once the repository is public. Today it is private and only invited people can work on it
+
 ## Before you start
 
 * Read [CONTRIBUTING.md](../CONTRIBUTING.md) and the [code of conduct](../CODE_OF_CONDUCT.md)
@@ -22,6 +24,7 @@ Thank you for your interest. This guide is short.
 
 * Commits are in English and follow Conventional Commits
 * The title is `type(scope): English title / título en español`
+* The scope is one of `agent`, `skills`, `knowledge`, `templates`, `stats`, `projects`, `repo`, `ci` or `docs`
 * If you do not write Spanish, write the English part and ask for help in the pull request
 * The body has two parts, Spanish first and then English. Use the template
 * Link the issue with `Closes #n`
@@ -29,7 +32,7 @@ Thank you for your interest. This guide is short.
 
 ## What the owner does
 
-* Adds the labels and the milestone, because outside contributors cannot set them
-* Approves the workflows before they run on a fork
+* Adds the labels and the milestone, because outside contributors cannot set them. The Policy check stays red until then
+* Approves the workflows before they run on a fork, a setting for when the repository is public, see [ADR 0003](adr/0003-real-projects-out-of-the-repository.md)
 * Reviews the change. Changes to `CLAUDE.md`, `.claude/`, `conocimiento/` and `.githooks/` also need the Black Belt's approval
 * Merges by squash. Nobody else merges

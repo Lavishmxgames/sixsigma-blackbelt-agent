@@ -4,6 +4,8 @@ English: [external-contributors.md](external-contributors.md)
 
 Gracias por tu interés. Esta guía es corta.
 
+* Aplica cuando el repositorio sea público. Hoy es privado y solo trabajan en él las personas invitadas
+
 ## Antes de empezar
 
 * Lee [CONTRIBUTING.es.md](../CONTRIBUTING.es.md) y el [código de conducta](../CODE_OF_CONDUCT.es.md)
@@ -22,6 +24,7 @@ Gracias por tu interés. Esta guía es corta.
 
 * Los commits van en inglés y siguen Conventional Commits
 * El título es `type(scope): English title / título en español`
+* El scope es uno de `agent`, `skills`, `knowledge`, `templates`, `stats`, `projects`, `repo`, `ci` o `docs`
 * Si no escribes español, escribe la parte en inglés y pide ayuda en el pull request
 * El cuerpo tiene dos partes, primero español y luego inglés. Usa la plantilla
 * Enlaza el issue con `Closes #n`
@@ -29,7 +32,7 @@ Gracias por tu interés. Esta guía es corta.
 
 ## Qué hace el dueño
 
-* Agrega los labels y el milestone, porque quien colabora desde fuera no puede ponerlos
-* Aprueba los workflows antes de que corran en un fork
+* Agrega los labels y el milestone, porque quien colabora desde fuera no puede ponerlos. El check Policy sigue en rojo hasta entonces
+* Aprueba los workflows antes de que corran en un fork, un ajuste para cuando el repositorio sea público, ver [ADR 0003](adr/0003-real-projects-out-of-the-repository.es.md)
 * Revisa el cambio. Los cambios a `CLAUDE.md`, `.claude/`, `conocimiento/` y `.githooks/` también necesitan la aprobación del Black Belt
 * Fusiona con squash. Nadie más fusiona
