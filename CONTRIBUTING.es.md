@@ -3,7 +3,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 # Cómo contribuir
 
 * Guía de instalación: [docs/setup.es.md](docs/setup.es.md)
-* Código de conducta: [CODE_OF_CONDUCT.es.md](.github/CODE_OF_CONDUCT.es.md)
+* Código de conducta: [CODIGO_DE_CONDUCTA.md](CODIGO_DE_CONDUCTA.md)
 * Colaboradores externos: [docs/external-contributors.es.md](docs/external-contributors.es.md)
 * README: [README.es.md](README.es.md)
 * Índice de documentación: [docs/README.es.md](docs/README.es.md)
@@ -22,6 +22,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 * Cada documento se escribe en inglés sencillo, amable, claro y breve, en `NOMBRE.md`
 * A su lado va la versión en español, `NOMBRE.es.md`, con la misma estructura y encabezados
+* Una excepción: el código de conducta en español es `CODIGO_DE_CONDUCTA.md`, porque GitHub muestra `CODE_OF_CONDUCT.es.md` en lugar del archivo en inglés
 * El español es neutro y natural, con acentos y eñe, no una traducción automática
 * Cada archivo tiene una línea con enlace a su par dentro de sus primeras 5 líneas. Los ADR la ponen justo debajo del título
   * En el archivo en inglés: `Español: [NOMBRE.es.md](NOMBRE.es.md)`

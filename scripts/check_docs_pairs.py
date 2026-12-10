@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that every document has its English or Spanish counterpart and links to it.
 
-Checked: Markdown files at the root and under docs/, and the code of conduct in .github/.
+Checked: Markdown files at the root and under docs/.
 Exempt: CLAUDE.md, the ADR template, and the agent's Spanish-only content
 (conocimiento/, plantillas/, proyectos/, .claude/), see docs/adr/0002.
 """
@@ -11,12 +11,14 @@ from pathlib import Path
 
 LINK_LINES = 5
 EXEMPT = {"CLAUDE.md", "docs/adr/0000-template.md"}
+# GitHub shows CODE_OF_CONDUCT.es.md instead of the English file, so this pair has its own names
+SPANISH_NAMES = {"CODE_OF_CONDUCT.md": "CODIGO_DE_CONDUCTA.md"}
+ENGLISH_NAMES = {spanish: english for english, spanish in SPANISH_NAMES.items()}
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def documents():
-    found = list(ROOT.glob("*.md")) + list((ROOT / "docs").rglob("*.md")) + list((ROOT / ".github").glob("CODE_OF_CONDUCT*.md"))
-    for path in found:
+    for path in list(ROOT.glob("*.md")) + list((ROOT / "docs").rglob("*.md")):
         rel = path.relative_to(ROOT).as_posix()
         if rel not in EXEMPT:
             yield path, rel
@@ -25,7 +27,11 @@ def documents():
 def main() -> int:
     errors = []
     for path, rel in documents():
-        if path.name.endswith(".es.md"):
+        if rel in ENGLISH_NAMES:
+            pair, prefix = path.with_name(ENGLISH_NAMES[rel]), "English: "
+        elif rel in SPANISH_NAMES:
+            pair, prefix = path.with_name(SPANISH_NAMES[rel]), "Español: "
+        elif path.name.endswith(".es.md"):
             pair, prefix = path.with_name(path.name[:-6] + ".md"), "English: "
         else:
             pair, prefix = path.with_name(path.name[:-3] + ".es.md"), "Español: "

@@ -1,4 +1,4 @@
-Español: [CODE_OF_CONDUCT.es.md](CODE_OF_CONDUCT.es.md)
+Español: [CODIGO_DE_CONDUCTA.md](CODIGO_DE_CONDUCTA.md)
 
 # Contributor Covenant Code of Conduct
 
