@@ -190,6 +190,25 @@ class RevisionDeLaPrimeraRonda(Base):
         self.assertAlmostEqual(coef["const"]["coef"], 3.0, places=6)
         self.assertTrue(coef["const"]["significativo"])
 
+    def assert_only_a_counts(self, filas, intercepto, pendiente):
+        res = self.json(filas, "--y", "y", "--x", "a", "b")
+        coef = {c["termino"]: c for c in res["coeficientes"]}
+        self.assertAlmostEqual(coef["const"]["coef"], intercepto, places=6)
+        self.assertAlmostEqual(coef["a"]["coef"], pendiente, places=6)
+        self.assertTrue(coef["a"]["significativo"])
+        self.assertEqual((coef["b"]["coef"], coef["b"]["p"], coef["b"]["significativo"]), (0.0, 1.0, False))
+
+    def test_perfect_fit_with_a_factor_that_does_nothing(self):
+        # y = 10 + 2a on a 2x2 design with 3 replicates: b has no part in y
+        filas = "a,b,y\n" + "".join(f"{a},{b},{10 + 2 * a}\n" for a, b in ((0, 0), (1, 0), (0, 1), (1, 1)) * 3)
+        self.assert_only_a_counts(filas, 10.0, 2.0)
+
+    def test_perfect_fit_with_an_unrelated_x_is_not_significant_nor_rejected(self):
+        for b in ((7, 3, 9, 1, 12, 5, 2, 11, 4, 8, 6, 10), (8, 4, 5, 2, 3, 7, 9)):
+            with self.subTest(n=len(b)):
+                filas = "a,b,y\n" + "".join(f"{i},{v},{2 * i + 3}\n" for i, v in enumerate(b, 1))
+                self.assert_only_a_counts(filas, 3.0, 2.0)
+
     def test_intercept_error_with_a_pseudo_inverse_matches_the_raw_fit(self):
         rng = np.random.default_rng(12)
         a, b = rng.uniform(0, 10, 30), rng.uniform(20, 30, 30)

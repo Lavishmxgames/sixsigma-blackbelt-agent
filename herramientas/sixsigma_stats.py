@@ -2639,7 +2639,14 @@ def cmd_regresion(a):
         p0 = 0.0 if abs(b0) > 1e-9 * max(float(df[a.y].abs().max()), 1e-300) else 1.0
     else:
         p0 = float(2 * stats.t.sf(abs(b0 / ee0), centrado.df_resid)) if ee0 > 0 else 0.0
-    terminos = [("const", b0, p0), *[(c_, float(pendientes[c_]), float(centrado.pvalues[c_])) for c_ in a.x]]
+    if perfecto:
+        # Same for the slopes: their t is noise over noise (a zero slope came out significant, or nan). An X
+        # counts when its part of y, slope times spread of x, is clearly away from 0.
+        p_x = {c_: 0.0 if abs(float(pendientes[c_])) * float(df[c_].std()) > 1e-9 * float(df[a.y].std()) else 1.0
+               for c_ in a.x}
+    else:
+        p_x = {c_: float(centrado.pvalues[c_]) for c_ in a.x}
+    terminos = [("const", b0, p0), *[(c_, float(pendientes[c_]), p_x[c_]) for c_ in a.x]]
     valores = [v for _, cf, pv in terminos for v in (cf, pv)] + [centrado.rsquared, centrado.rsquared_adj,
                                                                    centrado.f_pvalue]
     if not all(math.isfinite(v) for v in valores):
