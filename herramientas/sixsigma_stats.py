@@ -28,7 +28,11 @@ ALFA = 0.05
 def leer(ruta: str) -> pd.DataFrame:
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
-        return pd.read_excel(p)
+        df = pd.read_excel(p)
+        if df.empty:
+            sys.exit(f"Error: '{p.name}' no tiene filas de datos (solo el encabezado o nada). "
+                     f"Agrega las mediciones y guarda el archivo de nuevo.")
+        return df
     # The whole file is decoded once, so a file saved as ANSI fails here with a clear message and not with
     # a traceback in the middle of pandas. The first line is the header.
     try:
@@ -39,7 +43,9 @@ def leer(ruta: str) -> pd.DataFrame:
                  f"Ábrelo en Excel y usa Guardar como > CSV UTF-8, y vuelve a intentar.")
     if not texto.strip():
         sys.exit(f"Error: '{p.name}' está vacío. Revisa que sea el archivo correcto y que se haya guardado con datos.")
-    encabezado = texto.splitlines()[0] if texto.splitlines() else ""
+    # Only \r\n, \r and \n end the header line: str.splitlines() also cuts at U+2028, U+0085 or a form feed,
+    # which can sit inside a header cell and would change the separator.
+    encabezado = re.split(r"\r\n|\r|\n", texto, maxsplit=1)[0]
     if not encabezado.strip("\r\n"):
         # A first line without characters is read by the csv module as a header of 0 fields.
         sys.exit(f"Error: '{p.name}' empieza con una línea vacía y el encabezado debe estar en la primera línea. "
@@ -66,18 +72,16 @@ def leer(ruta: str) -> pd.DataFrame:
     return df
 
 
+_CAMPO_ENTRE_COMILLAS = re.compile(r'(^|[,;\t])"(?:[^"]|"")*"')
+
+
 def _elegir_separador(encabezado: str) -> str:
-    """Separator of the header (comma, semicolon or tab). The fields are counted with the csv module, which
-    respects the quotes: in `"Peso, g";lote` the comma is inside a cell and the separator is the semicolon.
-    A tie goes to the comma, then the semicolon. With no separator at all (a one column file) it is the comma."""
-    def separadores(sep: str) -> int:
-        try:
-            return len(next(csv.reader([encabezado], delimiter=sep))) - 1
-        except (csv.Error, StopIteration):
-            return encabezado.count(sep)
-    cuentas = {sep: separadores(sep) for sep in (",", ";", "\t")}
-    mejor = max(cuentas.values())
-    return next(sep for sep, n in cuentas.items() if n == mejor) if mejor > 0 else ","
+    """Separator of the header (comma, semicolon or tab): the one that appears most, not counting the cells
+    between quotes. In `"Peso, g";lote` and in `lote;"Peso, g"` the comma is inside a cell and the separator
+    is the semicolon. A tie goes to the comma, then the semicolon. With no separator at all (a one column
+    file) it is the comma."""
+    sin_comillas = _CAMPO_ENTRE_COMILLAS.sub(r"\1", encabezado)
+    return max((",", ";", "\t"), key=sin_comillas.count) if any(c in sin_comillas for c in ",;\t") else ","
 
 
 def _revisar_encabezado(p: Path, sep: str) -> None:
@@ -90,10 +94,11 @@ def _revisar_encabezado(p: Path, sep: str) -> None:
         return
     vistos: dict[str, list[int]] = {}
     for i, n in enumerate(nombres, start=1):
-        vistos.setdefault(n.strip(), []).append(i)
+        if n.strip():  # empty names (x,y,, left by Excel) are not repeats: pandas calls them Unnamed: N
+            vistos.setdefault(n.strip(), []).append(i)
     repetidos = {n: cols for n, cols in vistos.items() if len(cols) > 1}
     if repetidos:
-        detalle = "; ".join(f"'{n}' en las columnas {', '.join(map(str, cols))}" for n, cols in repetidos.items())
+        detalle = "; ".join(f"'{_recortar(n)}' en las columnas {', '.join(map(str, cols))}" for n, cols in repetidos.items())
         sys.exit(f"Error: '{p.name}' repite nombres en el encabezado ({detalle}). "
                  f"Cada columna debe tener un nombre distinto: renombra una de ellas y guarda el archivo de nuevo.")
 
@@ -424,6 +429,7 @@ def cmd_normalidad(a):
 
 def sigma_dentro(df: pd.DataFrame, col: str, subgrupo: str | None) -> tuple[float, str]:
     if subgrupo:
+        exigir_columnas(df, subgrupo)
         registrar_vacias(df, [subgrupo])
         g = pd.DataFrame({subgrupo: df[subgrupo], col: numerico(df[col], avisar=False)}).dropna().groupby(subgrupo)[col]
         ss = sum(((v - v.mean()) ** 2).sum() for _, v in g)
@@ -529,6 +535,8 @@ def normalidad_dudosa(res: dict) -> bool:
 def datos_no_normales(a) -> tuple[pd.DataFrame, pd.Series]:
     """Reads the column for the non-normal methods and refuses data that cannot be analyzed."""
     df = leer(a.archivo)
+    if getattr(a, "subgrupo", None):
+        exigir_columnas(df, a.subgrupo)
     x = columna(df, a.col)  # already drops blanks, text and infinite values with a warning
     if a.lie is None and a.lse is None:
         sys.exit("Error: indica al menos --lie o --lse")
@@ -1687,7 +1695,9 @@ def cmd_prueba_t(a):
 
 
 def cmd_pareada(a):
-    df = leer(a.archivo)[[a.antes, a.despues]].apply(numerico).dropna()
+    df = leer(a.archivo)
+    exigir_columnas(df, a.antes, a.despues)
+    df = df[[a.antes, a.despues]].apply(numerico).dropna()
     d = df[a.despues] - df[a.antes]
     t, p = stats.ttest_rel(df[a.despues], df[a.antes])
     w = wilcoxon_pareado(d.to_numpy()) if len(d) > 5 else None
@@ -2221,6 +2231,7 @@ def cmd_tamano_muestra(a):
 
 def cmd_chi2(a):
     df = leer(a.archivo)
+    exigir_columnas(df, a.fila, a.columna)
     registrar_vacias(df, [a.fila, a.columna])  # crosstab drops a row with an empty cell without a word
     tabla = pd.crosstab(df[a.fila], df[a.columna])
     chi, p, gl, esperados = stats.chi2_contingency(tabla)
@@ -2484,7 +2495,9 @@ def cmd_prueba_proporciones(a):
 
 def cmd_regresion(a):
     import statsmodels.api as sm
-    df = leer(a.archivo)[[a.y, *a.x]].apply(numerico).dropna()
+    df = leer(a.archivo)
+    exigir_columnas(df, a.y, *a.x)
+    df = df[[a.y, *a.x]].apply(numerico).dropna()
     modelo = sm.OLS(df[a.y], sm.add_constant(df[a.x])).fit()
     coef = [{"termino": k, "coef": r(modelo.params[k]), "p": r(modelo.pvalues[k], 6),
              "significativo": bool(modelo.pvalues[k] < ALFA)} for k in modelo.params.index]

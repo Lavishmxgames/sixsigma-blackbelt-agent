@@ -162,5 +162,94 @@ class Script(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class RevisionDeLaPrimeraRonda(Base):
+    """Cases from the review of PR #121: valid files must keep working, and each fix has its own test."""
+
+    def test_empty_column_names_left_by_excel_are_not_repeats(self):
+        # x,y,, : two empty names. On main it works (pandas names them Unnamed: 2 and 3).
+        self.escribir(b"x,y,,\n1,2,,\n3,4,,\n")
+        df = ss.leer(str(self.ruta))
+        self.assertEqual(df["x"].tolist(), [1, 3])
+
+    def test_a_repeated_name_next_to_empty_ones_is_still_reported(self):
+        self.assertIn("'x' en las columnas 1, 3", self.mensaje(b"x,y,x,,\n1,2,3,,\n"))
+
+    def test_unicode_line_separators_inside_the_header_do_not_cut_it(self):
+        # U+2028, U+0085 and a form feed are cut by str.splitlines(), which would hide the semicolons.
+        for raro in ("\u2028", "\u0085", "\x0c"):
+            with self.subTest(caracter=repr(raro)):
+                self.escribir(f"a{raro}b;c;d\n1;2;3\n".encode("utf-8"))
+                self.assertEqual(list(ss.leer(str(self.ruta)).columns), [f"a{raro}b", "c", "d"])
+
+    def test_crlf_and_cr_line_ends_still_end_the_header(self):
+        for fin in ("\r\n", "\r"):
+            with self.subTest(fin=repr(fin)):
+                self.escribir(f"x;y{fin}1,5;2{fin}".encode("utf-8"))
+                self.assertEqual(ss.leer(str(self.ruta))["x"].tolist(), [1.5])
+
+    def test_quoted_header_with_both_separators_inside_keeps_the_semicolon(self):
+        # Read well on main: the semicolon inside the quotes must not count.
+        self.assertEqual(ss._elegir_separador('Largo;"Peso, g; neto"'), ";")
+        self.escribir('Largo;"Peso, g; neto"\n1,5;2\n'.encode("utf-8"))
+        self.assertEqual(list(ss.leer(str(self.ruta)).columns), ["Largo", "Peso, g; neto"])
+
+    def test_quoted_cell_after_the_separator(self):
+        # lote;"Peso, g": the comma in the second cell used to win.
+        self.assertEqual(ss._elegir_separador('lote;"Peso, g"'), ";")
+        self.escribir('lote;"Peso, g"\na;1,5\n'.encode("utf-8"))
+        self.assertEqual(list(ss.leer(str(self.ruta)).columns), ["lote", "Peso, g"])
+
+    def test_quoted_cells_with_escaped_quotes(self):
+        self.assertEqual(ss._elegir_separador('a;"x "",y"" z"'), ";")
+
+    def test_unquoted_commas_and_ties_keep_the_old_choice(self):
+        self.assertEqual(ss._elegir_separador("a,b,c"), ",")
+        self.assertEqual(ss._elegir_separador("a,b;c"), ",")
+        self.assertEqual(ss._elegir_separador("a;b;c,d"), ";")
+        self.assertEqual(ss._elegir_separador("a\tb\tc"), "\t")
+        self.assertEqual(ss._elegir_separador("x"), ",")
+
+    def test_long_repeated_names_are_cut_in_the_message(self):
+        largo = "n" * 120
+        m = self.mensaje(f"{largo},{largo}\n1,2\n".encode("utf-8"))
+        self.assertNotIn(largo, m)
+        self.assertIn("...", m)
+
+    def test_header_only_excel_file(self):
+        import openpyxl
+        ruta = Path(self.dir.name) / "datos.xlsx"
+        wb = openpyxl.Workbook()
+        wb.active.append(["x", "y"])
+        wb.save(ruta)
+        with self.assertRaises(SystemExit) as cm:
+            ss.leer(str(ruta))
+        self.assertIn("no tiene filas de datos", str(cm.exception.code))
+
+
+class ColumnasQueNoExisten(Base):
+    def assert_columna(self, *args):
+        self.escribir(b"x,y,g\n1,2,a\n2,4,a\n3,7,b\n4,9,b\n5,12,b\n")
+        p = self.correr(*args[:1], str(self.ruta), *args[1:])
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn("no existe la columna", p.stderr)
+
+    def test_pareada(self):
+        self.assert_columna("pareada", "--antes", "x", "--despues", "nada")
+
+    def test_chi2(self):
+        self.assert_columna("chi2", "--fila", "g", "--columna", "nada")
+
+    def test_regresion(self):
+        self.assert_columna("regresion", "--y", "y", "--x", "nada")
+
+    def test_capacidad_with_a_missing_subgroup_column(self):
+        self.assert_columna("capacidad", "--col", "x", "--lie", "0", "--lse", "9", "--subgrupo", "nada")
+
+    def test_capacidad_box_cox_with_a_missing_subgroup_column(self):
+        self.assert_columna("capacidad", "--col", "y", "--lie", "1", "--lse", "20", "--subgrupo", "nada",
+                            "--transformacion", "box-cox")
+
+
 if __name__ == "__main__":
     unittest.main()
