@@ -119,6 +119,7 @@ Comando `prueba-proporciones` de `herramientas/sixsigma_stats.py`.
 * Método según los datos: la aproximación normal si n·p0 y n·(1-p0) (1 proporción) o las 4 frecuencias esperadas (2 proporciones) son al menos 5. Con menos, la prueba exacta binomial (1 proporción) o la de Fisher (2 proporciones). El resultado dice cuál usó y por qué.
 * Con proporciones chicas (defectos de 1 a 2 %) y muestras de decenas, casi siempre aplica el método exacto: no uses la normal.
 * El intervalo de 1 proporción es de Clopper-Pearson con el método exacto y de Wald con el normal. El de la diferencia es siempre de Wald. La z de 2 proporciones usa la proporción agrupada (libro de texto) y el exacto es binomtest de scipy con Clopper-Pearson; Fisher usa la regla de dos colas de scipy.
+* En 1 proporción exacta de dos colas, el valor p y el intervalo de Clopper-Pearson pueden no coincidir en casos límite. El valor p suma las probabilidades de ambas colas que no superan la observada; el intervalo deja alfa/2 en cada cola. Ejemplo: 4 de 5 contra p0 = 0.3 da p = 0.0308 (rechaza con alfa 0.05) y el intervalo es 0.2836 a 0.9949, que incluye 0.3. No es un error del script: reporta ambos.
 * Sin corrección por continuidad.
 * Los resultados pueden diferir de Minitab (por defecto usa proporciones separadas en la z de 2 proporciones y Blaker ajustado en el exacto de 1 proporción) y no se comparó con él.
 * No rechazar H0 con pocos datos no prueba que las proporciones sean iguales: revisa el intervalo y corre `tamano-muestra` con `--n`.
