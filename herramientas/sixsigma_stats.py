@@ -47,7 +47,8 @@ def leer(ruta: str) -> pd.DataFrame:
             return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
         df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
                                             **_SIN_NA_DE_TEXTO))
-        _avisar_miles_con_coma(df)
+        if sep == ",":  # with a tab, 10,125 is a decimal comma and there is nothing to ask
+            _avisar_miles_con_coma(df)
         return df
     except pd.errors.ParserError as e:
         sys.exit(_mensaje_csv_malo(str(e), p.name))
@@ -57,19 +58,26 @@ _MILES_CON_COMA = r"[-+]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?"  # 1,200 or 1,234,56
 
 
 def _avisar_miles_con_coma(df: pd.DataFrame) -> None:
-    """In a comma CSV a quoted cell such as "1,200" is text, so it is ignored and reported as such. The cause
-    is usually a thousands separator, so each column that has some gets a warning with the file rows."""
+    """In a comma CSV a quoted cell such as "1,200" is text, so it is ignored and reported as such. It can be
+    a thousands separator (1200) or a decimal comma (1.2): the script cannot tell, so the warning says so and
+    asks the owner of the data. Only columns that are numbers (more than half of their cells are numbers or
+    look like one with a comma) get it: a group label such as "1,200" in a text column is not a number."""
     for c in df.columns:
         if pd.api.types.is_numeric_dtype(df[c]):  # text columns are "object" or "str" depending on pandas
             continue
         celdas = df[c].dropna().astype(str).str.strip()
+        if len(celdas) == 0:
+            continue
         miles = celdas[celdas.str.fullmatch(_MILES_CON_COMA)]
-        if len(miles):
+        parecen_numero = pd.to_numeric(celdas, errors="coerce").notna() | celdas.str.fullmatch(_MILES_CON_COMA)
+        if len(miles) and parecen_numero.mean() > 0.5:
             filas = ", ".join(str(int(i) + 2) for i in miles.index[:5])
             _AVISOS_LECTURA[str(c)] = (
-                f"{len(miles)} celdas de '{c}' parecen usar coma como separador de miles (filas {filas}"
-                f"{', ...' if len(miles) > 5 else ''}). No se leen como números y se ignoran. "
-                "Escribe el número sin la coma de miles, por ejemplo 1200.")
+                f"{len(miles)} celdas de '{c}' tienen un número con coma (filas {filas}"
+                f"{', ...' if len(miles) > 5 else ''}), por ejemplo '{miles.iloc[0]}'. Puede ser un separador de "
+                "miles (1,200 es 1200) o una coma decimal (1,200 es 1.2): es ambiguo. No se leen como números y "
+                "se ignoran. Pregunta a quien captó los datos y escribe el número sin comillas, con punto decimal "
+                "y sin separador de miles.")
 
 
 def _revisar_primera_fila(p: Path, sep: str) -> None:
@@ -1146,7 +1154,7 @@ def carta_xbar(a, tipo: str) -> dict:
     if tipo == "R":
         if len(set(tamanos)) > 1:
             sys.exit(f"Error: la carta Xbar-R necesita subgrupos del mismo tamaño y aquí van de {tamanos.min()} "
-                     f"a {tamanos.max()}. Usa carta-xbar-s, que acepta tamaños distintos.")
+                     f"a {tamanos.max()}. Usa carta-xbar-s, que acepta tamaños distintos." + detalle_ignoradas())
         n = int(tamanos[0])
         disp = np.array([v.max() - v.min() for _, v in grupos])
         prom = float(disp.mean())
@@ -1663,6 +1671,10 @@ def cmd_prueba_t(a):
     if sin_datos:
         sys.exit(f"Error: el grupo {', '.join(repr(k) for k in sin_datos)} no tiene datos numéricos en '{a.col}'. "
                  "Revisa que la columna de datos tenga números en ese grupo." + detalle_ignoradas())
+    error_grupos_chicos({str(k): v for k, v in grupos.items()}, "la prueba t")
+    if np.ptp(np.concatenate([v.to_numpy() for v in grupos.values()])) == 0:
+        sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y la prueba t no se puede "
+                 "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
     (n1, g1), (n2, g2) = grupos.items()
     lev_p = stats.levene(g1, g2).pvalue
     t, p = stats.ttest_ind(g1, g2, equal_var=False)
@@ -1723,6 +1735,9 @@ def cmd_anova(a):
     if np.ptp(np.concatenate([v.to_numpy() for v in grupos.values()])) == 0:
         sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y el ANOVA no se puede "
                  "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
+    if sum(len(v) for v in grupos.values()) <= len(grupos):
+        sys.exit(f"Error: hay {len(grupos)} grupos y solo {sum(len(v) for v in grupos.values())} datos: con 1 dato "
+                 "por grupo no hay variación dentro de los grupos y el ANOVA no se puede calcular. Junta más datos.")
     f, p = stats.f_oneway(*grupos.values())
     residuos = normalidad_residuos(np.concatenate([(v - v.mean()).to_numpy() for v in grupos.values()]),
                                    np.concatenate([v.to_numpy() for v in grupos.values()]), grupos=True)
@@ -1735,6 +1750,12 @@ def cmd_anova(a):
             "levene_p (varianzas iguales)": r(stats.levene(*grupos.values()).pvalue),
             "kruskal_wallis_p (no paramétrica)": r(kruskal_wallis(list(grupos.values()))["p"], 6),
             "normalidad_residuos": residuos}
+    if len(grupos) == 2:  # the Kruskal p of 2 groups is a Mann-Whitney p: same limit on the smallest p
+        mw = mann_whitney(*grupos.values())
+        if not mw["concluyente"]:
+            res["nota_mann_whitney"] = nota_p_no_concluyente(
+                "Mann-Whitney (Kruskal con 2 grupos)", f"mann-whitney {a.archivo} --col {a.col} --grupo {a.grupo}",
+                mw["p_minimo"])
     if sugerencia:
         res["sugerencia"] = sugerencia
     if getattr(a, "tukey", False):
@@ -2506,15 +2527,20 @@ def cmd_prueba_proporciones(a):
 
 def cmd_regresion(a):
     import statsmodels.api as sm
-    df = leer(a.archivo)[[a.y, *a.x]].apply(numerico).dropna()
+    df = leer(a.archivo)
+    df = df[[a.y, *a.x]].apply(numerico).dropna()
     modelo = sm.OLS(df[a.y], sm.add_constant(df[a.x])).fit()
+    # The check of the residuals refits with x and y centered: the residuals are the same, but with a large
+    # offset in x (Excel dates 45001 to 45012) the raw fit leaves noise that is not "almost zero" next to
+    # the spread of y, and a perfect fit would be called "no normal".
+    centrado = sm.OLS(df[a.y] - df[a.y].mean(), sm.add_constant(df[a.x] - df[a.x].mean())).fit()
     coef = [{"termino": k, "coef": r(modelo.params[k]), "p": r(modelo.pvalues[k], 6),
              "significativo": bool(modelo.pvalues[k] < ALFA)} for k in modelo.params.index]
     res = {"tipo": "regresión lineal (mínimos cuadrados)", "n": int(modelo.nobs),
            "ecuacion": f"{a.y} = " + " + ".join(f"{r(modelo.params[k])}·{k}" if k != "const" else f"{r(modelo.params[k])}"
                                                  for k in modelo.params.index),
            "R2": r(modelo.rsquared), "R2_ajustado": r(modelo.rsquared_adj), "p_modelo": r(modelo.f_pvalue, 6),
-           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(modelo.resid.values, df[a.y].values)["conclusion"]}
+           "coeficientes": coef, "normalidad_residuos": normalidad_residuos(centrado.resid.values, df[a.y].values)["conclusion"]}
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
         res["correlacion_pearson"] = {"r": r(rr), "p": r(pr, 6)}

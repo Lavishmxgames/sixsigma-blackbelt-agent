@@ -103,7 +103,11 @@ class MilesEntrecomillados(Base):
         res = self.json("resumen", 'x\n1\n"1,200"\n3\n4\n', "--col", "x")
         self.assertEqual(res["n"], 3)
         self.assertEqual(len(res["avisos_lectura"]), 1)
-        self.assertIn("separador de miles (filas 3)", res["avisos_lectura"][0])
+        aviso = res["avisos_lectura"][0]
+        self.assertIn("(filas 3)", aviso)
+        self.assertIn("es ambiguo", aviso)
+        self.assertIn("1,200 es 1200", aviso)
+        self.assertIn("1,200 es 1.2", aviso)
 
     def test_decimal_with_a_dot_in_a_comma_file_has_no_warning(self):
         res = self.json("resumen", "x\n1.5\n1200.5\n3\n", "--col", "x")
@@ -208,7 +212,7 @@ class SeguimientoDeLasPruebasNoParametricas(Base):
         self.assertIn("`wilcoxon a.csv --antes x --despues y`", n)
 
     def test_paired_with_enough_pairs_has_no_note(self):
-        # With more than 5 pairs the smallest possible p is below 0.05, so the note never applies.
+        # 8 pairs with no zero difference: the smallest possible p is 2 / 2^8, well below 0.05.
         filas = "a,b\n" + "\n".join(f"{i},{i + 1 + (i % 3) * 0.1}" for i in range(1, 9))
         res = self.json("pareada", filas, "--antes", "a", "--despues", "b")
         self.assertNotIn("nota_wilcoxon", res)
@@ -263,6 +267,88 @@ class SeguimientoDeLasPruebasNoParametricas(Base):
         t = ss.lectura_varianzas(0.01, None, grupos=2)
         self.assertIn("usa la t de Welch", t)
         self.assertNotIn("solo compara 2 grupos", t)
+
+
+class SegundaRonda(Base):
+    """Cases from the review of PR #123."""
+
+    def test_perfect_fit_with_x_far_from_zero_is_no_aplica(self):
+        # Excel dates 45001 to 45012 and y = 0.1 x: the raw fit leaves noise, the centered one does not.
+        filas = "x,y\n" + "\n".join(f"{x},{round(0.1 * x, 1)}" for x in range(45001, 45013))
+        res = self.json("regresion", filas, "--y", "y", "--x", "x")
+        self.assertTrue(res["normalidad_residuos"].startswith("No aplica"), res["normalidad_residuos"])
+
+    def test_noisy_fit_with_x_far_from_zero_is_still_tested(self):
+        e = np.round(np.random.default_rng(5).normal(0, 0.3, 30), 3)
+        filas = "x,y\n" + "\n".join(f"{45001 + i},{0.1 * (45001 + i) + v:.3f}" for i, v in enumerate(e))
+        res = self.json("regresion", filas, "--y", "y", "--x", "x")
+        self.assertFalse(res["normalidad_residuos"].startswith("No aplica"), res["normalidad_residuos"])
+
+    def assert_error_limpio(self, p, texto):
+        self.assertNotEqual(p.returncode, 0)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn(texto, p.stderr)
+
+    def test_t_test_with_all_values_equal(self):
+        p = self.correr("prueba-t", "g,x\nA,5\nA,5\nB,5\nB,5\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "todos los valores de 'x' son iguales")
+
+    def test_t_test_with_one_value_per_group(self):
+        p = self.correr("prueba-t", "g,x\nA,5\nB,7\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "cada grupo necesita al menos 2 datos")
+
+    def test_t_test_with_one_group_of_one_value(self):
+        p = self.correr("prueba-t", "g,x\nA,5\nB,7\nB,8\nB,9\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "A (n=1)")
+
+    def test_anova_with_one_value_per_group(self):
+        p = self.correr("anova", "g,x\nA,5\nB,7\nC,9\n", "--col", "x", "--grupo", "g")
+        self.assert_error_limpio(p, "con 1 dato por grupo")
+
+    def test_anova_with_some_groups_of_one_value_still_runs(self):
+        res = self.json("anova", "g,x\nA,5\nB,7\nB,8\nC,9\nC,10\n", "--col", "x", "--grupo", "g")
+        self.assertIn("F", res)
+
+    def test_thousands_warning_is_not_given_with_a_tab_separator(self):
+        # With tabs, 10,125 is a decimal comma that pandas leaves as text: there is no thousands to ask about.
+        res = self.json("resumen", "x\ty\n10,125\t1\n2\t2\n3\t3\n", "--col", "x")
+        self.assertNotIn("avisos_lectura", res)
+
+    def test_thousands_warning_is_not_given_for_group_labels(self):
+        texto = "g,x\n" + "\n".join(f"{g},{v}" for g, v in (("A", 1), ("A", 2), ("A", 4), ("1,200", 5), ("1,200", 7)
+                                                              , ("1,200", 6))).replace("1,200", '"1,200"') + "\n"
+        res = self.json("anova", texto, "--col", "x", "--grupo", "g")
+        self.assertNotIn("avisos_lectura", res)
+        self.assertEqual(res["grupos"]["1,200"]["n"], 3)
+
+    def test_thousands_warning_keeps_working_in_a_numeric_column(self):
+        res = self.json("resumen", 'x\n1\n2\n"1,200"\n4\n', "--col", "x")
+        self.assertIn("es ambiguo", res["avisos_lectura"][0])
+
+    def test_wilcoxon_note_triggers_when_a_zero_difference_leaves_5_pairs(self):
+        # 6 pairs, one of them 5 and 5: the zero is dropped, 5 pairs are left and the smallest p is 0.0625.
+        res = self.json("pareada", "a,b\n5,6\n5,6\n5,6\n5,6\n5,6\n5,5\n", "--antes", "a", "--despues", "b")
+        self.assertIsNotNone(res["wilcoxon_p (no paramétrica)"])
+        self.assertIn("0.0625", res["nota_wilcoxon"])
+        self.assertIn("wilcoxon", res["nota_wilcoxon"])
+
+    def test_anova_with_2_groups_notes_that_the_rank_p_cannot_conclude(self):
+        res = self.json("anova", "g,x\nA,1\nA,1\nA,2\nB,3\nB,4\nB,5\nB,6\n", "--col", "x", "--grupo", "g")
+        self.assertIn("0.05714", res["nota_mann_whitney"])
+        self.assertAlmostEqual(res["kruskal_wallis_p (no paramétrica)"], 0.0323, places=3)
+
+    def test_anova_with_2_groups_and_enough_data_has_no_note(self):
+        res = self.json("anova", "g,x\nA,1\nA,2\nA,3\nA,4\nB,8\nB,9\nB,10\nB,11\n", "--col", "x", "--grupo", "g")
+        self.assertNotIn("nota_mann_whitney", res)
+
+    def test_anova_with_3_groups_has_no_rank_note(self):
+        res = self.json("anova", "g,x\nA,1\nA,2\nB,5\nB,6\nC,9\nC,10\n", "--col", "x", "--grupo", "g")
+        self.assertNotIn("nota_mann_whitney", res)
+
+    def test_xbar_r_with_unequal_sizes_names_the_ignored_rows(self):
+        p = self.correr("carta-xbar-r", "s,x\nA,1\nA,2\nB,5\nB,\nB,4\nC,3\nC,4\nC,5\n", "--col", "x", "--subgrupo", "s")
+        self.assert_error_limpio(p, "mismo tamaño")
+        self.assertIn("fila 5 de 'x'", p.stderr)
 
 
 if __name__ == "__main__":
