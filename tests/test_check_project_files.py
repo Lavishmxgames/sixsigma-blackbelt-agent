@@ -120,6 +120,47 @@ class PullRequestTest(unittest.TestCase):
         self.commit()
         self.assertEqual(self.run_check(base).returncode, 0)
 
+    def test_added_in_a_merge_commit_then_deleted_fails(self):
+        self.git("switch", "-q", "-c", "side")
+        self.write("docs/side.md")
+        self.commit()
+        self.git("switch", "-q", "pr")
+        self.write("docs/pr.md")
+        self.commit()
+        self.git("merge", "-q", "--no-ff", "--no-commit", "side")
+        self.write("proyectos/2026-inventado/a.csv")
+        self.commit()
+        (self.dir / "proyectos/2026-inventado/a.csv").unlink()
+        self.commit()
+        self.assertEqual(self.run_check().returncode, 1)
+
+    def test_forbidden_file_already_in_the_base_fails(self):
+        self.write("proyectos/2026-inventado/estado.md")
+        base = self.commit()
+        self.write("docs/a.md")
+        self.commit()
+        self.assertEqual(self.run_check(base).returncode, 1)
+        # Same result when the script runs from a subfolder
+        result = subprocess.run([sys.executable, str(SCRIPT), base, "HEAD"], cwd=self.dir / "docs",
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+
+    def test_hidden_submodule_fails(self):
+        self.write(".gitmodules", '[submodule "s"]\n\tpath = proyectos/s\n\turl = ./s\n\tignore = all\n')
+        self.git("add", ".gitmodules")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.base},proyectos/s")
+        self.git("commit", "-q", "-m", "t")
+        self.git("rm", "-q", "--cached", "proyectos/s")
+        self.git("commit", "-q", "-m", "t")
+        self.assertEqual(self.run_check().returncode, 1)
+
+    def test_file_name_cannot_write_a_workflow_command(self):
+        self.write("proyectos/2026-inventado/##[add-mask]x")
+        self.commit()
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("##[", result.stdout)
+
     def test_unreadable_input_does_not_pass(self):
         self.assertEqual(self.run_check(base="0" * 40).returncode, 2)
         self.assertEqual(self.run_check(head="").returncode, 2)
