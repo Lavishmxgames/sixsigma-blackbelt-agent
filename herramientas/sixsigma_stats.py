@@ -7,8 +7,11 @@ Ejecuta con --help o <comando> --help para ver las opciones.
 from __future__ import annotations
 
 import argparse
+import csv
+import itertools
 import json
 import math
+import re
 import sys
 from functools import lru_cache
 import unicodedata
@@ -30,14 +33,55 @@ def leer(ruta: str) -> pd.DataFrame:
     # automática de pandas falla con archivos de una sola columna.
     with open(p, encoding="utf-8-sig") as f:
         encabezado = f.readline()
+    if encabezado and not encabezado.strip("\r\n"):
+        # A first line without characters is read by the csv module as a header of 0 fields.
+        sys.exit(f"Error: '{p.name}' empieza con una línea vacía y el encabezado debe estar en la primera línea. "
+                 f"Borra esa línea y guarda el archivo de nuevo.")
     sep = max((",", ";", "\t"), key=encabezado.count) if any(c in encabezado for c in ",;\t") else ","
-    # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
-    if sep == ";":
-        df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
-                                          **_SIN_NA_DE_TEXTO))
-        return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
-    return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
-                                          **_SIN_NA_DE_TEXTO))
+    _revisar_primera_fila(p, sep)
+    try:
+        # Con punto y coma (Excel en configuración europea) la coma es el separador decimal.
+        if sep == ";":
+            df = _sin_lineas_vacias(pd.read_csv(p, sep=sep, dtype=str, encoding="utf-8-sig", skip_blank_lines=False,
+                                              **_SIN_NA_DE_TEXTO))
+            return pd.DataFrame({c: _columna_europea(df[c], str(c)) for c in df.columns})
+        return _sin_lineas_vacias(pd.read_csv(p, sep=sep, encoding="utf-8-sig", skip_blank_lines=False,
+                                              **_SIN_NA_DE_TEXTO))
+    except pd.errors.ParserError as e:
+        sys.exit(_mensaje_csv_malo(str(e), p.name))
+
+
+def _revisar_primera_fila(p: Path, sep: str) -> None:
+    """If the first data row has more fields than the header, pandas does not fail: it takes the leading
+    columns as the index and shifts the data, and the index can even look like a default one. So the two
+    first records are counted here with the csv module (it follows the same quoting rules) and the same
+    message as for a later row is given. Row 2 is the first data row (row 1 is the header). A row with
+    fewer fields is fine (pandas fills it), and a read problem is left to pandas."""
+    try:
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            filas = list(itertools.islice(csv.reader(f, delimiter=sep), 2))
+    except csv.Error:
+        return
+    if len(filas) == 2 and len(filas[1]) > len(filas[0]):
+        sys.exit(_mensaje_filas_desiguales(len(filas[0]), 2, len(filas[1]), p.name))
+
+
+def _mensaje_filas_desiguales(esperadas, fila, halladas, archivo: str) -> str:
+    return (f"Error: la fila {fila} de '{archivo}' tiene {halladas} columnas y el encabezado tiene {esperadas}. "
+            f"Revisa esa fila: una coma o separador de más, o una celda con comas sin comillas.")
+
+
+def _mensaje_csv_malo(detalle: str, archivo: str) -> str:
+    """Spanish message for a pandas ParserError. pandas reports the file line (line 1 is the header),
+    the same row number the rest of the script uses. Without that line (an unclosed quote) it says so."""
+    m = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", detalle)
+    if m:
+        esperadas, fila, halladas = m.groups()
+        return _mensaje_filas_desiguales(esperadas, fila, halladas, archivo)
+    if "EOF inside string" in detalle:
+        return (f"Error: '{archivo}' tiene unas comillas (\") sin cerrar y no se puede leer. "
+                f"Revisa que cada celda entre comillas termine con comillas.")
+    return f"Error: no se pudo leer '{archivo}' como CSV ({detalle.strip()}). Revisa que todas las filas tengan las mismas columnas."
 
 
 # Only an empty cell is missing when reading. A literal "NA" or "null" stays as text, so a row made of
@@ -3066,7 +3110,32 @@ def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
                     "Interpreta los pares solo si el ANOVA es significativo."}
 
 
+def usar_utf8_en_la_salida() -> None:
+    """Make stdout and stderr write UTF-8, whatever the console code page is.
+
+    On Windows without PYTHONUTF8, a pipe or a redirect uses the ANSI code page (cp1252) and printing
+    "≥" or "λ" raises UnicodeEncodeError (issue #94). Streams that cannot be reconfigured (replaced by
+    a test, a notebook or a wrapper that is not a TextIOWrapper) are left as they are.
+
+    Each stream keeps its own error handler. reconfigure(encoding=...) without errors resets it to
+    "strict" on every platform, and stderr starts with "backslashreplace": under "strict" a message
+    with a character that cannot be encoded (for example a file name with bytes that are not UTF-8)
+    would raise while the script reports an error and the user would see no message. The streams are
+    reconfigured on Linux and macOS too, where the encoding was already UTF-8: only the encoding
+    matters there, the handlers stay the same.
+    """
+    for flujo in (sys.stdout, sys.stderr):
+        reconfigurar = getattr(flujo, "reconfigure", None)
+        if reconfigurar is None:
+            continue
+        try:
+            reconfigurar(encoding="utf-8", errors=getattr(flujo, "errors", None))
+        except (ValueError, OSError, TypeError):
+            pass
+
+
 def main():
+    usar_utf8_en_la_salida()
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

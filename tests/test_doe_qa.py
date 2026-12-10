@@ -281,7 +281,7 @@ class TestSalidaYAdvertencias(unittest.TestCase):
             montgomery_table_6_4().to_csv(csv, index=False)
             p = subprocess.run([sys.executable, "-W", "error::FutureWarning", str(SCRIPT), "doe", str(csv),
                                 "--y", "EtchRate", "--factores", "Gap", "Flow", "Power", "--json",
-                                "--graficas", str(Path(d) / "g")], capture_output=True, text=True)
+                                "--graficas", str(Path(d) / "g")], capture_output=True, encoding="utf-8")
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertNotIn("Warning", p.stderr)
             res = json.loads(p.stdout)

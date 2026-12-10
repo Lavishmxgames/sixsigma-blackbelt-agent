@@ -38,7 +38,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at GitHub's private report of this repository (the Security tab, then Report a vulnerability), without posting details in public. The community leader responsible for enforcement is the owner ([@Lavishmxgames](https://github.com/Lavishmxgames)). If the report is about the owner, report the content to GitHub Support. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at GitHub's private report of this repository (the Security and quality tab, then Report a vulnerability), without posting details in public. The community leader responsible for enforcement is the owner ([@Lavishmxgames](https://github.com/Lavishmxgames)). If the report is about the owner, report the content to GitHub Support. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

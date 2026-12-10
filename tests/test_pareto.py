@@ -76,7 +76,7 @@ class TestPareto(unittest.TestCase):
     def test_command_line(self):
         ruta = self.csv({"Defecto": ["A", "A", "B"]})
         out = subprocess.run([sys.executable, str(SCRIPT), "pareto", ruta, "--categoria", "Defecto", "--json"],
-                             capture_output=True, text=True, check=True).stdout
+                             capture_output=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(out)["total"], 3)
 
 

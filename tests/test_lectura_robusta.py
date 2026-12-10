@@ -30,7 +30,7 @@ class LecturaRobusta(unittest.TestCase):
         ruta = Path(self.dir.name) / "datos.csv"
         ruta.write_text(texto, encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), "capacidad", str(ruta), "--col", "x", "--lie", "9",
-                            "--lse", "11", "--json", *extra], capture_output=True, text=True, check=True)
+                            "--lse", "11", "--json", *extra], capture_output=True, encoding="utf-8", check=True)
         return json.loads(p.stdout), p.stderr
 
     def comprobar(self, res: dict):
@@ -74,7 +74,7 @@ class LecturaRobusta(unittest.TestCase):
         ruta = Path(self.dir.name) / "anova.csv"
         ruta.write_text("g,x\nA,1\nA,2\nA,3\nB,4\nB,5\nB,inf\nB,6\n", encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), "anova", str(ruta), "--col", "x", "--grupo", "g",
-                            "--json"], capture_output=True, text=True, check=True)
+                            "--json"], capture_output=True, encoding="utf-8", check=True)
         self.assertAlmostEqual(json.loads(p.stdout)["F"], 13.5, places=4)
         self.assertIn("infinitos", p.stderr)
 
@@ -91,7 +91,7 @@ class LecturaRobusta(unittest.TestCase):
         ruta = Path(self.dir.name) / "gage.csv"
         ruta.write_text("p,o,m\n1,A,1\n1,A,1.1\n1,B,1\n1,B,n/d\n2,A,2\n2,A,2.1\n2,B,2\n2,B,2.1\n", encoding="utf-8")
         p = subprocess.run([sys.executable, str(SCRIPT), "gage-rr", str(ruta), "--parte", "p", "--operador", "o",
-                            "--medicion", "m", "--json"], capture_output=True, text=True)
+                            "--medicion", "m", "--json"], capture_output=True, encoding="utf-8")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("Se ignoraron 1 mediciones", p.stderr)
 
