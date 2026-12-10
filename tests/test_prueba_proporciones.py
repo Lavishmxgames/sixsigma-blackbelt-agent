@@ -137,6 +137,14 @@ class TestUnaProporcion(unittest.TestCase):
         self.assertIn("normal", ss.cmd_prueba_proporciones(args(eventos=60, n=100, p0=0.5))["metodo"])
         self.assertIn("--metodo", ss.cmd_prueba_proporciones(args(eventos=3, n=20, p0=0.1, metodo="exacto"))["motivo_metodo"])
 
+    def test_expected_count_of_exactly_5_uses_normal(self):
+        # n = 50, p0 = 0.1: n p0 = 5 and n (1 - p0) = 45, "at least 5" holds, so the normal test is used.
+        # 8 of 50: z = (0.16 - 0.1) / sqrt(0.1 * 0.9 / 50) = 1.41421, p = 2 * (1 - Phi(1.41421)) = 0.157299
+        res = ss.cmd_prueba_proporciones(args(eventos=8, n=50, p0=0.1))
+        self.assertIn("normal", res["metodo"])
+        self.assertAlmostEqual(res["estadistico_z"], math.sqrt(2), places=4)
+        self.assertAlmostEqual(res["p"], 0.157299, places=4)
+
     def test_forced_normal_warns_when_conditions_fail(self):
         res = ss.cmd_prueba_proporciones(args(eventos=3, n=20, p0=0.1, metodo="normal"))
         textos = " ".join(res["advertencias"])
@@ -211,6 +219,14 @@ class TestDosProporciones(unittest.TestCase):
         res = ss.cmd_prueba_proporciones(args(eventos=1, n=8, eventos2=4, n2=9))
         self.assertEqual(res["metodo"], "exacta de Fisher")
         self.assertIn("Fisher", res["motivo_metodo"])
+
+    def test_expected_count_of_exactly_5_uses_normal(self):
+        # 5/10 vs 5/10: pooled p = 0.5 and every expected count is 10 * 0.5 = 5, so "at least 5" holds.
+        # Equal groups give z = 0 and p = 1
+        res = ss.cmd_prueba_proporciones(args(eventos=5, n=10, eventos2=5, n2=10))
+        self.assertIn("normal", res["metodo"])
+        self.assertAlmostEqual(res["estadistico_z"], 0.0, places=6)
+        self.assertAlmostEqual(res["p"], 1.0, places=6)
 
     def test_forced_normal_warns_when_conditions_fail(self):
         res = ss.cmd_prueba_proporciones(args(eventos=1, n=8, eventos2=4, n2=9, metodo="normal"))
