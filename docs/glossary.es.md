@@ -29,14 +29,14 @@ English: [glossary.md](glossary.md)
 * **Charter** (Project charter): Acta del proyecto: problema, métrica, meta, alcance, equipo y cronograma.
 * **Chi-cuadrada** (Chi-square): Prueba que revisa si dos variables categóricas son independientes.
 * **Cp**: Capacidad potencial. Compara el ancho de la especificación con la variación dentro del subgrupo, sin mirar el centrado.
-* **Cpk**: Capacidad real a corto plazo. Considera el centrado. Se pide 1.33 o más.
+* **Cpk**: Capacidad real a corto plazo. Considera el centrado: es el menor entre el lado superior (LSE menos la media, entre 3σ) y el lado inferior (la media menos LIE, entre 3σ), con la σ de dentro del subgrupo. El valor que se pide está en `conocimiento/`.
 * **CTQ**: Crítico para la calidad. Característica medible que el cliente considera esencial, con su especificación.
 * **DFSS**: Diseño para Seis Sigma. Enfoque para diseñar procesos o productos nuevos. DMADV es su método más usado.
 * **Diagrama de Ishikawa** (Ishikawa diagram): Diagrama de causa y efecto, o de espina de pescado, que ordena las causas posibles en las 6M.
 * **DMADV**: Definir, Medir, Analizar, Diseñar y Verificar. Método para diseñar algo nuevo.
 * **DMAIC**: Definir, Medir, Analizar, Mejorar y Controlar. Método para mejorar un proceso que ya existe.
 * **DOE**: Diseño de experimentos. Cambia varios factores a la vez para ver su efecto y sus interacciones.
-* **DPMO**: Defectos por millón de oportunidades. Base del nivel sigma.
+* **DPMO**: Defectos por millón de oportunidades: defectos entre (unidades por oportunidades por unidad), por 1,000,000. De aquí sale el nivel sigma.
 * **DPU**: Defectos por unidad: defectos entre unidades revisadas.
 * **Estabilidad** (Stability): Un proceso es estable cuando solo tiene causas comunes. Se revisa con una carta de control antes de calcular la capacidad.
 * **FMEA** (AMEF): Análisis de modos y efectos de falla. Califica severidad, ocurrencia y detección para priorizar riesgos.
@@ -53,14 +53,15 @@ English: [glossary.md](glossary.md)
 * **Matriz de Pugh** (Pugh matrix): Compara alternativas contra una referencia con criterios ponderados.
 * **MSA**: Análisis del sistema de medición. Comprueba que se puede confiar en los datos antes de analizarlos.
 * **ndc**: Número de categorías distintas que el sistema de medición distingue. El valor mínimo está en `conocimiento/`.
-* **Nivel sigma** (Sigma level): Forma de expresar el desempeño de un proceso. Aquí se reporta a corto plazo, con un desplazamiento de 1.5σ.
+* **Nivel sigma** (Sigma level): La Z de largo plazo del proceso, tomada de su DPMO, más 1.5 para expresarla a corto plazo, como hace el comando `sigma`.
 * **Normalidad** (Normality): Que los datos sigan una distribución normal. Se revisa antes de la capacidad y de las pruebas paramétricas.
 * **Pareto** (Pareto chart): Ordena las categorías de mayor a menor y muestra el acumulado. Ayuda a elegir los pocos que causan la mayor parte.
 * **Piloto** (Pilot): Prueba de la solución en pequeño, con datos, antes de implementarla en todo el proceso.
 * **Plan de control** (Control plan): Dice qué se mide, cómo, con qué frecuencia, quién responde y qué hacer si algo se sale.
 * **Poka-yoke**: Control a prueba de error que evita o detecta un defecto en el momento.
 * **Potencia** (Power): Probabilidad de detectar un efecto que sí existe. El valor mínimo está en `conocimiento/`.
-* **Pp y Ppk** (Pp and Ppk): Desempeño a largo plazo. Usan la desviación estándar total, no la de dentro del subgrupo.
+* **Pp**: Desempeño potencial a largo plazo. Compara el ancho de la especificación con la variación total, sin mirar el centrado.
+* **Ppk**: Desempeño real a largo plazo. Considera el centrado: es el menor entre el lado superior y el inferior, con la desviación estándar total, no la de dentro del subgrupo. El valor que se pide está en `conocimiento/`.
 * **Prueba t** (t-test): Compara una media con un objetivo, dos medias entre sí, o datos pareados antes y después.
 * **QFD**: Despliegue de la función de calidad, o Casa de la Calidad. Une necesidades del cliente con requisitos técnicos.
 * **RACI**: Matriz de roles: quién hace (R), quién responde (A), a quién se consulta (C) y a quién se informa (I).

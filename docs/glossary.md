@@ -22,13 +22,13 @@ Español: [glossary.es.md](glossary.es.md)
 * **Control chart** (Carta de control): A chart of data over time with control limits. It shows whether the process is stable.
 * **Control plan** (Plan de control): It says what is measured, how, how often, who is responsible and what to do if something goes out.
 * **Cp**: Potential capability. It compares the width of the specification with the within subgroup variation, ignoring centering.
-* **Cpk**: Actual short term capability. It considers centering. 1.33 or more is expected.
+* **Cpk**: Actual short term capability. It considers centering: it is the smaller of the upper side (USL minus the mean, divided by 3σ) and the lower side (the mean minus LSL, divided by 3σ), with the within subgroup σ. The value expected is in `conocimiento/`.
 * **CTQ**: Critical to quality. A measurable characteristic the customer sees as essential, with its specification.
 * **DFSS**: Design for Six Sigma. An approach to design new processes or products. DMADV is its most used method.
 * **DMADV**: Define, Measure, Analyze, Design and Verify. A method to design something new.
 * **DMAIC**: Define, Measure, Analyze, Improve and Control. A method to improve an existing process.
 * **DOE**: Design of experiments. It changes several factors at once to see their effect and interactions.
-* **DPMO**: Defects per million opportunities. The basis of the sigma level.
+* **DPMO**: Defects per million opportunities: defects divided by (units times opportunities per unit), times 1,000,000. The sigma level comes from it.
 * **DPU**: Defects per unit: defects divided by units inspected.
 * **FMEA** (AMEF): Failure mode and effects analysis. It rates severity, occurrence and detection to rank risks.
 * **Gage R&R**: A repeatability and reproducibility study of a continuous measurement system. The result falls in one of three zones: acceptable, conditional and not acceptable. The limits of each zone are in `conocimiento/`.
@@ -48,7 +48,8 @@ Español: [glossary.es.md](glossary.es.md)
 * **Pilot** (Piloto): A small scale test of the solution, with data, before rolling it out to the whole process.
 * **Poka-yoke**: A mistake proofing control that prevents or detects a defect on the spot.
 * **Power** (Potencia): The probability of detecting an effect that really exists. The minimum value is in `conocimiento/`.
-* **Pp and Ppk** (Pp y Ppk): Long term performance. They use the overall standard deviation, not the within subgroup one.
+* **Pp**: Potential performance, long term. It compares the width of the specification with the overall variation, ignoring centering.
+* **Ppk**: Actual performance, long term. It considers centering: it is the smaller of the upper and the lower side, with the overall standard deviation, not the within subgroup one. The value expected is in `conocimiento/`.
 * **Project charter** (Charter): The project document: problem, metric, goal, scope, team and schedule.
 * **Pugh matrix** (Matriz de Pugh): It compares alternatives against a reference using weighted criteria.
 * **p-value** (Valor p): The probability of a result this extreme if H0 were true. If it is below α, H0 is rejected.
@@ -61,7 +62,7 @@ Español: [glossary.es.md](glossary.es.md)
 * **RPN** (NPR): Risk priority number of the FMEA: severity times occurrence times detection.
 * **Sample size** (Tamaño de muestra): How much data is needed to detect a difference that matters with the desired power.
 * **Scope** (Alcance): What is in and what is out of the project. It is set in the charter.
-* **Sigma level** (Nivel sigma): A way to express process performance. Here it is reported short term, with a 1.5σ shift.
+* **Sigma level** (Nivel sigma): The long term Z of the process, taken from its DPMO, plus 1.5 to express it short term, as the `sigma` command does.
 * **SIPOC**: A high level map with suppliers, inputs, process, outputs and customers.
 * **Soft savings** (Ahorro suave): A benefit that does not lower spending by itself, such as freed time or avoided cost. It is not added to hard savings.
 * **Special cause** (Causa especial): Variation with an identifiable cause that is not a normal part of the process. The control chart flags it.
