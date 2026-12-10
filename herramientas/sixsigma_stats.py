@@ -2668,6 +2668,9 @@ def _correlacion_par(x: pd.Series, y: pd.Series) -> dict:
         lectura = (f"Hay correlación: {sentido}. Mira la gráfica antes de concluir, porque una curva o un dato "
                    "atípico también pueden dar este resultado. Significativo no es lo mismo que importante: "
                    "revisa r2")
+    elif (si_p or si_s) and exacto:
+        lectura = (f"No se puede concluir: con {n} filas solo una de las dos pruebas baja de p = {ALFA}. "
+                   "Junta más datos y mira la gráfica")
     elif si_p or si_s:
         lectura = ("Pearson y Spearman no coinciden: revisa la gráfica en busca de datos atípicos o de una "
                    "relación curva antes de concluir")
@@ -2714,6 +2717,13 @@ def _grafica_correlacion(df: pd.DataFrame, ruta: str) -> None:
             plt.close(fig)
 
 
+def _centrar(s: pd.Series) -> pd.Series:
+    """Subtracts a middle value of the column. A correlation does not change, and the variation of columns
+    with a huge offset (timestamps) or with one huge value is not lost to rounding."""
+    s = s.astype(int) if s.dtype == bool else s  # TRUE/FALSE columns cannot be subtracted
+    return s - s.sort_values().iloc[len(s) // 2]
+
+
 def cmd_correlacion(a):
     cols = list(a.col)
     if len(cols) < 2:
@@ -2732,9 +2742,7 @@ def cmd_correlacion(a):
     for c in cols:
         if df[c].max() == df[c].min():
             sys.exit(f"Error: la columna '{c}' no varía y no se puede correlacionar.{detalle_ignoradas()}")
-    # Subtracting the first value does not change a correlation and avoids losing the variation of
-    # columns with a huge offset, such as timestamps
-    calculo = df.apply(lambda s: s - s.iloc[0])
+    calculo = df.apply(_centrar)
     pares = [{"x": x, "y": y, **_correlacion_par(calculo[x], calculo[y])} for x, y in itertools.combinations(cols, 2)]
     res = {"tipo": "correlación de Pearson y Spearman", "n": n, "pares": pares}
     if len(cols) > 2:
@@ -2748,6 +2756,9 @@ def cmd_correlacion(a):
     if len(pares) > 1:
         avisos.append(f"Se probaron {len(pares)} pares sin corregir el valor p: alguno puede salir significativo "
                       "por azar. Una fila con un hueco en cualquier columna se quita de todos los pares")
+    if n >= 10 and any(abs(p["spearman_rho"]) == 1 for p in pares):
+        avisos.append("Con |rho| = 1 no se da el intervalo de Spearman, y su valor p aparece como 0 por la "
+                      "aproximación")
     if avisos:
         res["avisos"] = avisos
     res["nota"] = ("Correlación no es causa: para afirmar que una X cambia la Y hace falta un experimento o "

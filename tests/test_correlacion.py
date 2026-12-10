@@ -69,6 +69,7 @@ class Correlacion(unittest.TestCase):
         self.assertAlmostEqual(par["spearman_p"], 10 / 120, places=4)
         self.assertIsNone(par["spearman_ic95"])
         self.assertNotIn("Hay correlación", par["lectura"])
+        self.assertIn("No se puede concluir", par["lectura"])
 
     def test_three_and_four_rows_never_conclude(self):
         for x, y, p in (([1, 2, 3, 4], [5.0, 6.1, 6.9, 8.0], 2 / 24), ([1, 2, 3], [2, 4, 6], 2 / 6)):
@@ -122,6 +123,22 @@ class Correlacion(unittest.TestCase):
             png = self.dir / f"{len(columnas)}.png"
             self.resultado(columnas, "--grafica", str(png))
             self.assertEqual(png.read_bytes()[:4], b"\x89PNG")
+
+    def test_true_false_column(self):
+        defecto = ["FALSE"] * 6 + ["TRUE"] * 6
+        res = self.resultado({"temp": list(range(12)), "defecto": defecto})
+        esperado = stats.pearsonr(range(12), [0] * 6 + [1] * 6).statistic
+        self.assertAlmostEqual(res["pares"][0]["pearson_r"], esperado, places=4)
+
+    def test_one_huge_value_does_not_flatten_the_rest(self):
+        x, y = [10 ** 17] + list(range(1, 12)), list(range(1, 13))
+        par = self.resultado({"x": x, "y": y})["pares"][0]
+        self.assertAlmostEqual(par["spearman_rho"], stats.spearmanr(x, y).statistic, places=4)
+
+    def test_perfect_rank_correlation_explains_the_missing_interval(self):
+        res = self.resultado({"x": list(range(12)), "y": [v ** 3 for v in range(12)]})
+        self.assertIsNone(res["pares"][0]["spearman_ic95"])
+        self.assertTrue(any("|rho| = 1" in a for a in res["avisos"]))
 
     def test_plot_problems_keep_the_result(self):
         res = self.resultado({"x": X, "y": Y}, "--grafica", str(self.dir / "no" / "hay" / "g.png"))
