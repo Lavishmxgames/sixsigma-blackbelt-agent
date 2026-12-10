@@ -29,6 +29,15 @@ Español: [0003-real-projects-out-of-the-repository.es.md](0003-real-projects-ou
 * Set the Actions token to read only, and require approval of workflows for all external contributors
 * Use the GitHub no reply address for commits, because commit emails become public
 
+## Applied on 2026-12-10
+
+* The repository is public. `main` is protected: required pull request, the 6 checks, linear history, no force push and no deletion
+* Required approvals are set to 0 on purpose: the owner is the only code owner and cannot approve their own pull request. Code owner review stays a rule of the process, see `.github/CODEOWNERS` and ADR 0005, and the owner can still bypass the protection
+* Secret scanning with push protection, Dependabot alerts and security updates, and private vulnerability reporting are on
+* The Actions token is read only, and workflows of all external contributors need approval
+* Only squash merge is allowed, and the branch is deleted after the merge
+* Commits use the GitHub no reply address
+
 ## Consequences
 
 * The agent, its criteria and its tools can be public at any time without exposing company data
