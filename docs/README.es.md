@@ -4,6 +4,7 @@ English: [README.md](README.md)
 
 * [setup.es.md](setup.es.md): instalar las herramientas y empezar a trabajar con el agente
 * [vibecoding.es.md](vibecoding.es.md): trabajar un issue de principio a fin sin saber programar
+* [glossary.es.md](glossary.es.md): términos de Six Sigma en español e inglés
 * [work-batches.es.md](work-batches.es.md): cómo se agrupan y se toman los issues por tandas
 * [project-board.es.md](project-board.es.md): el tablero de GitHub, sus campos y cómo reconstruirlo
 * [agents-and-review.es.md](agents-and-review.es.md): roles de los agentes, cómo se trabaja y cómo se revisa
