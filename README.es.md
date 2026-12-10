@@ -42,4 +42,4 @@ Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de G
 
 ## Licencia
 
-* Propietaria, ver [LICENSE](LICENSE)
+* MIT, ver [LICENSE](LICENSE) y el [ADR 0006](docs/adr/0006-mit-license.es.md). La licencia cubre el código y los documentos, y nunca los datos de un proyecto de una empresa

@@ -42,4 +42,4 @@ An AI agent that works as a Six Sigma Black Belt for Green Belt projects. It run
 
 ## License
 
-* Proprietary, see [LICENSE](LICENSE)
+* MIT, see [LICENSE](LICENSE) and [ADR 0006](docs/adr/0006-mit-license.md). The license covers the code and the documents, and never the data of a company project
