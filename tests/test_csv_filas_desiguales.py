@@ -97,6 +97,14 @@ class LeerEnProceso(unittest.TestCase):
         # With the BOM kept, the quote is not seen as a quote and the header "x,1" would count as 2 fields.
         self.assert_error('\ufeff"x,1",g\n1,5,a\n2,b\n', 2, 3, 2)
 
+    def test_multiline_quoted_cell_counts_records_not_lines(self):
+        # The quoted cell takes file lines 3 and 4, so "3,a,EXTRA" is on file line 5 but it is record 4
+        # (row 4 for Excel and for filas_ignoradas, where row 1 is the header).
+        self.assert_error('x,g\n1,a\n2,"b\nc"\n3,a,EXTRA\n', 4, 3, 2)
+
+    def test_multiline_quoted_cell_in_the_first_row_is_valid(self):
+        self.assertEqual(list(self.leer_valido('x,g\n1,"a\nb"\n2,c\n')["x"]), [1, 2])
+
     def test_blank_line_as_first_data_row_is_not_an_error(self):
         self.assertEqual(list(self.leer_valido("x,g\n\n1,a\n2,b\n")["x"]), [1, 2])
 
