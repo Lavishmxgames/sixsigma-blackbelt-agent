@@ -11,7 +11,7 @@ English: [setup.md](setup.md)
 
 ## Iniciar sesión en GitHub
 
-El repositorio es privado. Acepta la invitación e inicia sesión antes de clonar, de una de estas formas:
+El repositorio es público, así que clonarlo no pide invitación. Para subir una rama debes ser colaborador o colaboradora: acepta la invitación e inicia sesión, de una de estas formas:
 
 * GitHub CLI: corre `gh auth login` y elige GitHub.com, HTTPS y el navegador
 * Git Credential Manager, incluido en Git for Windows: abre el navegador la primera vez que clonas

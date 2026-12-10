@@ -11,7 +11,7 @@ Español: [setup.es.md](setup.es.md)
 
 ## Sign in to GitHub
 
-The repository is private. Accept the invitation and sign in before cloning, in one of these ways:
+The repository is public, so cloning needs no invitation. To push a branch you must be a collaborator: accept the invitation and sign in, in one of these ways:
 
 * GitHub CLI: run `gh auth login` and choose GitHub.com, HTTPS and the web browser
 * Git Credential Manager, included in Git for Windows: it opens the browser the first time you clone
