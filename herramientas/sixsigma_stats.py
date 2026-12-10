@@ -2609,23 +2609,36 @@ def cmd_regresion(a):
                  "que coeficientes para ajustar la regresión y probarla.")
     medias_x, media_y = df[a.x].mean(), float(df[a.y].mean())
     xc = df[a.x] - medias_x
-    sin_variacion = [c for c in a.x if float(xc[c].abs().max()) == 0.0]
-    if sin_variacion or float((df[a.y] - media_y).abs().max()) == 0.0:
+    # max == min and not "centered values are 0": the mean of seven 23.45 is not exactly 23.45 in floating
+    # point, so the centered column holds noise and the solver fails.
+    sin_variacion = [c for c in a.x if float(df[c].max()) == float(df[c].min())]
+    if sin_variacion or float(df[a.y].max()) == float(df[a.y].min()):
         quien = ", ".join(f"'{c}'" for c in sin_variacion) if sin_variacion else f"'{a.y}'"
         sys.exit(f"Error: {quien} tiene todos los valores iguales: sin variación no se puede ajustar la regresión.")
+    # Collinear X: the singular values of the scaled matrix [1, xc / std]. A column that is a combination of the
+    # others leaves a singular value at the rounding noise of the data, which grows with abs(x) / std (Celsius
+    # near 1000 and its Fahrenheit column leave noise of 1e-13, far above machine precision).
     escalada = np.column_stack([np.ones(n), (xc / xc.std()).to_numpy(dtype=float)])
-    if np.linalg.matrix_rank(escalada) < k + 1:
+    sv = np.linalg.svd(escalada, compute_uv=False)
+    ruido = float((df[a.x].abs().max() / df[a.x].std()).max()) * np.finfo(float).eps
+    if sv[-1] / sv[0] <= max(1e-10, 100 * ruido):
         sys.exit("Error: las columnas X son colineales (una es combinación de las otras) y el modelo no se puede "
                  "ajustar. Quita una de las X repetidas o que dependen de otras.")
     centrado = sm.OLS(df[a.y] - media_y, sm.add_constant(xc, has_constant="add")).fit()
     pendientes = centrado.params[a.x]
     b0 = media_y + float(centrado.params["const"]) - float((medias_x * pendientes).sum())
     c = np.concatenate([[1.0], -medias_x.to_numpy(dtype=float)])
-    ee0 = math.sqrt(max(float(c @ centrado.cov_params().to_numpy() @ c), 0.0))
-    if ee0 > 0:
-        p0 = float(2 * stats.t.sf(abs(b0 / ee0), centrado.df_resid))
+    # Standard error of b0 from the pseudo inverse of the design (var = scale |c' P|^2), which keeps its
+    # precision with nearly collinear X better than c' Cov c.
+    v = c @ np.asarray(centrado.model.pinv_wexog)
+    ee0 = math.sqrt(max(float(centrado.scale) * float(v @ v), 0.0))
+    perfecto = float(centrado.ssr) <= 1e-24 * float(centrado.centered_tss)
+    if perfecto:
+        # A perfect fit has no error to build a t from, and the intercept of the centered fit is rounding noise.
+        # The intercept is different from 0 only when it is clearly away from 0 (x = 1, 2, 3 and y = 2, 4, 6 give 0).
+        p0 = 0.0 if abs(b0) > 1e-9 * max(float(df[a.y].abs().max()), 1e-300) else 1.0
     else:
-        p0 = 0.0  # a perfect fit has no error: the intercept is exact
+        p0 = float(2 * stats.t.sf(abs(b0 / ee0), centrado.df_resid)) if ee0 > 0 else 0.0
     terminos = [("const", b0, p0), *[(c_, float(pendientes[c_]), float(centrado.pvalues[c_])) for c_ in a.x]]
     valores = [v for _, cf, pv in terminos for v in (cf, pv)] + [centrado.rsquared, centrado.rsquared_adj,
                                                                    centrado.f_pvalue]
