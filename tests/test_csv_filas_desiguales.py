@@ -59,6 +59,28 @@ class CsvFilasDesiguales(unittest.TestCase):
         p = self.correr('x,g\n1,"a\n2,b\n3,a\n')
         self.assert_error_claro(p, "comillas")
 
+    def test_extra_column_in_the_first_data_row(self):
+        # pandas used to take the first column as the index and shift the data: "1,5,a" gave n=1, mean 5.0.
+        # The header has 2 columns and row 2 has 3.
+        p = self.correr("x,g\n1,5,a\n2,b\n3,a\n", cmd="resumen")
+        self.assert_error_claro(p, "fila 2", "3 columnas", "encabezado tiene 2")
+
+    def test_two_extra_columns_in_the_first_data_row(self):
+        p = self.correr("x,g\n1,5,0,a\n2,b\n", cmd="resumen")
+        self.assert_error_claro(p, "fila 2", "4 columnas", "encabezado tiene 2")
+
+    def test_first_data_row_extra_column_with_semicolon(self):
+        p = self.correr("x;g\n1;5;a\n2;b\n3;a\n")
+        self.assert_error_claro(p, "fila 2", "3 columnas", "encabezado tiene 2")
+
+    def test_first_data_row_extra_column_does_not_exit_with_zero(self):
+        # kappa used to finish with code 0 on shifted data.
+        ruta = Path(self.dir.name) / "k.csv"
+        ruta.write_text("parte,eval,res\n1,5,A,ok\n1,B,ok\n2,A,mal\n2,B,mal\n", encoding="utf-8")
+        p = subprocess.run([sys.executable, str(SCRIPT), "kappa", str(ruta), "--parte", "parte",
+                            "--evaluador", "eval", "--resultado", "res", "--json"], capture_output=True, text=True)
+        self.assert_error_claro(p, "fila 2", "4 columnas", "encabezado tiene 3")
+
     def test_same_message_in_every_command(self):
         p = self.correr("x,g\n1,a\n2,b,extra\n", cmd="resumen")
         self.assert_error_claro(p, "fila 3")
