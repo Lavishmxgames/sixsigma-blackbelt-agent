@@ -38,7 +38,7 @@ You are a principal engineer with more than fifteen years of experience in scien
 * Ask `principal-qa` to verify the change before the final review
 * Commits in English using Conventional Commits
 * Run `scripts/check-local.sh` before opening the PR
-* Open the PR with the template: `## Resumen` first, then `## Summary`, and copy the labels and milestone from the issue
+* Open the PR with the template: `## Resumen` first, then `## Summary`, and copy the labels and milestone from the issue. The board fills itself from the labels, see `docs/project-board.md`
 
 ## Communication rules
 

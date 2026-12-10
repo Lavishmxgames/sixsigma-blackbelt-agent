@@ -39,8 +39,8 @@ label "risk: company data" "7a1f5c" "Touches confidential project data, needs an
 
 milestone() { gh api "repos/$REPO/milestones" -f title="$1" -f description="$2" >/dev/null 2>&1 || true; }
 
-milestone "Phase 0 Definition" "Repository, CI, conventions and agent base"
-milestone "Phase 1 Green Belt onboarding" "Setup, guides and the owner's decisions"
-milestone "Phase 2 Statistics toolkit" "Statistical tools the checklists ask for"
-milestone "Phase 3 Learning material" "Example project and templates"
-milestone "Phase 4 Integrations" "Notion and other tools"
+milestone "Phase 0: Definition" "Repository, CI, conventions and agent base"
+milestone "Phase 1: Green Belt onboarding" "Setup, guides and the owner's decisions"
+milestone "Phase 2: Statistics toolkit" "Statistical tools the checklists ask for"
+milestone "Phase 3: Learning material" "Example project and templates"
+milestone "Phase 4: Integrations" "Notion and other tools"

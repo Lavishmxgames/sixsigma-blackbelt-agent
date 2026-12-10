@@ -47,3 +47,8 @@ English: [work-batches.md](work-batches.md)
 
 * Un issue nuevo se etiqueta en un día hábil y se asigna a una tanda
 * Sin línea de bloqueo no está listo y se queda en `tanda: backlog`
+
+## El tablero
+
+* Un GitHub Project privado muestra los issues y pull requests abiertos con los campos Tanda, Carril y Tamaño
+* Las etiquetas mandan: el tablero se llena a partir de ellas, ver [project-board.es.md](project-board.es.md)
