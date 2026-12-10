@@ -209,6 +209,13 @@ class RevisionDeLaPrimeraRonda(Base):
                 filas = "a,b,y\n" + "".join(f"{i},{v},{2 * i + 3}\n" for i, v in enumerate(b, 1))
                 self.assert_only_a_counts(filas, 3.0, 2.0)
 
+    def test_perfect_fit_with_a_large_base_and_small_steps(self):
+        b = (4, 3, 9, 11, 8, 5, 2, 12, 1, 10, 7, 6)
+        for base, paso in ((1000, 0.001), (250, 0.001), (10000, 0.01)):
+            with self.subTest(base=base, paso=paso):
+                filas = "a,b,y\n" + "".join(f"{i},{v},{base + paso * i:.3f}\n" for i, v in enumerate(b, 1))
+                self.assert_only_a_counts(filas, float(base), paso)
+
     def test_intercept_error_with_a_pseudo_inverse_matches_the_raw_fit(self):
         rng = np.random.default_rng(12)
         a, b = rng.uniform(0, 10, 30), rng.uniform(20, 30, 30)

@@ -2632,7 +2632,11 @@ def cmd_regresion(a):
     # precision with nearly collinear X better than c' Cov c.
     v = c @ np.asarray(centrado.model.pinv_wexog)
     ee0 = math.sqrt(max(float(centrado.scale) * float(v @ v), 0.0))
-    perfecto = float(centrado.ssr) <= 1e-24 * float(centrado.centered_tss)
+    # Residuals that are only rounding. With a large base and small steps (y = 1000 + 0.001 a) the rounding of
+    # y itself is far above a share of its spread, so there is also a floor of 64 steps of the largest y. It is
+    # the criterion of normalidad_residuos, so both outputs agree on what a perfect fit is.
+    piso = 64 * float(np.spacing(float(df[a.y].abs().max())))
+    perfecto = float(centrado.resid.abs().max()) <= max(1e-9 * float((df[a.y] - media_y).abs().max()), piso)
     if perfecto:
         # A perfect fit has no error to build a t from, and the intercept of the centered fit is rounding noise.
         # The intercept is different from 0 only when it is clearly away from 0 (x = 1, 2, 3 and y = 2, 4, 6 give 0).
@@ -2642,7 +2646,7 @@ def cmd_regresion(a):
     if perfecto:
         # Same for the slopes: their t is noise over noise (a zero slope came out significant, or nan). An X
         # counts when its part of y, slope times spread of x, is clearly away from 0.
-        p_x = {c_: 0.0 if abs(float(pendientes[c_])) * float(df[c_].std()) > 1e-9 * float(df[a.y].std()) else 1.0
+        p_x = {c_: 0.0 if abs(float(pendientes[c_])) * float(df[c_].std()) > max(1e-9 * float(df[a.y].std()), piso) else 1.0
                for c_ in a.x}
     else:
         p_x = {c_: float(centrado.pvalues[c_]) for c_ in a.x}
