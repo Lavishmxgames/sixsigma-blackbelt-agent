@@ -2000,6 +2000,9 @@ def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alter
                           "5 esperados: el valor p de z puede ser optimista. Confírmalo con --metodo fisher.")
     ee = math.sqrt(p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2)
     bajo, alto = _ic_normal_prop(p1 - p2, ee, alfa, alternativa)
+    # Without variation (0 events or only events in both groups) the Wald standard error is 0 and the interval
+    # would collapse to a zero width [0, 0]: it is not estimable and is shown as such.
+    ic_estimable = ee > 0
     if min(x1, n1 - x1, x2, n2 - x2) < PROP_MIN_ESPERADO:
         avisos.append("El intervalo de la diferencia es normal (Wald) y algún grupo tiene menos de 5 "
                       "éxitos o 5 fallos observados: no es confiable. Con pocos datos apóyate en el valor p de Fisher (--metodo fisher).")
@@ -2012,7 +2015,9 @@ def prueba_2_proporciones(x1: int, n1: int, x2: int, n2: int, alfa: float, alter
            "grupos": {g1: {"n": n1, "eventos": x1, "proporcion": r(p1, 6)},
                       g2: {"n": n2, "eventos": x2, "proporcion": r(p2, 6)}},
            "diferencia": r(p1 - p2, 6), "metodo_intervalo": "normal (Wald, error estándar no agrupado)",
-           "intervalo_confianza_diferencia": _texto_ic(bajo, alto, 1 - alfa, False),
+           "intervalo_confianza_diferencia": (_texto_ic(bajo, alto, 1 - alfa, False) if ic_estimable else
+                                              {"nivel_confianza": r(1 - alfa, 4), "inferior": None, "superior": None,
+                                               "nota": "no estimable: no hay variación en ninguno de los dos grupos"}),
            "estadistico_z": r(estadistico, 4), "p": r_p(p, alfa), "decision": decision(p, alfa)}
     if odds is not None:
         res["razon_de_momios"] = r(odds, 4) if math.isfinite(odds) else "no definida o infinita"

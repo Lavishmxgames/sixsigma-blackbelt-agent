@@ -254,6 +254,19 @@ class TestDosProporciones(unittest.TestCase):
         self.assertAlmostEqual(res["p"], 1.0)
 
 
+    def test_interval_of_the_difference_is_not_estimable_without_events(self):
+        # 0/10 vs 0/12: the unpooled standard error is 0, so the Wald interval would be [0, 0]
+        res = ss.cmd_prueba_proporciones(args(eventos=0, n=10, eventos2=0, n2=12))
+        ic = res["intervalo_confianza_diferencia"]
+        self.assertIsNone(ic["inferior"])
+        self.assertIsNone(ic["superior"])
+        self.assertIn("no estimable", ic["nota"])
+        self.assertIn("advertencias", res)  # the existing warning about few observed counts stays
+        # with some variation the interval is still reported
+        res = ss.cmd_prueba_proporciones(args(eventos=0, n=10, eventos2=3, n2=12))
+        self.assertIsNotNone(res["intervalo_confianza_diferencia"]["inferior"])
+
+
 class TestEntradas(unittest.TestCase):
     def test_errors_are_clear_and_in_spanish(self):
         self.assertIn("más eventos", error(eventos=11, n=10, p0=0.5))
