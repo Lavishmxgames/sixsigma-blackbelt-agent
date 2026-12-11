@@ -28,6 +28,7 @@
 * Fuera:
 
 ## Equipo
+<!-- Aquí va toda persona que aparece como columna del RACI, también el Black Belt y Finanzas, con un % de dedicación pequeño si solo apoyan. El Champion y el dueño del proceso van en la tabla de arriba y se repiten aquí solo si dedican tiempo al proyecto. -->
 | Nombre | Rol | % dedicación |
 |---|---|---|
 
