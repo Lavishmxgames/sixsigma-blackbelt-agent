@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros y reporte final, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
+Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros, reporte final y acta de cierre y entrega, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
 
 | Campo | Valor |
 |---|---|
@@ -40,4 +40,6 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 
 ## Pendientes
 * [ ] Probar el paro automático por temperatura: hay 3 lecturas sobre 62 °C en `datos/control.csv` sin registro de paro
-* [ ] Las mejoras a las plantillas están en los issues #125 a #132. No se cambió ninguna plantilla en este ejemplo
+* [ ] Recalcular el Ppk con 100 piezas en septiembre de 2026
+* [ ] Medir las quejas del cliente por tapas que no sellan
+* [ ] Las mejoras a las plantillas están en los issues #125 a #132. Al llenar el ejemplo no se cambió ninguna plantilla; la del acta de cierre (#132) se agregó después

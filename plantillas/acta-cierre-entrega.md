@@ -2,7 +2,7 @@
 
 Proyecto: ______  Green Belt: ______  Champion: ______  Dueño del proceso: ______  Fecha: ______
 
-Los valores marcados (EJEMPLO) son inventados: bórralos y pon los tuyos. Esta acta es la entrega formal al dueño del proceso (C6 del checklist de Control): sin ella, el proyecto no se cierra.
+Esta acta es la entrega formal al dueño del proceso (C6 del checklist de Control).
 
 * Los enlaces a otras plantillas valen dentro de `plantillas/`. Al copiar esta plantilla a tu proyecto, cambia cada enlace al nombre que tenga ese entregable en tu carpeta (ver la tabla de nombres en [proyectos/README.md](../proyectos/README.md)).
 

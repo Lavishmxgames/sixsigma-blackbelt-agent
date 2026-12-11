@@ -29,11 +29,13 @@ class ActaDeCierre(unittest.TestCase):
     def test_the_final_report_links_to_it(self):
         self.assertIn("](acta-cierre-entrega.md)", REPORTE.read_text(encoding="utf-8"))
 
+    @unittest.skipUnless(EJEMPLO.is_dir(), "the practice export removes the example")
     def test_the_naming_table_lists_it_with_an_existing_example_file(self):
         fila = re.search(r"\| `acta-cierre-entrega.md` \| `([^`]+)` \|", README.read_text(encoding="utf-8"))
         self.assertIsNotNone(fila)
         self.assertTrue((EJEMPLO / fila.group(1)).is_file())
 
+    @unittest.skipUnless(EJEMPLO.is_dir(), "the practice export removes the example")
     def test_the_example_is_filled_and_says_its_signatures_are_not_real(self):
         texto = (EJEMPLO / "c4-acta-cierre-entrega.md").read_text(encoding="utf-8")
         self.assertIn("firmas del final son de ejemplo", texto)
@@ -41,6 +43,17 @@ class ActaDeCierre(unittest.TestCase):
         final = (EJEMPLO / "c3-reporte-final.md").read_text(encoding="utf-8")
         self.assertIn("](c4-acta-cierre-entrega.md)", final)
         self.assertNotIn("pendiente de adjuntar", final)
+
+    @unittest.skipUnless(EJEMPLO.is_dir(), "the practice export removes the example")
+    def test_every_open_item_of_the_example_has_owner_and_date(self):
+        texto = (EJEMPLO / "c4-acta-cierre-entrega.md").read_text(encoding="utf-8")
+        seccion = texto[texto.index("## 4."):texto.index("## 5.")]
+        filas = [l.strip().strip("|").split("|") for l in seccion.splitlines() if l.startswith("|")][2:]
+        self.assertTrue(filas)
+        for fila in filas:
+            pendiente, responsable, fecha = (c.strip() for c in fila)
+            self.assertTrue(pendiente and responsable)
+            self.assertRegex(fecha, r"^\d{4}-\d{2}-\d{2}")
 
 
 if __name__ == "__main__":
