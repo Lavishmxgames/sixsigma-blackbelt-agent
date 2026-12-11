@@ -29,6 +29,7 @@ Las plantillas de `plantillas/` se enlazan entre sí con su nombre corto. Al cop
 | `plan-de-control.md` | `c1-plan-de-control.md` |
 | `calculo-ahorros.md` | `c2-calculo-ahorros.md` |
 | `reporte-final.md` | `c3-reporte-final.md` |
+| `acta-cierre-entrega.md` | `c4-acta-cierre-entrega.md` |
 
 Ejemplo: en `reporte-final.md` el enlace `[plan-de-control.md](plan-de-control.md)` pasa a `[c1-plan-de-control.md](c1-plan-de-control.md)`.
 
@@ -37,7 +38,7 @@ Ejemplo: en `reporte-final.md` el enlace `[plan-de-control.md](plan-de-control.m
 * `proyectos/ejemplo-dmaic/` es un proyecto DMAIC completo con datos inventados, para practicar análisis y revisiones de tollgate
 * Empieza por su `LEEME.md`
 * Para practicar, sigue el paso 5 de ese `LEEME.md`: exporta el repositorio a una carpeta temporal y trabaja ahí, nunca dentro de `ejemplo-dmaic/` en el repositorio
-* `proyectos/ejemplo-plantillas-nuevas/` es el mismo caso llenado con las plantillas de acta, RACI, plan de piloto, plan de control, ahorros y reporte final. Sirve para ver cómo se encadenan; empieza por su `estado.md` y `NOTAS-DE-LLENADO.md`
+* `proyectos/ejemplo-plantillas-nuevas/` es el mismo caso llenado con las plantillas de charter, RACI, plan de piloto, plan de control, ahorros, reporte final y acta de cierre y entrega. Sirve para ver cómo se encadenan; empieza por su `estado.md` y `NOTAS-DE-LLENADO.md`
 * Tampoco trabajes dentro de `ejemplo-plantillas-nuevas/`: copia lo que necesites a una carpeta nueva
 
 ## Respaldo y revisión
