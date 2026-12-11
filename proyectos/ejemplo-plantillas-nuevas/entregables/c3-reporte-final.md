@@ -26,9 +26,14 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 * Scrap: 4.0 %, DPMO 40 000, nivel sigma 3.25 (`sigma`)
 * Datos: `datos/gage-rr.csv` y `datos/linea-base.csv`
 
-## 5. Causas raíz verificadas
-* Temperatura del molde de M3. ANOVA del peso por máquina: M3 está 0.1964 g sobre M1 (p = 4.065e-28). ANOVA de la temperatura: M3 en 67.65 °C contra un setpoint de 60 °C (el valor p = 4.185e-55 compara las tres máquinas entre sí). Regresión del peso contra la temperatura: 0.026 g por grado, R² = 0.7269 y residuos normales. La temperatura se puede controlar
-* El ajuste de presión del turno vespertino no es una causa verificada: se apoyó en la opinión del supervisor. La prueba t del peso por turno (`prueba-t`) da p = 0.905 y Mann-Whitney p = 0.8051 (la normalidad por turno no se cumple): no hay evidencia de que el peso cambie con el turno
+## 5. Causas raíz: verificadas y no verificadas
+| Causa | Prueba | Valor p o R² | Verificada (sí o no) | Efecto práctico |
+|---|---|---|---|---|
+| Temperatura del molde de M3 | ANOVA del peso por máquina y regresión del peso contra la temperatura (residuos normales) | p = 4.065e-28 (peso por máquina), R² = 0.7269 | Sí | M3 pesa 0.1964 g más que M1 y cada grado suma 0.026 g. La temperatura se puede controlar |
+| Ajuste de presión del turno vespertino | `prueba-t` del peso por turno y Mann-Whitney (la normalidad por turno no se cumple) | p = 0.905 (t) y p = 0.8051 (Mann-Whitney) | No: se apoyó en la opinión del supervisor y los datos no la respaldan | Ninguno demostrado: no hay evidencia de que el peso cambie con el turno |
+
+* ANOVA de la temperatura: M3 en 67.65 °C contra un setpoint de 60 °C (el valor p = 4.185e-55 compara las tres máquinas entre sí)
+* La causa en "No" se queda en la tabla y no se usa para justificar la solución: ver la sección 6
 * Datos: `datos/estratificado.csv`. Las causas vienen del [Ishikawa y la matriz causa y efecto del ejemplo](../../ejemplo-dmaic/entregables/a1-ishikawa-causas.md)
 
 ## 6. Solución
