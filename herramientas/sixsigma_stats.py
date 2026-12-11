@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime
 import itertools
 import json
 import math
@@ -28,7 +29,13 @@ ALFA = 0.05
 def leer(ruta: str) -> pd.DataFrame:
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
-        df = pd.read_excel(p)
+        try:
+            df = pd.read_excel(p)
+        except ImportError:  # the old .xls format needs a reader that requirements.txt does not install
+            if p.suffix.lower() != ".xls":  # a missing openpyxl is an installation problem, not an old file
+                raise
+            sys.exit(f"Error: no se puede leer '{p.name}': el formato .xls antiguo no está soportado. Ábrelo en "
+                     f"Excel y usa Guardar como > Libro de Excel (.xlsx) o CSV UTF-8.")
         if df.empty:
             sys.exit(f"Error: '{p.name}' no tiene filas de datos (solo el encabezado o nada). "
                      f"Agrega las mediciones y guarda el archivo de nuevo.")
@@ -1004,7 +1011,12 @@ def capacidad_percentiles(a):
 
 
 def cmd_sigma(a):
+    if a.unidades < 1 or a.oportunidades < 1:
+        sys.exit("Error: --unidades y --oportunidades deben ser 1 o más.")
     oportunidades = a.unidades * a.oportunidades
+    if not 0 <= a.defectos <= oportunidades:
+        sys.exit(f"Error: --defectos debe estar entre 0 y {oportunidades} (unidades por oportunidades). Si una "
+                 f"unidad puede tener varios defectos, indica cuántas oportunidades tiene con --oportunidades.")
     dpmo = a.defectos / oportunidades * 1e6
     rendimiento = 1 - a.defectos / oportunidades
     z_lp = stats.norm.ppf(rendimiento) if 0 < rendimiento < 1 else float("inf")
@@ -2418,11 +2430,20 @@ def cmd_tamano_muestra(a):
     return res
 
 
+def categoria(valor):
+    """A date or time used as a category becomes text, so it can be a JSON key and prints readably."""
+    if pd.isna(valor) or not isinstance(valor, (datetime.date, datetime.time, datetime.timedelta)):
+        return valor
+    if isinstance(valor, datetime.datetime) and valor.time() == datetime.time():
+        return valor.date().isoformat()
+    return str(valor)
+
+
 def cmd_chi2(a):
     df = leer(a.archivo)
     exigir_columnas(df, a.fila, a.columna)
     registrar_vacias(df, [a.fila, a.columna])  # crosstab drops a row with an empty cell without a word
-    tabla = pd.crosstab(df[a.fila], df[a.columna])
+    tabla = pd.crosstab(df[a.fila].map(categoria), df[a.columna].map(categoria))
     chi, p, gl, esperados = stats.chi2_contingency(tabla)
     res = {"tipo": "chi-cuadrada de independencia", "H0": f"'{a.fila}' y '{a.columna}' son independientes",
            "tabla_observada": tabla.to_dict(), "chi2": r(chi), "gl": int(gl), "p": r_p(p), "decision": decision(p)}
@@ -2753,6 +2774,193 @@ def cmd_regresion(a):
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
         res["correlacion_pearson"] = {"r": r(rr), "p": r_p(pr)}
+    return res
+
+
+# ---------------------------------------------------- Binary logistic regression
+# References:
+# * Maximum likelihood logit, Wald tests and likelihood ratio test: Hosmer, Lemeshow and Sturdivant,
+#   Applied Logistic Regression, 3rd ed., chapters 1 to 3. Fitted with statsmodels.
+# * Separation (no finite estimates exist): Albert and Anderson, Biometrika 71(1), 1984, pp. 1-10; found
+#   here with the linear program of Konis (2007).
+# * Fewer than 10 events of the rarer result per variable: Peduzzi et al., J. Clin. Epidemiol. 49(12), 1996.
+EVENTOS_POR_VARIABLE = 10
+VIF_ALTO = 5
+
+
+def _hay_separacion(diseno: np.ndarray, es_exito: np.ndarray) -> bool:
+    """True when some line through the X leaves every success on one side and every failure on the other,
+    ties on the line allowed (complete or quasi complete separation)."""
+    from scipy import optimize
+    con_signo = diseno * np.where(es_exito, 1.0, -1.0)[:, None]
+    mejor = optimize.linprog(-con_signo.sum(axis=0), A_ub=-con_signo, b_ub=np.zeros(len(con_signo)),
+                             bounds=[(-1, 1)] * diseno.shape[1], method="highs")
+    return bool(mejor.success and -mejor.fun > 1e-6)
+
+
+def _momios(x: float) -> float | None:
+    """exp(x) with 4 significant figures, or more so that a ratio different from 1 never reads as 1.
+    None when it is too large or too small to be a number worth showing (never 0)."""
+    if abs(x) >= 700:
+        return None
+    valor, cifras = math.exp(x), 4
+    while cifras < 15 and x != 0 and float(f"{valor:.{cifras}g}") == 1:
+        cifras += 1
+    return float(f"{valor:.{cifras}g}")
+
+
+def _lectura_momios(x: str, exito: str, b: float, bajo: float, alto: float, desv: float, p_rv: float) -> str:
+    """The likelihood ratio p decides whether there is evidence. The Wald interval fails when the effect is very
+    strong (Hauck and Donner, JASA 72, 1977), so a disagreement is said and not hidden."""
+    hay_rv, hay_wald = p_rv < ALFA, not bajo <= 0 <= alto
+    if not hay_rv and not hay_wald:
+        return (f"'{x}': sin evidencia de que cambie las posibilidades de '{exito}' (p de razón de verosimilitud "
+                f"{r_p(p_rv)} y el intervalo de la razón de momios incluye 1)")
+    if hay_rv != hay_wald:
+        quien = "sí" if hay_rv else "no"
+        return (f"'{x}': las dos pruebas no coinciden: la de razón de verosimilitud (p {r_p(p_rv)}) {quien} da "
+                "evidencia y el intervalo de Wald dice lo contrario. Manda la de razón de verosimilitud; no "
+                "confíes en el tamaño de la razón de momios ni en su intervalo. Pasa con efectos muy fuertes o "
+                "pocos datos: junta más")
+    efecto = "suben" if b > 0 else "bajan"
+    inicio = f"'{x}': las posibilidades (momios) de '{exito}' {efecto} cuando sube, con las otras X fijas"
+    por_unidad = _momios(b)
+    if por_unidad is not None and 0.001 <= por_unidad <= 1000 and abs(b) >= 0.01:
+        detalle = f"por cada unidad más se multiplican por {por_unidad}"
+    else:
+        por_desv = _momios(b * desv)
+        cuanto = por_desv if por_desv is not None else "un número fuera de escala"
+        detalle = (f"la unidad de la X no da un número legible; por cada desviación estándar más ({r_sig(desv, 3)}) "
+                   f"se multiplican por {cuanto}. Conviene cambiar la unidad de la X")
+    return f"{inicio}: {detalle}. Momios no es lo mismo que probabilidad"
+
+
+def cmd_regresion_logistica(a):
+    import warnings
+
+    import statsmodels.api as sm
+    if len(set(a.x)) < len(a.x) or a.y in a.x:
+        sys.exit("Error: --x repite una columna o incluye la de --y.")
+    df = leer(a.archivo)
+    exigir_columnas(df, a.y, *a.x)
+    registrar_vacias(df, [a.y])
+    datos = df[a.x].apply(numerico)
+    datos[a.y] = df[a.y].map(etiqueta, na_action="ignore")
+    sin_numeros = [c for c in a.x if datos[c].notna().sum() == 0]
+    if sin_numeros:
+        sys.exit(f"Error: {', '.join(repr(c) for c in sin_numeros)} no tiene números. Las X deben ser numéricas; "
+                 f"para una X con categorías usa chi2 o prueba-proporciones.{detalle_ignoradas()}")
+    datos = datos.dropna()
+    n, k = len(datos), len(a.x)
+    niveles = sorted(datos[a.y].unique())
+    if len(niveles) != 2:
+        sys.exit(f"Error: '{a.y}' debe tener exactamente 2 resultados distintos y tiene {len(niveles)} "
+                 f"({niveles[:10]}). Revisa mayúsculas y espacios.{detalle_ignoradas()}")
+    if a.exito is None and niveles != ["0", "1"]:
+        sys.exit(f"Error: indica con --exito cuál resultado se modela, por ejemplo el defecto. Valores: {niveles}.")
+    exito = "1" if a.exito is None else etiqueta(a.exito)
+    if exito not in niveles:
+        sys.exit(f"Error: --exito '{exito}' no aparece en '{a.y}'. Valores encontrados: {niveles}.")
+    es_exito = (datos[a.y] == exito).to_numpy()
+    if n <= k + 1:
+        sys.exit(f"Error: hay {n} datos completos y el modelo tiene {k + 1} coeficientes: se necesitan más datos.")
+    x = datos[a.x].astype(float)
+    constantes = [c for c in a.x if float(x[c].max()) == float(x[c].min())]
+    if constantes:
+        sys.exit(f"Error: {', '.join(repr(c) for c in constantes)} tiene todos los valores iguales: sin "
+                 "variación no se puede ajustar el modelo.")
+    # Fitted on standardized X and brought back: large values that vary little do not break the solver
+    medias, desv = x.mean().to_numpy(), x.std().to_numpy()
+    z = (x.to_numpy() - medias) / desv
+    diseno = np.column_stack([np.ones(n), z])
+    sv = np.linalg.svd(diseno, compute_uv=False)
+    ruido = float(np.max(x.abs().max().to_numpy() / desv)) * np.finfo(float).eps
+    if sv[-1] / sv[0] <= max(1e-10, 100 * ruido):
+        sys.exit("Error: las columnas X son colineales (una es combinación de las otras) y el modelo no se puede "
+                 "ajustar. Quita una.")
+    if _hay_separacion(diseno, es_exito):
+        sys.exit("Error: hay separación: las X separan los dos resultados sin error (o casi, con empates solo en "
+                 "la frontera). La regresión logística no tiene coeficientes finitos en ese caso. Mira los datos: "
+                 "puede ser una causa muy fuerte, una X que se midió después del resultado o pocos datos. Junta "
+                 "más datos cerca de la frontera.")
+    no_converge = "Error: el modelo no convergió con estos datos. Revisa valores atípicos y junta más datos."
+
+    def ajustar(matriz):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                m = sm.Logit(es_exito.astype(float), matriz).fit(method="newton", maxiter=100, disp=0)
+                if not m.mle_retvals["converged"] or not np.isfinite(m.cov_params()).all():
+                    sys.exit(no_converge)
+        except np.linalg.LinAlgError:
+            sys.exit(no_converge)
+        return m
+
+    modelo = ajustar(diseno)
+    # Likelihood ratio test of each X: the model against the same model without it
+    p_rv = [float(stats.chi2.sf(max(2 * (modelo.llf - ajustar(np.delete(diseno, j, axis=1)).llf), 0), 1))
+            for j in range(1, k + 1)]
+    # Back to the original scale: b_j = bz_j / s_j and b0 = bz0 - sum(bz_j m_j / s_j)
+    cambio = np.diag(np.concatenate([[1.0], 1 / desv]))
+    cambio[0, 1:] = -medias / desv
+    coefs = cambio @ modelo.params
+    errores = np.sqrt(np.diag(cambio @ modelo.cov_params() @ cambio.T))
+    critico = float(stats.norm.ppf(1 - ALFA / 2))
+    coeficientes, momios, lecturas, dudosas = [], [], [], []
+    for j, (nombre, b, ee) in enumerate(zip(["const", *a.x], coefs, errores)):
+        valor_p = float(2 * stats.norm.sf(abs(b / ee)))
+        fila = {"termino": nombre, "coef": r_sig(float(b), 10), "error_estandar": r_sig(float(ee)),
+                "z": r(b / ee), "p": r_p(valor_p)}
+        if nombre == "const":
+            fila["significativo"] = bool(valor_p < ALFA)
+        else:
+            rv, s = p_rv[j - 1], float(desv[j - 1])
+            fila["p_razon_de_verosimilitud"] = r_p(rv)
+            fila["significativo"] = bool(rv < ALFA)
+            bajo, alto = float(b - critico * ee), float(b + critico * ee)
+            momios.append({"variable": nombre, "razon_de_momios": _momios(float(b)), "ic95_bajo": _momios(bajo),
+                           "ic95_alto": _momios(alto), "desviacion_estandar_de_x": r_sig(s, 4),
+                           "razon_de_momios_por_desviacion_estandar": _momios(float(b) * s)})
+            lecturas.append(_lectura_momios(nombre, exito, float(b), bajo, alto, s, rv))
+            if (rv < ALFA) != (not bajo <= 0 <= alto):
+                dudosas.append(f"'{nombre}'")
+        coeficientes.append(fila)
+
+    predicho = modelo.predict(diseno) >= 0.5
+    vp, fn = int((es_exito & predicho).sum()), int((es_exito & ~predicho).sum())
+    fp, vn = int((~es_exito & predicho).sum()), int((~es_exito & ~predicho).sum())
+    eventos = int(es_exito.sum())
+
+    avisos = []
+    if dudosas:
+        avisos.append(f"La prueba de Wald y la de razón de verosimilitud no coinciden en {', '.join(dudosas)}: usa "
+                      "la de razón de verosimilitud y no confíes en el intervalo.")
+    menos_frecuente = min(eventos, n - eventos)
+    if menos_frecuente < EVENTOS_POR_VARIABLE * k:
+        avisos.append(f"Pocos eventos por variable: el resultado menos frecuente aparece {menos_frecuente} veces y "
+                      f"hay {k} X. Con menos de {EVENTOS_POR_VARIABLE} por variable los coeficientes y los "
+                      "intervalos no son confiables.")
+    if k > 1:
+        vif = np.diag(np.linalg.inv(np.corrcoef(z, rowvar=False)))
+        altas = [f"'{c}' (VIF {v:.3g})" for c, v in zip(a.x, vif) if v > VIF_ALTO]
+        if altas:
+            avisos.append(f"Variables colineales: {', '.join(altas)}. Sus coeficientes son inestables y no se "
+                          "pueden leer por separado.")
+
+    ecuacion = f"{r_sig(float(coefs[0]), 10)}" + "".join(f" + {r_sig(float(b), 10)}·{c}" for c, b in zip(a.x, coefs[1:]))
+    res = {"tipo": "regresión logística binaria", "n": n, "evento_modelado": f"{a.y} = {exito}", "eventos": eventos,
+           "ecuacion": f"ln(p / (1 - p)) = {ecuacion}",
+           "p_modelo": r_p(float(modelo.llr_pvalue)), "chi2_razon_de_verosimilitud": r(modelo.llr),
+           "pseudo_R2_McFadden": r(modelo.prsquared), "log_verosimilitud": r(modelo.llf),
+           "coeficientes": coeficientes, "razones_de_momios": momios, "lectura": lecturas,
+           "tabla_de_clasificacion": {
+               "corte": 0.5, "evento_predicho_evento": vp, "evento_predicho_no_evento": fn,
+               "no_evento_predicho_evento": fp, "no_evento_predicho_no_evento": vn,
+               "aciertos_pct": r(100 * (vp + vn) / n, 1), "sensibilidad_pct": r(100 * vp / eventos, 1),
+               "especificidad_pct": r(100 * vn / (n - eventos), 1),
+               "aciertos_sin_modelo_pct": r(100 * max(eventos, n - eventos) / n, 1)}}
+    if avisos:
+        res["advertencias"] = avisos
     return res
 
 
@@ -3707,6 +3915,9 @@ def main():
     s.add_argument("--grafica", help="Ruta PNG de salida con la dispersión")
     s = nuevo("regresion", cmd_regresion, "Regresión lineal")
     s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
+    s = nuevo("regresion-logistica", cmd_regresion_logistica, "Regresión logística binaria (Y de 2 resultados)")
+    s.add_argument("--y", required=True); s.add_argument("--x", nargs="+", required=True)
+    s.add_argument("--exito", help="Resultado que se modela; no hace falta si la Y es 1 y 0")
     s = nuevo("carta-p", cmd_carta_p, "Carta de control p (proporción de defectuosos, tamaño variable)")
     s.add_argument("--defectuosos", required=True, help="Columna con el número de piezas defectuosas por muestra")
     s.add_argument("--tamano", required=True, help="Columna con el número de piezas inspeccionadas por muestra")
