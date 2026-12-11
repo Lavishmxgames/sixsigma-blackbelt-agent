@@ -288,7 +288,13 @@ def detalle_ignoradas(maximo: int = 5) -> str:
             + (f"; y {resto} más" if resto > 0 else "") + ".")
 
 
-def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
+def sin_variacion(valores, escala) -> bool:
+    """True when the values are equal up to the rounding of numbers of the size of `escala`."""
+    return float(np.ptp(valores)) <= 4 * np.spacing(float(np.max(np.abs(escala))))
+
+
+def columna(df: pd.DataFrame, nombre: str, minimo: int = 2) -> pd.Series:
+    """Numbers of a column. Stops with fewer than `minimo`: with no data a chart was called stable."""
     if nombre not in df.columns:
         sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
     # "inf" is dropped like a blank, with the same warning below.
@@ -296,7 +302,11 @@ def columna(df: pd.DataFrame, nombre: str) -> pd.Series:
     faltantes = int(s.isna().sum())
     if faltantes:
         print(f"Aviso: {faltantes} valores vacíos, no numéricos o infinitos en '{nombre}' se ignoraron.", file=sys.stderr)
-    return s.dropna()
+    s = s.dropna()
+    if len(s) < minimo:
+        sys.exit(f"Error: la columna '{nombre}' tiene {len(s)} número(s) y este cálculo necesita al menos {minimo}. "
+                 f"Revisa que sea la columna de mediciones y que estén escritas como números.{detalle_ignoradas()}")
+    return s
 
 
 def r(x, n=4):
@@ -475,7 +485,7 @@ def normalidad_residuos(residuos, y, grupos: bool = False) -> dict:
 
 # ------------------------------------------------------------------ comandos
 def cmd_resumen(a):
-    x = columna(leer(a.archivo), a.col)
+    x = columna(leer(a.archivo), a.col, minimo=1)  # describing one value is not a conclusion
     q1, q3 = np.percentile(x, [25, 75])
     return {"n": int(len(x)), "media": r(x.mean()), "desv_est": r(x.std(ddof=1)),
             "minimo": r(x.min()), "Q1": r(q1), "mediana": r(x.median()), "Q3": r(q3),
@@ -484,7 +494,7 @@ def cmd_resumen(a):
 
 
 def cmd_normalidad(a):
-    x = columna(leer(a.archivo), a.col)
+    x = columna(leer(a.archivo), a.col, minimo=1)
     return {"n": int(len(x)), **prueba_normalidad(x.values)}
 
 
@@ -598,7 +608,7 @@ def datos_no_normales(a) -> tuple[pd.DataFrame, pd.Series]:
     df = leer(a.archivo)
     if getattr(a, "subgrupo", None):
         exigir_columnas(df, a.subgrupo)
-    x = columna(df, a.col)  # already drops blanks, text and infinite values with a warning
+    x = columna(df, a.col, minimo=1)  # already drops blanks, text and infinite values with a warning
     if a.lie is None and a.lse is None:
         sys.exit("Error: indica al menos --lie o --lse")
     if a.lie is not None and a.lse is not None and a.lie >= a.lse:
@@ -1769,6 +1779,9 @@ def cmd_prueba_t(a):
     df = leer(a.archivo)
     if a.objetivo is not None:
         x = columna(df, a.col)
+        if sin_variacion(x, x):
+            sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y la prueba t no se puede "
+                     "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
         t, p = stats.ttest_1samp(x, a.objetivo)
         return {"tipo": "t de 1 muestra", "H0": f"media = {a.objetivo}", "n": int(len(x)), "media": r(x.mean()),
                 "t": r(t), "p": r_p(p), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
@@ -1816,6 +1829,12 @@ def cmd_pareada(a):
     exigir_columnas(df, a.antes, a.despues)
     df = df[[a.antes, a.despues]].apply(numerico).dropna()
     d = df[a.despues] - df[a.antes]
+    if len(d) < 2:
+        sys.exit(f"Error: hay {len(d)} par(es) con los dos números y la prueba pareada necesita al menos 2."
+                 f"{detalle_ignoradas()}")
+    if sin_variacion(d, df.to_numpy()):
+        sys.exit("Error: todas las diferencias son iguales: no hay variación y la prueba t pareada no se puede "
+                 "calcular. Revisa que las dos columnas sean las correctas y la resolución del instrumento.")
     t, p = stats.ttest_rel(df[a.despues], df[a.antes])
     w = wilcoxon_pareado(d.to_numpy()) if len(d) > 5 else None
     w_p = w["p"] if w else None
