@@ -16,6 +16,22 @@ Cada proyecto tiene:
 * `datos/`: CSV o Excel con los datos crudos
 * `revisiones/`: reportes de tollgate y auditoría
 
+## Nombres de los entregables
+
+Las plantillas de `plantillas/` se enlazan entre sí con su nombre corto. Al copiarlas a `entregables/` de un proyecto, ponles el prefijo de su fase (`d` Define, `m` Measure, `a` Analyze, `i` Improve, `c` Control) y un número, y cambia los enlaces a esos nombres. Es la convención de `ejemplo-dmaic/` y de `ejemplo-plantillas-nuevas/`.
+
+| Plantilla | Nombre en el proyecto de ejemplo |
+|---|---|
+| `project-charter.md` | `d1-charter.md` |
+| `sipoc.md` | `d2-sipoc.md` |
+| `raci-comunicacion.md` | `d2-raci-comunicacion.md` |
+| `plan-de-piloto.md` | `i1-plan-de-piloto.md` |
+| `plan-de-control.md` | `c1-plan-de-control.md` |
+| `calculo-ahorros.md` | `c2-calculo-ahorros.md` |
+| `reporte-final.md` | `c3-reporte-final.md` |
+
+Ejemplo: en `reporte-final.md` el enlace `[plan-de-control.md](plan-de-control.md)` pasa a `[c1-plan-de-control.md](c1-plan-de-control.md)`.
+
 ## Proyecto de ejemplo
 
 * `proyectos/ejemplo-dmaic/` es un proyecto DMAIC completo con datos inventados, para practicar análisis y revisiones de tollgate
