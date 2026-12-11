@@ -44,6 +44,7 @@ class AllowedTest(unittest.TestCase):
         ):
             self.assertFalse(check.allowed(path), path)
 
+    @unittest.skipUnless((REPO / ".git").exists(), "the practice export has no git history")
     def test_files_tracked_today_pass(self):
         paths = check.git_paths("-C", str(REPO), "ls-files", "-z")
         self.assertEqual([p for p in paths if not check.allowed(p)], [])
