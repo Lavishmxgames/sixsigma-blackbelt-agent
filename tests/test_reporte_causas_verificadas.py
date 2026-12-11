@@ -1,14 +1,14 @@
 """Tests for section 5 of the final report: verified and not verified causes (issue #131).
 
-Repository files only. The tests that read the example folder skip when the practice export deletes it.
+Repository files only. The tests of the filled example are in tests/test_ejemplo_plantillas_nuevas.py, which the
+practice export deletes, so they do not give hints of the exercise.
 """
 import unittest
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 PLANTILLA = RAIZ / "plantillas" / "reporte-final.md"
-EJEMPLO = RAIZ / "proyectos" / "ejemplo-plantillas-nuevas" / "entregables" / "c3-reporte-final.md"
-COLUMNAS = ["Causa", "Prueba", "Valor p o R²", "Verificada (sí o no)", "Efecto práctico"]
+COLUMNAS = ["Causa", "Prueba y evidencia del proceso", "Valor p o R²", "Verificada (sí o no)", "Efecto práctico"]
 
 
 def seccion5(ruta: Path) -> str:
@@ -29,39 +29,16 @@ class PlantillaSeccion5(unittest.TestCase):
 
     def test_it_says_when_a_cause_counts_as_verified_and_what_to_do_with_the_others(self):
         s = seccion5(PLANTILLA)
-        self.assertIn('Verificada es "Sí" solo si hay una prueba con datos', s)
-        self.assertIn("la prueba no concluye o la causa se aceptó por opinión", s)
+        self.assertIn('Verificada es "Sí" solo si hay una prueba con datos que rechaza H0', s)
+        self.assertIn("Una correlación o regresión sola no basta: agrega el experimento, el piloto o la evidencia del proceso", s)
+        self.assertIn("la causa se aceptó por opinión o no se estudió", s)
         self.assertIn("no se borra", s)
-        self.assertIn("regla 4 del rol y criterio I1", s)
+        self.assertIn("reglas 4 y 5 del rol y criterio I1", s)
 
-
-class EjemploSeccion5(unittest.TestCase):
-    @unittest.skipUnless(EJEMPLO.is_file(), "the practice export deletes proyectos/ejemplo-plantillas-nuevas")
-    def test_the_example_follows_the_template_table(self):
-        tabla = filas(seccion5(EJEMPLO))
-        self.assertEqual(tabla[0], COLUMNAS)
-        datos = tabla[2:]
-        self.assertGreaterEqual(len(datos), 2)
-        for fila in datos:
-            with self.subTest(causa=fila[0]):
-                self.assertEqual(len(fila), 5)
-                self.assertRegex(fila[3], r"^(Sí|No)\b")
-                self.assertTrue(all(fila))
-
-    @unittest.skipUnless(EJEMPLO.is_file(), "the practice export deletes proyectos/ejemplo-plantillas-nuevas")
-    def test_the_example_has_one_verified_and_one_not_verified_cause_with_its_reason(self):
-        datos = filas(seccion5(EJEMPLO))[2:]
-        veredictos = {f[0]: f[3] for f in datos}
-        self.assertEqual(sum(v.startswith("Sí") for v in veredictos.values()), 1)
-        no = [v for v in veredictos.values() if v.startswith("No")]
-        self.assertEqual(len(no), 1)
-        self.assertIn("opinión", no[0])
-
-    @unittest.skipUnless(EJEMPLO.is_file(), "the practice export deletes proyectos/ejemplo-plantillas-nuevas")
-    def test_the_not_verified_cause_is_not_used_to_justify_the_solution(self):
-        texto = EJEMPLO.read_text(encoding="utf-8")
-        s6 = texto.split("## 6.")[1].split("## 7.")[0]
-        self.assertIn("no se le atribuye la mejora", s6)
+    def test_the_example_row_of_the_template_has_process_evidence_besides_the_regression(self):
+        fila = next(l for l in seccion5(PLANTILLA).splitlines() if l.startswith("* Ejemplo"))
+        self.assertIn("regresión", fila)
+        self.assertIn("piloto", fila)
 
 
 if __name__ == "__main__":

@@ -27,13 +27,15 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 * Datos: `datos/gage-rr.csv` y `datos/linea-base.csv`
 
 ## 5. Causas raíz: verificadas y no verificadas
-| Causa | Prueba | Valor p o R² | Verificada (sí o no) | Efecto práctico |
+| Causa | Prueba y evidencia del proceso | Valor p o R² | Verificada (sí o no) | Efecto práctico |
 |---|---|---|---|---|
-| Temperatura del molde de M3 | ANOVA del peso por máquina y regresión del peso contra la temperatura (residuos normales) | p = 4.065e-28 (peso por máquina), R² = 0.7269 | Sí | M3 pesa 0.1964 g más que M1 y cada grado suma 0.026 g. La temperatura se puede controlar |
+| Temperatura del molde de M3 | ANOVA del peso por máquina y regresión del peso contra la temperatura (residuos normales). Evidencia del proceso: el termorregulador de M3 estaba descalibrado (67.65 °C contra un setpoint de 60 °C) y el piloto en M3 con el termorregulador reemplazado bajó el peso 0.1815 g (p = 4.139e-14), ver [i1-plan-de-piloto.md](i1-plan-de-piloto.md) | p = 4.065e-28 (peso por máquina), R² = 0.7269 | Sí | M3 pesa 0.1964 g más que M1 y cada grado suma 0.026 g. La temperatura se puede controlar |
 | Ajuste de presión del turno vespertino | `prueba-t` del peso por turno y Mann-Whitney (la normalidad por turno no se cumple) | p = 0.905 (t) y p = 0.8051 (Mann-Whitney) | No: se apoyó en la opinión del supervisor y los datos no la respaldan | Ninguno demostrado: no hay evidencia de que el peso cambie con el turno |
+| Índice de fluidez del lote de resina | Ninguna: no se estudió en este proyecto | No aplica | No: está priorizada en la matriz (132) y queda en pendientes | Sin dato |
+| Arranques después de paro sin purga | Ninguna: no se estudió en este proyecto | No aplica | No: está priorizada en la matriz (114) y queda en pendientes | Sin dato |
 
 * ANOVA de la temperatura: M3 en 67.65 °C contra un setpoint de 60 °C (el valor p = 4.185e-55 compara las tres máquinas entre sí)
-* La causa en "No" se queda en la tabla y no se usa para justificar la solución: ver la sección 6
+* Las causas en "No" se quedan en la tabla y no se usan para justificar la solución: ver la sección 6
 * Datos: `datos/estratificado.csv`. Las causas vienen del [Ishikawa y la matriz causa y efecto del ejemplo](../../ejemplo-dmaic/entregables/a1-ishikawa-causas.md)
 
 ## 6. Solución
