@@ -40,7 +40,7 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 * Riesgo que queda: si el sensor se descalibra de nuevo, la carta I-MR y la calibración trimestral lo detectan
 
 ## 7. Resultados antes y después
-* Piloto en M3, 30 piezas por etapa (`prueba-t`, Welch): media antes 12.1784 g y después 11.9969 g, diferencia 0.1815 g, p = 4.139e-14 (el campo `p` del script sale 0.0 por el redondeo; el valor exacto está en `decision`)
+* Piloto en M3, 30 piezas por etapa (`prueba-t`, Welch): media antes 12.1784 g y después 11.9969 g, diferencia 0.1815 g, p = 4.139e-14
 * Capacidad después del piloto: Ppk 1.8683, estable. Es de una sola máquina y 30 piezas
 * Línea completa después de la mejora, `datos/control.csv`, 30 piezas, del 6 al 11 de julio de 2026 (`capacidad`): media 12.0185 g, desviación total 0.0746 g, Cpk 1.7768, Ppk 1.7038 y 0.2 ppm. Misma especificación (LIE 11.60 g, LSE 12.40 g) que la línea base
 * Scrap de julio de 2026: 23 de 46 000 piezas, DPMO 500, nivel sigma 4.79 (`sigma`)
