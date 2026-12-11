@@ -49,6 +49,17 @@ Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar 
 | Defectuosos (proporción) | variable | p (`carta-p`) |
 | Defectos por unidad | variable | u (`carta-u`) |
 
+## Sesgo, linealidad y estabilidad
+
+El Gage R&R mide cuánto varía la medición, no si da el valor correcto. Con patrones de valor conocido se revisan además estas tres cosas (manual MSA de AIAG, 4.ª edición):
+
+* **Estabilidad** (`gage-estabilidad`): un patrón medido en el tiempo, en una carta de control. Va primero: si la medición cambia en el tiempo, lo demás no vale
+* **Sesgo** (`gage-sesgo`): el mismo patrón medido al menos 10 veces, con prueba t contra su valor de referencia. Si la repetibilidad es mala, casi cualquier sesgo pasa la prueba: arréglala antes
+* **Linealidad** (`gage-linealidad`): al menos 5 patrones que cubran el rango de operación, 10 mediciones o más cada uno. Es la recta del sesgo contra el valor de referencia. Está bien si la línea de sesgo 0 queda dentro de la banda de confianza
+* La recta no detecta un sesgo en curva: mira la gráfica y el sesgo de cada referencia
+* Un sesgo significativo pero muy pequeño frente a la tolerancia puede no importar. Decide con el tamaño, no solo con el valor p
+* El valor de referencia lo da un instrumento más preciso o un patrón certificado, no el mismo instrumento que se estudia
+
 ## MSA por atributos (Kappa)
 
 Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un equipo.
