@@ -32,10 +32,10 @@ Proyecto: ______  Moneda: ______  Periodo evaluado: ______  Fecha: ______
 * Costo de la mejora:
 * Beneficio neto duro del primer año:
 * Periodo de recuperación (meses):
-<!-- Un neto negativo en el primer año no es un error: pasa cuando la inversión es mayor que el ahorro de un año. Se explica con el periodo de recuperación = costo único ÷ (ahorro duro anual menos costos recurrentes anuales) × 12. Si el ahorro duro no cubre los costos recurrentes, escribe "no se recupera". -->
+<!-- Un neto negativo en el primer año no es necesariamente un error de cálculo. Explícalo con el periodo de recuperación: costo único ÷ (ahorro duro anual menos costos recurrentes anuales) × 12. Si el ahorro duro anual es igual o menor que los costos recurrentes anuales, escribe "no se recupera". -->
 
 ## Supuestos
-<!-- Anota aquí cuánto tiempo crees que se mantiene el resultado. Por ejemplo, que el scrap de un mes se mantiene los 12 meses del ahorro anual, y quién lo confirma. -->
+<!-- Anota aquí cuánto tiempo crees que se mantiene el resultado. Por ejemplo, que el scrap de un mes se mantiene los 12 meses del ahorro anual, y quién lo confirma. Si el periodo de recuperación pasa de 12 meses, el resultado debe mantenerse al menos ese tiempo. -->
 | Supuesto | Quién lo confirma | Confirmado |
 |---|---|---|
 | | | |

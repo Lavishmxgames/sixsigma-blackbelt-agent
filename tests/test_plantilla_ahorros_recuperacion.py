@@ -18,18 +18,20 @@ class PeriodoDeRecuperacion(unittest.TestCase):
         self.assertIn("* Periodo de recuperación (meses):", r)
         self.assertLess(r.index("Beneficio neto duro del primer año"), r.index("Periodo de recuperación"))
 
-    def test_the_template_says_a_negative_first_year_is_not_an_error(self):
-        self.assertIn("Un neto negativo en el primer año no es un error", resumen(PLANTILLA))
+    def test_the_template_says_a_negative_first_year_is_not_necessarily_an_error(self):
+        self.assertIn("Un neto negativo en el primer año no es necesariamente un error", resumen(PLANTILLA))
 
     def test_the_template_gives_the_formula_and_the_case_with_no_payback(self):
         r = resumen(PLANTILLA)
         self.assertIn("costo único ÷ (ahorro duro anual menos costos recurrentes anuales) × 12", r)
         self.assertIn("no se recupera", r)
+        self.assertIn("igual o menor que los costos recurrentes", r)
 
     def test_the_template_has_a_hint_for_the_assumption_about_how_long_the_result_holds(self):
         texto = PLANTILLA.read_text(encoding="utf-8")
         self.assertIn("cuánto tiempo crees que se mantiene el resultado", texto.split("## Supuestos")[1])
 
+    @unittest.skipUnless(EJEMPLO.is_file(), "the practice export removes the example")
     def test_the_example_fills_the_field_with_the_same_numbers_as_the_formula(self):
         r = resumen(EJEMPLO)
         self.assertIn("* Periodo de recuperación (meses): 15.8", r)
