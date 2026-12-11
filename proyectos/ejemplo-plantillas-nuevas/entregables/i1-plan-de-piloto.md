@@ -86,11 +86,7 @@ Datos: `datos/piloto-antes-despues.csv` (30 piezas por etapa) y `datos/piloto-de
 | Capacitar al turno vespertino y bloquear con clave la presión de sostenimiento | Jorge Ibarra | 2026-06-19 | Hecho |
 
 ### Capacitación
-| Persona o rol | Tema | Fecha |
-|---|---|---|
-| Técnicos del turno vespertino (S2) | Presión de sostenimiento de la hoja HA-L3-07 y bloqueo con clave | 2026-06-19 |
-| Beto Ruiz y Ciro Lara | Hoja HA-L3-07 rev. C y carta I-MR | 2026-06-22 |
-| Técnicos de ajuste de ambos turnos (6 personas) | Hoja HA-L3-07 rev. C, alarma de temperatura y carta I-MR | 2026-06-23 a 2026-06-26 |
+* La tabla de quién se capacitó, en qué tema y cuándo está en la sección Entrenamiento de [c1-plan-de-control.md](c1-plan-de-control.md)
 
 ### Comunicación
 * A quién se informa, qué, cuándo y por qué medio: ver [d2-raci-comunicacion.md](d2-raci-comunicacion.md)

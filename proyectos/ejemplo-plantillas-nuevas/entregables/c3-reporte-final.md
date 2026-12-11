@@ -52,8 +52,8 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 
 ## 9. Plan de control y entrega
 * Plan de control: [c1-plan-de-control.md](c1-plan-de-control.md)
-* Carta I-MR sobre `datos/control.csv` (`carta-imr`): LC 12.0185 g, LCS 12.2333 g, LCI 11.8038 g; MR promedio 0.0807 g, LCS 0.2637 g; proceso estable
-* Procedimientos actualizados y personal entrenado (C3): hoja HA-L3-07 rev. C, instrucción IT-L3-12 y programa de mantenimiento preventivo; entrenamientos del 2026-06-15 al 2026-06-26, en el plan de control
+* Carta I-MR sobre `datos/control.csv` (`carta-imr`): proceso estable. Los límites están en [c1-plan-de-control.md](c1-plan-de-control.md)
+* Procedimientos actualizados y personal entrenado (C3): hoja HA-L3-07 rev. C, instrucción IT-L3-12 y programa de mantenimiento preventivo; entrenamientos del 2026-06-15 al 2026-06-26, en la sección Entrenamiento del [plan de control](c1-plan-de-control.md)
 * Controles a prueba de error (C4): alarma y paro automático de la máquina con la temperatura de molde fuera de 58 a 62 °C, y bloqueo con clave de la presión de sostenimiento
 * Pendiente de verificar: en `datos/control.csv` hay 3 lecturas de temperatura de molde sobre 62 °C (62.1 a 62.2 °C) y no hay registro de que la máquina se haya detenido. Antes de dar por probado el paro automático, mantenimiento debe probarlo
 * Entrega formal al dueño del proceso (C6): junta de calidad del 2026-08-14. El acta firmada no está en el repositorio: pendiente de adjuntar

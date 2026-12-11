@@ -10,5 +10,6 @@ Proceso: ______  Dueño del proceso: ______  Fecha: ______
 -
 
 ## Entrenamiento
+<!-- Único lugar de la tabla de capacitación: el plan de piloto y el reporte final enlazan aquí, no la copian. -->
 | Persona | Tema | Fecha |
 |---|---|---|
