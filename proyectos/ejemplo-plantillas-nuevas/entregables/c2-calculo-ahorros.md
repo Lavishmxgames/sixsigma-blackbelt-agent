@@ -34,7 +34,8 @@ Caso inventado para práctica. Los importes son ficticios. El porcentaje de scra
 * Ahorro duro anual: 91 245 MXN
 * Ahorro suave anual: sin importe; las quejas del cliente se miden en Control
 * Costo de la mejora: 120 000 MXN, único
-* Beneficio neto duro del primer año: 91 245 menos 120 000 = menos 28 755 MXN. La inversión se recupera en 15.8 meses (120 000 / 91 245 × 12)
+* Beneficio neto duro del primer año: 91 245 menos 120 000 = menos 28 755 MXN. No es un error: la inversión es mayor que el ahorro de un año
+* Periodo de recuperación (meses): 15.8 (120 000 / 91 245 × 12; la calibración trimestral no tiene importe estimado y no se resta)
 
 ## Supuestos
 | Supuesto | Quién lo confirma | Confirmado |
