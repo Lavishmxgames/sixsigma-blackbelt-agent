@@ -63,7 +63,7 @@ Datos: `datos/piloto-antes-despues.csv` (30 piezas por etapa) y `datos/piloto-de
 | Antes | 30 | 12.1784 | 0.0709 |
 | Después | 30 | 11.9969 | 0.0708 |
 
-* Diferencia de medias (Antes menos Después): 0.1815 g; t = 9.9225; p = 4.139e-14 (el campo `p` sale 0.0 por el redondeo a 6 decimales; el valor exacto está en `decision`)
+* Diferencia de medias (Antes menos Después): 0.1815 g; t = 9.9225; p = 4.139e-14
 * Normalidad: los dos grupos salen normales; Levene p = 0.9781 y Mann-Whitney p = 4.611e-10 confirman
 
 ```bash

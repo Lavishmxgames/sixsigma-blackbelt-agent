@@ -203,7 +203,7 @@ class Numeros(unittest.TestCase):
 
     def test_shift_has_no_evidence_of_an_effect(self):
         turno = script("prueba-t", str(DATOS / "estratificado.csv"), "--col", "Peso_g", "--grupo", "Turno")
-        self.assertEqual(turno["p"], 0.904961)
+        self.assertEqual(turno["p"], 0.905)
         self.assertEqual(turno["mann_whitney_p (no paramétrica)"], 0.8051)
         final = texto("c3-reporte-final.md")
         for valor in ("p = 0.905", "p = 0.8051"):

@@ -1388,7 +1388,7 @@ def cmd_gage_rr(a):
     ndc = int(math.floor(1.41 * sd["parte"] / sd["grr"])) if sd["grr"] > 0 else None
     res = {
         "diseno": {"partes": p, "operadores": o, "repeticiones": rep},
-        "interaccion_parte_operador": {"p": r(p_inter), "incluida": interaccion},
+        "interaccion_parte_operador": {"p": r_p(p_inter, 0.25), "incluida": interaccion},
         "pct_variacion_estudio": {"Gage_RR_total": pct(sd["grr"]), "Repetibilidad": pct(sd["rep"]),
                                   "Reproducibilidad": pct(sd["repro"]), "Parte_a_parte": pct(sd["parte"])},
         "pct_contribucion_varianza": {"Gage_RR_total": r(100 * v_grr / v_tot, 2), "Parte_a_parte": r(100 * v_p / v_tot, 2)},
@@ -1749,7 +1749,7 @@ def cmd_prueba_t(a):
         x = columna(df, a.col)
         t, p = stats.ttest_1samp(x, a.objetivo)
         return {"tipo": "t de 1 muestra", "H0": f"media = {a.objetivo}", "n": int(len(x)), "media": r(x.mean()),
-                "t": r(t), "p": r(p, 6), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
+                "t": r(t), "p": r_p(p), "decision": decision(p), "normalidad": prueba_normalidad(x.values)["conclusion"]}
     if not a.grupo:
         sys.exit("Error: usa --objetivo (1 muestra) o --grupo (2 muestras)")
     exigir_columnas(df, a.col, a.grupo)
@@ -1778,8 +1778,8 @@ def cmd_prueba_t(a):
            "H0": "las medias son iguales",
             "grupos": {str(n1): {"n": len(g1), "media": r(g1.mean()), "desv": r(g1.std())},
                        str(n2): {"n": len(g2), "media": r(g2.mean()), "desv": r(g2.std())}},
-            "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
-            "levene_p (varianzas)": r(lev_p), "mann_whitney_p (no paramétrica)": r_p(u_p) if mw else None,
+            "diferencia_medias": r(g1.mean() - g2.mean()), "t": r(t), "p": r_p(p), "decision": decision(p),
+            "levene_p (varianzas)": r_p(lev_p), "mann_whitney_p (no paramétrica)": r_p(u_p) if mw else None,
             "normalidad_por_grupo": normalidad}
     if mw and not mw["concluyente"]:
         res["nota_mann_whitney"] = nota_p_no_concluyente("Mann-Whitney", f"mann-whitney {a.archivo} --col {a.col} "
@@ -1802,7 +1802,7 @@ def cmd_pareada(a):
                                            f"--antes {a.antes} --despues {a.despues}")
     res = {"tipo": "t pareada", "H0": "la diferencia media es 0", "n": int(len(d)),
             "media_antes": r(df[a.antes].mean()), "media_despues": r(df[a.despues].mean()),
-            "diferencia_media (después-antes)": r(d.mean()), "t": r(t), "p": r(p, 6), "decision": decision(p),
+            "diferencia_media (después-antes)": r(d.mean()), "t": r(t), "p": r_p(p), "decision": decision(p),
             "wilcoxon_p (no paramétrica)": r_p(w_p) if w_p is not None else None,
             "normalidad_diferencias": normalidad}
     if w and not w["concluyente"]:
@@ -1839,9 +1839,9 @@ def cmd_anova(a):
                                            else "mann-whitney", a.archivo, f"--col {a.col} --grupo {a.grupo}")
     res = {"tipo": "ANOVA de 1 factor", "H0": "todas las medias son iguales",
             "grupos": {k: {"n": len(v), "media": r(v.mean()), "desv": r(v.std())} for k, v in grupos.items()},
-            "F": r(f), "p": r(p, 6), "decision": decision(p),
-            "levene_p (varianzas iguales)": r(stats.levene(*grupos.values()).pvalue),
-            "kruskal_wallis_p (no paramétrica)": r(kruskal_wallis(list(grupos.values()))["p"], 6),
+            "F": r(f), "p": r_p(p), "decision": decision(p),
+            "levene_p (varianzas iguales)": r_p(stats.levene(*grupos.values()).pvalue),
+            "kruskal_wallis_p (no paramétrica)": r_p(kruskal_wallis(list(grupos.values()))["p"]),
             "normalidad_residuos": residuos}
     if len(grupos) == 2:  # the Kruskal p of 2 groups is a Mann-Whitney p: same limit on the smallest p
         mw = mann_whitney(*grupos.values())
@@ -2362,7 +2362,7 @@ def cmd_chi2(a):
     tabla = pd.crosstab(df[a.fila], df[a.columna])
     chi, p, gl, esperados = stats.chi2_contingency(tabla)
     res = {"tipo": "chi-cuadrada de independencia", "H0": f"'{a.fila}' y '{a.columna}' son independientes",
-           "tabla_observada": tabla.to_dict(), "chi2": r(chi), "gl": int(gl), "p": r(p, 6), "decision": decision(p)}
+           "tabla_observada": tabla.to_dict(), "chi2": r(chi), "gl": int(gl), "p": r_p(p), "decision": decision(p)}
     if (esperados < 5).any():
         res["advertencia"] = "Hay frecuencias esperadas < 5; el resultado puede no ser confiable."
     return res
@@ -2682,14 +2682,14 @@ def cmd_regresion(a):
     if not all(math.isfinite(v) for v in valores):
         sys.exit("Error: la regresión no se pudo ajustar con estos datos (el resultado no es un número). "
                  "Revisa que las X varíen y no sean colineales, y que no haya valores fuera de escala.")
-    coef = [{"termino": t, "coef": r(cf), "p": r(pv, 6), "significativo": bool(pv < ALFA)} for t, cf, pv in terminos]
+    coef = [{"termino": t, "coef": r(cf), "p": r_p(pv), "significativo": bool(pv < ALFA)} for t, cf, pv in terminos]
     res = {"tipo": "regresión lineal (mínimos cuadrados)", "n": int(centrado.nobs),
            "ecuacion": f"{a.y} = " + " + ".join(f"{r(cf)}·{t}" if t != "const" else f"{r(cf)}" for t, cf, _ in terminos),
-           "R2": r(centrado.rsquared), "R2_ajustado": r(centrado.rsquared_adj), "p_modelo": r(centrado.f_pvalue, 6),
+           "R2": r(centrado.rsquared), "R2_ajustado": r(centrado.rsquared_adj), "p_modelo": r_p(centrado.f_pvalue),
            "coeficientes": coef, "normalidad_residuos": normalidad_residuos(centrado.resid.values, df[a.y].values)["conclusion"]}
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
-        res["correlacion_pearson"] = {"r": r(rr), "p": r(pr, 6)}
+        res["correlacion_pearson"] = {"r": r(rr), "p": r_p(pr)}
     return res
 
 
