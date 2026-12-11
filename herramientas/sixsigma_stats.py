@@ -1335,6 +1335,8 @@ def _sin_mediciones_gage(con_ids: pd.DataFrame, validas: pd.DataFrame, a) -> Non
 
 
 def cmd_gage_rr(a):
+    if len({a.parte, a.operador, a.medicion}) < 3:
+        sys.exit("Error: --parte, --operador y --medicion deben ser tres columnas distintas.")
     df = leer(a.archivo)
     exigir_columnas(df, a.parte, a.operador, a.medicion)
     df = df[[a.parte, a.operador, a.medicion]]
@@ -1346,6 +1348,11 @@ def cmd_gage_rr(a):
     df = df.dropna()
     ignoradas = antes - len(df)
     p, o = df[a.parte].nunique(), df[a.operador].nunique()
+    if p < 2 or o < 2:
+        # With one operator or one part there is nothing to compare: the variances divide by zero and the
+        # verdict would be about nothing.
+        sys.exit(f"Error: gage-rr necesita al menos 2 partes y 2 operadores con mediciones, y quedan {p} "
+                 f"parte(s) y {o} operador(es).{detalle_ignoradas()}")
     reps = df.groupby([a.parte, a.operador]).size()
     if len(reps) < p * o:
         # A part and operator whose measurements were all ignored does not show up in the count by group, so
@@ -1356,6 +1363,9 @@ def cmd_gage_rr(a):
                  if ignoradas else "")
         sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)."
                  + extra + detalle_ignoradas())
+    if df[a.medicion].max() == df[a.medicion].min():
+        sys.exit("Error: todas las mediciones son iguales y no hay variación que repartir. Revisa la resolución "
+                 "del instrumento y que la columna sea la correcta.")
     rep = int(reps.iloc[0])
     y = df[a.medicion]
     gm = y.mean()
