@@ -4,11 +4,12 @@ __pycache__/
 *.pyc
 
 # Real projects hold company data: they are never committed, whatever the visibility of the repository (ADR 0003)
-# Only the template, the example with invented data and the folder readme are tracked
+# Only the template, the examples with invented data and the folder readme are tracked
 proyectos/*
 !proyectos/README.md
 !proyectos/_plantilla-proyecto/
 !proyectos/ejemplo-dmaic/
+!proyectos/ejemplo-plantillas-nuevas/
 
 # Sistema / editor
 .DS_Store

@@ -4,6 +4,8 @@ Proyecto: ______  Green Belt: ______  Champion: ______  Dueño del proceso: ____
 
 Los valores marcados (EJEMPLO) son inventados: bórralos y pon los tuyos. Todo número estadístico sale del script, nunca de memoria. Un piloto se compara con la línea base solo si se mide igual, así que anota aquí cómo.
 
+Los enlaces a otras plantillas valen dentro de `plantillas/`. Al copiar esta plantilla a tu proyecto, cambia cada enlace al nombre que tenga ese entregable en tu carpeta (ver la tabla de nombres en [proyectos/README.md](../proyectos/README.md)).
+
 Sirve también en DMADV: es el plan de piloto de D5 y de la verificación V1.
 
 ## 1. Qué se prueba

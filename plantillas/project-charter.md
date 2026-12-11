@@ -33,6 +33,8 @@
 
 Responsables y comunicación: ver [raci-comunicacion.md](raci-comunicacion.md)
 
+<!-- Los enlaces a otras plantillas valen dentro de `plantillas/`. Al copiar esta plantilla a tu proyecto, cambia cada enlace al nombre que tenga ese entregable en tu carpeta (ver la tabla de nombres en proyectos/README.md). -->
+
 ## Cronograma de tollgates
 | Fase | Fecha planeada | Fecha real |
 |---|---|---|

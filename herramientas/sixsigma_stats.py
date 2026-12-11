@@ -1313,18 +1313,44 @@ def cmd_carta_xbar_s(a):
     return carta_xbar(a, "S")
 
 
+def _sin_mediciones_gage(con_ids: pd.DataFrame, validas: pd.DataFrame, a) -> None:
+    """Exits naming each part and operator combination that has no valid measurement, with the file rows
+    (row 1 is the header) and values of the ignored cells, or saying that the file has no rows for it."""
+    partes, operadores = sorted(validas[a.parte].unique(), key=str), sorted(validas[a.operador].unique(), key=str)
+    con_datos = set(zip(validas[a.parte], validas[a.operador]))
+    faltan = [(pa, op) for pa in partes for op in operadores if (pa, op) not in con_datos]
+    detalles = []
+    for pa, op in faltan[:3]:
+        filas = con_ids[(con_ids[a.parte] == pa) & (con_ids[a.operador] == op)]
+        if len(filas):
+            celdas = "; ".join(f"fila {int(i) + 2} = {('vacío' if pd.isna(v) else repr(_recortar(str(v))))}"
+                               for i, v in filas[a.medicion].head(5).items())
+            detalles.append(f"parte '{pa}' con operador '{op}' (todas sus mediciones se ignoraron: {celdas})")
+        else:
+            detalles.append(f"parte '{pa}' con operador '{op}' (no hay filas en el archivo)")
+    mas = f" y {len(faltan) - 3} combinaciones más" if len(faltan) > 3 else ""
+    sys.exit("Error: el estudio no está balanceado: no hay ninguna medición válida de " + "; ".join(detalles) + mas
+             + ". Corrige o completa esas mediciones (un estudio cruzado necesita cada parte con cada operador, "
+             "mínimo 2 repeticiones).")
+
+
 def cmd_gage_rr(a):
     df = leer(a.archivo)
     exigir_columnas(df, a.parte, a.operador, a.medicion)
     df = df[[a.parte, a.operador, a.medicion]]
     registrar_vacias(df, [a.parte, a.operador])
     df = df.dropna(subset=[a.parte, a.operador])
+    con_ids = df.copy()  # with the cells as they are in the file, to name the ignored ones
     df[a.medicion] = numerico(df[a.medicion])
     antes = len(df)
     df = df.dropna()
     ignoradas = antes - len(df)
     p, o = df[a.parte].nunique(), df[a.operador].nunique()
     reps = df.groupby([a.parte, a.operador]).size()
+    if len(reps) < p * o:
+        # A part and operator whose measurements were all ignored does not show up in the count by group, so
+        # the balance check below would pass and the variance of the interaction would come out negative.
+        _sin_mediciones_gage(con_ids, df, a)
     if reps.nunique() != 1 or reps.iloc[0] < 2:
         extra = (f" Se ignoraron {ignoradas} mediciones no numéricas o infinitas, y eso pudo desbalancear el estudio."
                  if ignoradas else "")
@@ -2594,21 +2620,72 @@ def cmd_prueba_proporciones(a):
 
 
 def cmd_regresion(a):
+    """Least squares regression. The fit is made with x and y centered at their means and then brought back
+    to the original scale. With large x that vary little (x = 100000001 to 100000012) the raw design matrix
+    is singular for the solver and the result is false (slope 0, R2 0, p nan); the centered one is not. The
+    slopes, R2, F and residuals are the same in both, and the intercept and its standard error are
+    recovered exactly: b0 = mean(y) + b0_c - sum(b_j mean(x_j)), with variance c'Cov c, c = (1, -mean(x))."""
     import statsmodels.api as sm
     df = leer(a.archivo)
     exigir_columnas(df, a.y, *a.x)
     df = df[[a.y, *a.x]].apply(numerico).dropna()
-    modelo = sm.OLS(df[a.y], sm.add_constant(df[a.x])).fit()
-    # The check of the residuals refits with x and y centered: the residuals are the same, but with a large
-    # offset in x (Excel dates 45001 to 45012) the raw fit leaves noise that is not "almost zero" next to
-    # the spread of y, and a perfect fit would be called "no normal".
-    centrado = sm.OLS(df[a.y] - df[a.y].mean(), sm.add_constant(df[a.x] - df[a.x].mean())).fit()
-    coef = [{"termino": k, "coef": r(modelo.params[k]), "p": r(modelo.pvalues[k], 6),
-             "significativo": bool(modelo.pvalues[k] < ALFA)} for k in modelo.params.index]
-    res = {"tipo": "regresión lineal (mínimos cuadrados)", "n": int(modelo.nobs),
-           "ecuacion": f"{a.y} = " + " + ".join(f"{r(modelo.params[k])}·{k}" if k != "const" else f"{r(modelo.params[k])}"
-                                                 for k in modelo.params.index),
-           "R2": r(modelo.rsquared), "R2_ajustado": r(modelo.rsquared_adj), "p_modelo": r(modelo.f_pvalue, 6),
+    n, k = len(df), len(a.x)
+    if n <= k + 1:
+        sys.exit(f"Error: hay {n} datos completos y el modelo tiene {k + 1} coeficientes: se necesitan más datos "
+                 "que coeficientes para ajustar la regresión y probarla.")
+    medias_x, media_y = df[a.x].mean(), float(df[a.y].mean())
+    xc = df[a.x] - medias_x
+    # max == min and not "centered values are 0": the mean of seven 23.45 is not exactly 23.45 in floating
+    # point, so the centered column holds noise and the solver fails.
+    sin_variacion = [c for c in a.x if float(df[c].max()) == float(df[c].min())]
+    if sin_variacion or float(df[a.y].max()) == float(df[a.y].min()):
+        quien = ", ".join(f"'{c}'" for c in sin_variacion) if sin_variacion else f"'{a.y}'"
+        sys.exit(f"Error: {quien} tiene todos los valores iguales: sin variación no se puede ajustar la regresión.")
+    # Collinear X: the singular values of the scaled matrix [1, xc / std]. A column that is a combination of the
+    # others leaves a singular value at the rounding noise of the data, which grows with abs(x) / std (Celsius
+    # near 1000 and its Fahrenheit column leave noise of 1e-13, far above machine precision).
+    escalada = np.column_stack([np.ones(n), (xc / xc.std()).to_numpy(dtype=float)])
+    sv = np.linalg.svd(escalada, compute_uv=False)
+    ruido = float((df[a.x].abs().max() / df[a.x].std()).max()) * np.finfo(float).eps
+    if sv[-1] / sv[0] <= max(1e-10, 100 * ruido):
+        sys.exit("Error: las columnas X son colineales (una es combinación de las otras) y el modelo no se puede "
+                 "ajustar. Quita una de las X repetidas o que dependen de otras.")
+    centrado = sm.OLS(df[a.y] - media_y, sm.add_constant(xc, has_constant="add")).fit()
+    pendientes = centrado.params[a.x]
+    b0 = media_y + float(centrado.params["const"]) - float((medias_x * pendientes).sum())
+    c = np.concatenate([[1.0], -medias_x.to_numpy(dtype=float)])
+    # Standard error of b0 from the pseudo inverse of the design (var = scale |c' P|^2), which keeps its
+    # precision with nearly collinear X better than c' Cov c.
+    v = c @ np.asarray(centrado.model.pinv_wexog)
+    ee0 = math.sqrt(max(float(centrado.scale) * float(v @ v), 0.0))
+    # Residuals that are only rounding. With a large base and small steps (y = 1000 + 0.001 a) the rounding of
+    # y itself is far above a share of its spread, so there is also a floor of 64 steps of the largest y. It is
+    # the criterion of normalidad_residuos, so both outputs agree on what a perfect fit is.
+    piso = 64 * float(np.spacing(float(df[a.y].abs().max())))
+    perfecto = float(centrado.resid.abs().max()) <= max(1e-9 * float((df[a.y] - media_y).abs().max()), piso)
+    if perfecto:
+        # A perfect fit has no error to build a t from, and the intercept of the centered fit is rounding noise.
+        # The intercept is different from 0 only when it is clearly away from 0 (x = 1, 2, 3 and y = 2, 4, 6 give 0).
+        p0 = 0.0 if abs(b0) > 1e-9 * max(float(df[a.y].abs().max()), 1e-300) else 1.0
+    else:
+        p0 = float(2 * stats.t.sf(abs(b0 / ee0), centrado.df_resid)) if ee0 > 0 else 0.0
+    if perfecto:
+        # Same for the slopes: their t is noise over noise (a zero slope came out significant, or nan). An X
+        # counts when its part of y, slope times spread of x, is clearly away from 0.
+        p_x = {c_: 0.0 if abs(float(pendientes[c_])) * float(df[c_].std()) > max(1e-9 * float(df[a.y].std()), piso) else 1.0
+               for c_ in a.x}
+    else:
+        p_x = {c_: float(centrado.pvalues[c_]) for c_ in a.x}
+    terminos = [("const", b0, p0), *[(c_, float(pendientes[c_]), p_x[c_]) for c_ in a.x]]
+    valores = [v for _, cf, pv in terminos for v in (cf, pv)] + [centrado.rsquared, centrado.rsquared_adj,
+                                                                   centrado.f_pvalue]
+    if not all(math.isfinite(v) for v in valores):
+        sys.exit("Error: la regresión no se pudo ajustar con estos datos (el resultado no es un número). "
+                 "Revisa que las X varíen y no sean colineales, y que no haya valores fuera de escala.")
+    coef = [{"termino": t, "coef": r(cf), "p": r(pv, 6), "significativo": bool(pv < ALFA)} for t, cf, pv in terminos]
+    res = {"tipo": "regresión lineal (mínimos cuadrados)", "n": int(centrado.nobs),
+           "ecuacion": f"{a.y} = " + " + ".join(f"{r(cf)}·{t}" if t != "const" else f"{r(cf)}" for t, cf, _ in terminos),
+           "R2": r(centrado.rsquared), "R2_ajustado": r(centrado.rsquared_adj), "p_modelo": r(centrado.f_pvalue, 6),
            "coeficientes": coef, "normalidad_residuos": normalidad_residuos(centrado.resid.values, df[a.y].values)["conclusion"]}
     if len(a.x) == 1:
         rr, pr = stats.pearsonr(df[a.x[0]], df[a.y])
