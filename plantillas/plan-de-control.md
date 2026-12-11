@@ -6,6 +6,8 @@ Proceso: ______  Dueño del proceso: ______  Fecha: ______
 |---|---|---|---|---|---|---|---|
 | | | | | | | | |
 
+Límites de control (cartas I y MR u otra, calculados sobre datos estables; no son los de especificación): ______
+
 ## Documentos actualizados
 -
 
