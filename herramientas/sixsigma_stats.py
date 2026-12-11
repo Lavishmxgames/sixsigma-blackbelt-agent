@@ -1366,6 +1366,13 @@ def cmd_gage_rr(a):
     if df[a.medicion].max() == df[a.medicion].min():
         sys.exit("Error: todas las mediciones son iguales y no hay variación que repartir. Revisa la resolución "
                  "del instrumento y que la columna sea la correcta.")
+    # No difference at all between the trials of every part and operator: the repeatability cannot be estimated.
+    # The sums of squares are then rounding noise (a traceback, or "ACEPTABLE" with an ndc of millions).
+    celda = df.groupby([a.parte, a.operador])[a.medicion]
+    if (celda.max() - celda.min()).max() <= 4 * np.spacing(float(df[a.medicion].abs().max())):
+        sys.exit("Error: en cada parte y operador todas las repeticiones dan el mismo valor, así que no se puede "
+                 "medir la repetibilidad. Revisa que el instrumento tenga resolución suficiente (al menos 10 "
+                 "divisiones en la variación del proceso) y que las lecturas no se hayan copiado.")
     rep = int(reps.iloc[0])
     y = df[a.medicion]
     gm = y.mean()

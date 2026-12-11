@@ -56,6 +56,21 @@ class SinComparacion(unittest.TestCase):
     def test_all_measurements_equal(self):
         self.assert_error(self.correr(estudio(lambda p, o, t: "10.0")), "todas las mediciones son iguales")
 
+    def test_no_difference_between_trials(self):
+        casos = {
+            "enteros": lambda p, o, t: str(10 + p),
+            "decimales": lambda p, o, t: f"{2.3 + 0.07 * p:.2f}",
+            "una parte distinta": lambda p, o, t: "11" if p == 3 else "10",
+            "solo ruido de coma flotante": lambda p, o, t: "0.30000000000000004" if (p, o) == (1, "A") else "0.3",
+        }
+        for nombre, medicion in casos.items():
+            with self.subTest(nombre):
+                self.assert_error(self.correr(estudio(medicion)), "repetibilidad")
+
+    def test_one_different_trial_is_enough_to_calculate(self):
+        p = self.correr(estudio(lambda p, o, t: str(10 + p + (t == 2 and p == 1 and o == "A"))))
+        self.assertEqual(p.returncode, 0, p.stderr)
+
     def test_repeated_column(self):
         for columnas in (("parte", "parte", "med"), ("med", "op", "med"), ("parte", "med", "med")):
             with self.subTest(columnas=columnas):
