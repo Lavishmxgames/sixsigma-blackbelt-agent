@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime
 import itertools
 import json
 import math
@@ -28,7 +29,13 @@ ALFA = 0.05
 def leer(ruta: str) -> pd.DataFrame:
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
-        df = pd.read_excel(p)
+        try:
+            df = pd.read_excel(p)
+        except ImportError:  # the old .xls format needs a reader that requirements.txt does not install
+            if p.suffix.lower() != ".xls":  # a missing openpyxl is an installation problem, not an old file
+                raise
+            sys.exit(f"Error: no se puede leer '{p.name}': el formato .xls antiguo no está soportado. Ábrelo en "
+                     f"Excel y usa Guardar como > Libro de Excel (.xlsx) o CSV UTF-8.")
         if df.empty:
             sys.exit(f"Error: '{p.name}' no tiene filas de datos (solo el encabezado o nada). "
                      f"Agrega las mediciones y guarda el archivo de nuevo.")
@@ -1004,7 +1011,12 @@ def capacidad_percentiles(a):
 
 
 def cmd_sigma(a):
+    if a.unidades < 1 or a.oportunidades < 1:
+        sys.exit("Error: --unidades y --oportunidades deben ser 1 o más.")
     oportunidades = a.unidades * a.oportunidades
+    if not 0 <= a.defectos <= oportunidades:
+        sys.exit(f"Error: --defectos debe estar entre 0 y {oportunidades} (unidades por oportunidades). Si una "
+                 f"unidad puede tener varios defectos, indica cuántas oportunidades tiene con --oportunidades.")
     dpmo = a.defectos / oportunidades * 1e6
     rendimiento = 1 - a.defectos / oportunidades
     z_lp = stats.norm.ppf(rendimiento) if 0 < rendimiento < 1 else float("inf")
@@ -2418,11 +2430,20 @@ def cmd_tamano_muestra(a):
     return res
 
 
+def categoria(valor):
+    """A date or time used as a category becomes text, so it can be a JSON key and prints readably."""
+    if pd.isna(valor) or not isinstance(valor, (datetime.date, datetime.time, datetime.timedelta)):
+        return valor
+    if isinstance(valor, datetime.datetime) and valor.time() == datetime.time():
+        return valor.date().isoformat()
+    return str(valor)
+
+
 def cmd_chi2(a):
     df = leer(a.archivo)
     exigir_columnas(df, a.fila, a.columna)
     registrar_vacias(df, [a.fila, a.columna])  # crosstab drops a row with an empty cell without a word
-    tabla = pd.crosstab(df[a.fila], df[a.columna])
+    tabla = pd.crosstab(df[a.fila].map(categoria), df[a.columna].map(categoria))
     chi, p, gl, esperados = stats.chi2_contingency(tabla)
     res = {"tipo": "chi-cuadrada de independencia", "H0": f"'{a.fila}' y '{a.columna}' son independientes",
            "tabla_observada": tabla.to_dict(), "chi2": r(chi), "gl": int(gl), "p": r_p(p), "decision": decision(p)}
