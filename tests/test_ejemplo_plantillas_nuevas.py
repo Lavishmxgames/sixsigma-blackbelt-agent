@@ -39,9 +39,9 @@ def script(*args: str) -> dict:
 
 
 class Estructura(unittest.TestCase):
-    def test_the_six_deliverables_exist(self):
+    def test_the_seven_deliverables_exist(self):
         for nombre in ("d1-charter.md", "d2-raci-comunicacion.md", "i1-plan-de-piloto.md", "c1-plan-de-control.md",
-                       "c2-calculo-ahorros.md", "c3-reporte-final.md"):
+                       "c2-calculo-ahorros.md", "c3-reporte-final.md", "c4-acta-cierre-entrega.md"):
             self.assertTrue((ENTREGABLES / nombre).is_file(), nombre)
         self.assertTrue((CARPETA / "estado.md").is_file())
         self.assertTrue((CARPETA / "NOTAS-DE-LLENADO.md").is_file())
