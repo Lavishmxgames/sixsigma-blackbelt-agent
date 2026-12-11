@@ -56,7 +56,7 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 * Procedimientos actualizados y personal entrenado (C3): hoja HA-L3-07 rev. C, instrucción IT-L3-12 y programa de mantenimiento preventivo; entrenamientos del 2026-06-15 al 2026-06-26, en la sección Entrenamiento del [plan de control](c1-plan-de-control.md)
 * Controles a prueba de error (C4): alarma y paro automático de la máquina con la temperatura de molde fuera de 58 a 62 °C, y bloqueo con clave de la presión de sostenimiento
 * Pendiente de verificar: en `datos/control.csv` hay 3 lecturas de temperatura de molde sobre 62 °C (62.1 a 62.2 °C) y no hay registro de que la máquina se haya detenido. Antes de dar por probado el paro automático, mantenimiento debe probarlo
-* Entrega formal al dueño del proceso (C6): junta de calidad del 2026-08-14. El acta firmada no está en el repositorio: pendiente de adjuntar
+* Entrega formal al dueño del proceso (C6): junta de calidad del 2026-08-14. Acta de cierre y entrega: [c4-acta-cierre-entrega.md](c4-acta-cierre-entrega.md), con firmas de ejemplo
 
 ## 10. Lecciones aprendidas
 * Qué funcionó: estratificar por máquina mostró el efecto de M3 que el promedio de la línea escondía, y el piloto en una sola máquina confirmó la causa antes de comprar para toda la línea
