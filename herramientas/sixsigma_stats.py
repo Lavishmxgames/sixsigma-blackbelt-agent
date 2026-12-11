@@ -1388,6 +1388,7 @@ def _sin_mediciones_gage(con_ids: pd.DataFrame, validas: pd.DataFrame, a) -> Non
 #   problem or bias only if the line "bias = 0" stays inside the confidence band of the fitted line.
 # * Stability: control chart of a master part measured over time.
 EV_MAXIMA_PCT = 30  # repeatability above this share of the base: fix it before judging the bias
+SIN_EVALUAR_REPETIBILIDAD = ". OJO: no se evaluó la repetibilidad, así que esto no dice que la medición sirva"
 
 
 def _base_gage(a) -> tuple[float, str] | None:
@@ -1437,6 +1438,8 @@ def cmd_gage_sesgo(a):
                              "de ese tamaño importa para el proceso")
     if not base:
         avisos.append("No se evaluó si la repetibilidad es aceptable: da --tolerancia o --variacion-proceso.")
+        if valor_p >= ALFA:
+            res["conclusion"] += SIN_EVALUAR_REPETIBILIDAD
     if avisos:
         res["avisos"] = avisos
     return res
@@ -1528,6 +1531,8 @@ def cmd_gage_linealidad(a):
         conclusion = "No se puede concluir con tan pocos datos: mide cada referencia al menos 10 veces"
     else:
         conclusion = "Sin evidencia de problema de linealidad ni de sesgo en el rango medido"
+        if ev_pct is None:
+            conclusion += SIN_EVALUAR_REPETIBILIDAD
     res = {"tipo": "estudio de linealidad y sesgo", "n": n, "referencias": len(niveles),
            "ecuacion": f"sesgo = {r_sig(intercepto)} + {r_sig(pendiente)}·referencia",
            "pendiente": r_sig(pendiente), "p_pendiente": r_p(p_m), "intercepto": r_sig(intercepto),

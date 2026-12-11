@@ -56,8 +56,8 @@ $P carta-imr    datos.csv --col Y [--grafica salida.png]
 $P carta-xbar-r datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 2 a 9
 $P carta-xbar-s datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 10 o más
 $P gage-rr      msa.csv --parte Parte --operador Operador --medicion Medicion [--tolerancia 1.0]
-$P gage-sesgo   patron.csv --col Medicion --referencia 6.0 [--tolerancia 1.0]   # sesgo contra un patrón
-$P gage-linealidad patrones.csv --col Medicion --referencia Referencia [--grafica linealidad.png]
+$P gage-sesgo   patron.csv --col Medicion --referencia 6.0 --tolerancia 1.0     # sesgo; o --variacion-proceso
+$P gage-linealidad patrones.csv --col Medicion --referencia Referencia --tolerancia 1.0 [--grafica linealidad.png]
 $P gage-estabilidad patron-diario.csv --col Medicion [--subgrupo Dia] [--referencia 6.0]
 $P kappa        msa_atributos.csv --parte Parte --evaluador Evaluador --resultado Resultado [--estandar Estandar] [--ensayo Ensayo]
 $P prueba-t     datos.csv --col Y --grupo Turno            # 2 muestras

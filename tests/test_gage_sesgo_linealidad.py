@@ -136,6 +136,7 @@ class Linealidad(Base):
         self.assertTrue(any("repetibilidad" in v for v in res["avisos"]))
         sin_base = self.correr("gage-linealidad", malo, "--col", "y", "--referencia", "ref")
         self.assertTrue(any("No se evaluó" in v for v in sin_base["avisos"]))
+        self.assertIn("no se evaluó la repetibilidad", sin_base["conclusion"])
 
     def test_a_reference_that_always_reads_the_same_wrong_value_is_named(self):
         datos = {k: [k - 0.4, k + 0.4] * 6 for k in (1, 2, 4, 5)}
