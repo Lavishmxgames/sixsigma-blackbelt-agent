@@ -68,6 +68,30 @@ class SinVariacion(Base):
                 texto = "a,b\n" + "".join(f"{x},{y}\n" for x, y in pares)
                 self.assert_error(self.correr(texto, "pareada", "--antes", "a", "--despues", "b"), "no hay variación")
 
+    def test_constant_data_gives_no_capability_and_no_chart(self):
+        for valor in ("5", "10.1", "0.1"):
+            texto = "x\n" + f"{valor}\n" * 30
+            for comando, *args in (("capacidad", "--lie", "1", "--lse", "19"), ("carta-imr",)):
+                with self.subTest(valor=valor, comando=comando):
+                    self.assert_error(self.correr(texto, comando, "--col", "x", *args), "no hay variación en 'x'")
+
+    def test_subgroups_that_do_not_vary_inside(self):
+        texto = "x,g\n" + "".join(f"10.{s},{s}\n" * 3 for s in range(1, 8))
+        p = self.correr(texto, "capacidad", "--col", "x", "--lie", "9", "--lse", "11", "--subgrupo", "g")
+        self.assert_error(p, "dentro de los subgrupos")
+
+    def test_group_values_that_differ_only_by_rounding(self):
+        # Trials that differ by the smallest step a float can hold at this size, as whole numbers so every
+        # pandas version reads them exactly
+        texto = "x,g\n" + "9000000000000000,a\n" * 5 + "9000000000000002,b\n" * 5
+        for comando in ("prueba-t", "anova"):
+            with self.subTest(comando):
+                self.assert_error(self.correr(texto, comando, "--col", "x", "--grupo", "g"), "son iguales")
+
+    def test_small_differences_on_a_large_offset_still_calculate(self):
+        texto = "x\n" + "".join(f"{1000000000000 + v}\n" for v in (1, 2, 3, 1, 2, 3))
+        self.assertEqual(self.correr(texto, "carta-imr", "--col", "x").returncode, 0)
+
     def test_two_different_values_are_enough(self):
         p = self.correr("x\n5\n6\n", "prueba-t", "--col", "x", "--objetivo", "5")
         self.assertEqual(p.returncode, 0, p.stderr)

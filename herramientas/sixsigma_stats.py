@@ -293,6 +293,14 @@ def sin_variacion(valores, escala) -> bool:
     return float(np.ptp(valores)) <= 4 * np.spacing(float(np.max(np.abs(escala))))
 
 
+def exigir_variacion(grupos, que: str) -> None:
+    """Stops when no group varies: indices and limits then come from dividing by zero, or by the rounding
+    noise (30 times 10.1 was "capaz"). One group that varies is enough."""
+    if all(sin_variacion(v, v) for v in grupos):
+        sys.exit(f"Error: no hay variación {que} y el cálculo no se puede hacer. Revisa que la columna sea la "
+                 "medición correcta y la resolución del instrumento.")
+
+
 def columna(df: pd.DataFrame, nombre: str, minimo: int = 2) -> pd.Series:
     """Numbers of a column. Stops with fewer than `minimo`: with no data a chart was called stable."""
     if nombre not in df.columns:
@@ -546,8 +554,12 @@ def cmd_capacidad(a):
     x = columna(df, a.col)
     if a.lie is None and a.lse is None:
         sys.exit("Error: indica al menos --lie o --lse")
+    exigir_variacion([x], f"en '{a.col}'")
     media, s_total = x.mean(), x.std(ddof=1)
     s_dentro, metodo = sigma_dentro(df, a.col, a.subgrupo)
+    if a.subgrupo:
+        datos = pd.DataFrame({"g": df[a.subgrupo], "y": numerico(df[a.col], avisar=False)}).dropna()
+        exigir_variacion([v.to_numpy() for _, v in datos.groupby("g")["y"]], "dentro de los subgrupos")
     cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, a.lie, a.lse)
     pp, ppk, ppu, ppl = indices_capacidad(media, s_total, a.lie, a.lse)
     # PPM esperados (largo plazo, desviación total)
@@ -1028,6 +1040,7 @@ def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -
 
 def cmd_carta_imr(a):
     x = columna(leer(a.archivo), a.col).values
+    exigir_variacion([x], f"en '{a.col}'")
     mr = np.abs(np.diff(x))
     lc, mrb = x.mean(), mr.mean()
     lcs, lci = lc + 2.66 * mrb, lc - 2.66 * mrb
@@ -1797,7 +1810,8 @@ def cmd_prueba_t(a):
         sys.exit(f"Error: el grupo {', '.join(repr(k) for k in sin_datos)} no tiene datos numéricos en '{a.col}'. "
                  "Revisa que la columna de datos tenga números en ese grupo." + detalle_ignoradas())
     error_grupos_chicos({str(k): v for k, v in grupos.items()}, "la prueba t")
-    if np.ptp(np.concatenate([v.to_numpy() for v in grupos.values()])) == 0:
+    juntos = np.concatenate([v.to_numpy() for v in grupos.values()])
+    if sin_variacion(juntos, juntos):
         sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y la prueba t no se puede "
                  "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
     (n1, g1), (n2, g2) = grupos.items()
@@ -1866,7 +1880,8 @@ def cmd_anova(a):
     if sin_datos:
         sys.exit(f"Error: el grupo {', '.join(repr(k) for k in sin_datos)} no tiene datos numéricos en '{a.col}'. "
                  "Revisa que la columna de datos tenga números en ese grupo." + detalle_ignoradas())
-    if np.ptp(np.concatenate([v.to_numpy() for v in grupos.values()])) == 0:
+    juntos = np.concatenate([v.to_numpy() for v in grupos.values()])
+    if sin_variacion(juntos, juntos):
         sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y el ANOVA no se puede "
                  "calcular. Revisa que la columna sea la medición correcta y la resolución del instrumento.")
     if sum(len(v) for v in grupos.values()) <= len(grupos):
