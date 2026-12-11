@@ -201,6 +201,39 @@ class Numeros(unittest.TestCase):
         for valor in ("4.065e-28", "4.185e-55", "0.7269", "0.026"):
             self.assertIn(valor, final)
 
+    def tabla_causas(self):
+        seccion = texto("c3-reporte-final.md").split("## 5.")[1].split("## 6.")[0]
+        filas = [[c.strip() for c in l.strip("|").split("|")] for l in seccion.splitlines() if l.startswith("|")]
+        return filas[0], filas[2:]
+
+    def test_causes_table_follows_the_template(self):
+        columnas, datos = self.tabla_causas()
+        self.assertEqual(columnas, ["Causa", "Prueba y evidencia del proceso", "Valor p o R²",
+                                    "Verificada (sí o no)", "Efecto práctico"])
+        self.assertEqual(len(datos), 4)
+        for fila in datos:
+            with self.subTest(causa=fila[0]):
+                self.assertEqual(len(fila), 5)
+                self.assertTrue(all(fila))
+                self.assertRegex(fila[3], r"^(Sí|No)\b")
+
+    def test_only_the_temperature_is_verified_and_it_has_process_evidence(self):
+        _, datos = self.tabla_causas()
+        sies = [f for f in datos if f[3].startswith("Sí")]
+        self.assertEqual([f[0] for f in sies], ["Temperatura del molde de M3"])
+        self.assertIn("Evidencia del proceso", sies[0][1])
+        self.assertIn("4.139e-14", sies[0][1])
+        self.assertIn("4.139e-14", self.prueba["decision"])
+
+    def test_not_verified_causes_say_why_and_do_not_justify_the_solution(self):
+        _, datos = self.tabla_causas()
+        no = {f[0]: f[3] for f in datos if f[3].startswith("No")}
+        self.assertIn("opinión", no["Ajuste de presión del turno vespertino"])
+        self.assertIn("(132)", no["Índice de fluidez del lote de resina"])
+        self.assertIn("(114)", no["Arranques después de paro sin purga"])
+        s6 = texto("c3-reporte-final.md").split("## 6.")[1].split("## 7.")[0]
+        self.assertIn("no se le atribuye la mejora", s6)
+
     def test_shift_has_no_evidence_of_an_effect(self):
         turno = script("prueba-t", str(DATOS / "estratificado.csv"), "--col", "Peso_g", "--grupo", "Turno")
         self.assertEqual(turno["p"], 0.905)
