@@ -1,4 +1,5 @@
 """Tests for clear answers to impossible or unsupported input (issues #149, #150 and #159). Invented data only."""
+import importlib.util
 import json
 import subprocess
 import sys
@@ -60,6 +61,7 @@ class ArchivosYFechas(unittest.TestCase):
                     self.assertEqual(claves, {"2026-01-05", "2026-01-06"})
             self.assertNotIn("Timestamp", script("chi2", str(ruta), "--fila", "dia", "--columna", "turno").stdout)
 
+    @unittest.skipIf(importlib.util.find_spec("xlrd"), "with xlrd installed the old format is read")
     def test_an_old_xls_file_gets_a_clear_message(self):
         with tempfile.TemporaryDirectory() as d:
             ruta = Path(d) / "viejo.xls"
