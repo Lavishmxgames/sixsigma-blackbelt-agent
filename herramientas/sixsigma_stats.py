@@ -229,6 +229,11 @@ def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
     (unless the caller already warns about every ignored value). Every ignored cell is kept in
     _IGNORADAS with its file row and its value, for the output of the command."""
     _COLUMNAS_USADAS.add(str(s.name))
+    # Excel gives a real date column. pandas turns it into a count since 1970, and an empty cell into -9.2e18,
+    # without any warning: it is not a measurement.
+    if pd.api.types.is_datetime64_any_dtype(s) or pd.api.types.is_timedelta64_dtype(s):
+        sys.exit(f"Error: la columna '{s.name}' tiene fechas o duraciones, no mediciones. Elige la columna con los "
+                 "números; si lo que mides es un tiempo, calcúlalo en minutos u horas en una columna de números.")
     n = pd.to_numeric(s, errors="coerce")
     infinitos = int(np.isinf(n).sum())
     if infinitos and avisar:
