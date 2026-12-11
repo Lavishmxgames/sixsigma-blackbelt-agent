@@ -1381,6 +1381,226 @@ def _sin_mediciones_gage(con_ids: pd.DataFrame, validas: pd.DataFrame, a) -> Non
              "mínimo 2 repeticiones).")
 
 
+# ------------------------------------------ Gage bias, linearity and stability
+# AIAG, Measurement Systems Analysis (MSA) reference manual, 4th ed., chapter III, section B:
+# * Bias: one sample t test of the measurements of a reference part against its reference value.
+# * Linearity: least squares line of the individual biases against the reference value. There is no linearity
+#   problem or bias only if the line "bias = 0" stays inside the confidence band of the fitted line.
+# * Stability: control chart of a master part measured over time.
+EV_MAXIMA_PCT = 30  # repeatability above this share of the base: fix it before judging the bias
+SIN_EVALUAR_REPETIBILIDAD = ". OJO: no se evaluó la repetibilidad, así que esto no dice que la medición sirva"
+
+
+def _base_gage(a) -> tuple[float, str] | None:
+    """The spread that bias and repeatability are compared with: 6 sigma of the process, or the tolerance."""
+    for valor, opcion, nombre in ((a.variacion_proceso, "--variacion-proceso", "variación del proceso"),
+                                  (a.tolerancia, "--tolerancia", "tolerancia")):
+        if valor is not None:
+            if not (math.isfinite(valor) and valor > 0):
+                sys.exit(f"Error: {opcion} debe ser un número mayor que 0.")
+            return valor, nombre
+    return None
+
+
+def cmd_gage_sesgo(a):
+    if not math.isfinite(a.referencia):
+        sys.exit("Error: --referencia debe ser un número.")
+    base = _base_gage(a)
+    x = columna(leer(a.archivo), a.col).to_numpy(dtype=float)
+    exigir_variacion([x], f"en '{a.col}'")
+    n, media, s = len(x), float(x.mean()), float(x.std(ddof=1))
+    sesgo = media - a.referencia
+    ee = s / math.sqrt(n)
+    margen = float(stats.t.ppf(1 - ALFA / 2, n - 1)) * ee
+    valor_p = float(2 * stats.t.sf(abs(sesgo / ee), n - 1))
+    avisos = []
+    if n < 10:
+        avisos.append(f"Solo hay {n} mediciones; el manual de AIAG pide al menos 10.")
+    res = {"tipo": "estudio de sesgo", "n": n, "referencia": a.referencia, "media": r_sig(media, 8),
+           "sesgo": r_sig(sesgo), "repetibilidad_desv_est": r_sig(s), "t": r(sesgo / ee), "gl": n - 1,
+           "p": r_p(valor_p), "ic95_sesgo": [r_sig(sesgo - margen), r_sig(sesgo + margen)],
+           "normalidad": prueba_normalidad(x)["conclusion"] if n >= 3 else None}
+    if base:
+        valor, nombre = base
+        res["base"] = {"tipo": nombre, "valor": valor, "sesgo_pct": r(100 * abs(sesgo) / valor, 1),
+                       "repetibilidad_6s_pct": r(600 * s / valor, 1)}
+        if 600 * s / valor > EV_MAXIMA_PCT:
+            avisos.append(f"La repetibilidad (6s) es más de {EV_MAXIMA_PCT} % de la {nombre}: arréglala antes de "
+                          "juzgar el sesgo, porque con tanta variación casi cualquier sesgo pasa la prueba.")
+    if valor_p < ALFA:
+        res["conclusion"] = (f"Hay sesgo significativo: el instrumento mide en promedio {r_sig(abs(sesgo), 4)} "
+                             f"{'de más' if sesgo > 0 else 'de menos'}. Calibra o ajusta y repite el estudio")
+    elif base and 600 * s / base[0] > EV_MAXIMA_PCT:
+        res["conclusion"] = ("No se puede concluir sobre el sesgo: la repetibilidad es mala y esconde casi "
+                             "cualquier sesgo. Arregla la medición y repite el estudio")
+    else:
+        res["conclusion"] = ("Sin evidencia de sesgo. No prueba que sea 0: mira el intervalo y decide si un sesgo "
+                             "de ese tamaño importa para el proceso")
+    if not base:
+        avisos.append("No se evaluó si la repetibilidad es aceptable: da --tolerancia o --variacion-proceso.")
+        if valor_p >= ALFA:
+            res["conclusion"] += SIN_EVALUAR_REPETIBILIDAD
+    if avisos:
+        res["avisos"] = avisos
+    return res
+
+
+def cmd_gage_linealidad(a):
+    if a.col == a.referencia:
+        sys.exit("Error: --col y --referencia deben ser dos columnas distintas.")
+    base = _base_gage(a)
+    df = leer(a.archivo)
+    exigir_columnas(df, a.col, a.referencia)
+    df = df[[a.col, a.referencia]].apply(numerico).dropna()
+    y, ref = df[a.col].to_numpy(dtype=float), df[a.referencia].to_numpy(dtype=float)
+    niveles = np.unique(ref)
+    n = len(y)
+    if len(niveles) < 2 or n < 3:
+        sys.exit(f"Error: se necesitan al menos 2 valores de referencia distintos y 3 mediciones, y hay "
+                 f"{len(niveles)} y {n}.{detalle_ignoradas()}")
+    exigir_variacion([y[ref == v] for v in niveles], "entre las repeticiones de cada referencia")
+    sesgos = y - ref
+    centro = float(ref.mean())
+    xc = ref - centro
+    sxx = float(xc @ xc)
+    pendiente = float(xc @ (sesgos - sesgos.mean()) / sxx)
+    intercepto = float(sesgos.mean() - pendiente * centro)
+    residuos = sesgos - sesgos.mean() - pendiente * xc
+    gl = n - 2
+    s = math.sqrt(float(residuos @ residuos) / gl)
+    total = float(np.sum((sesgos - sesgos.mean()) ** 2))
+    r2 = 1 - float(residuos @ residuos) / total if total > 0 else 0.0
+    ee_m = s / math.sqrt(sxx)
+    ee_b = s * math.sqrt(1 / n + centro ** 2 / sxx)
+    p_m = float(2 * stats.t.sf(abs(pendiente / ee_m), gl))
+    p_b = float(2 * stats.t.sf(abs(intercepto / ee_b), gl))
+    # The band of the fitted line, over the range of references
+    malla = np.unique(np.concatenate([niveles, np.linspace(niveles[0], niveles[-1], 501)]))
+    ajuste = sesgos.mean() + pendiente * (malla - centro)
+    ancho = float(stats.t.ppf(1 - ALFA / 2, gl)) * s * np.sqrt(1 / n + (malla - centro) ** 2 / sxx)
+    cero_dentro = bool(np.all(np.abs(ajuste) <= ancho))
+
+    por_referencia, con_sesgo, fijas = [], [], []
+    for v in niveles:
+        grupo = sesgos[ref == v]
+        valor_p = None
+        if len(grupo) >= 2 and sin_variacion(grupo, y[ref == v]) and abs(grupo.mean()) > 4 * np.spacing(abs(v)):
+            con_sesgo.append(r_sig(float(v)))
+            fijas.append(r_sig(float(v)))
+        if len(grupo) >= 2 and not sin_variacion(grupo, y[ref == v]):
+            valor_p = float(stats.ttest_1samp(grupo, 0.0).pvalue)
+            if valor_p < ALFA:
+                con_sesgo.append(r_sig(float(v)))
+        por_referencia.append({"referencia": r_sig(float(v), 8), "n": int(len(grupo)),
+                               "sesgo_medio": r_sig(float(grupo.mean())), "p": r_p(valor_p)})
+
+    avisos = []
+    if len(niveles) < 5:
+        avisos.append(f"Hay {len(niveles)} valores de referencia; el manual de AIAG pide al menos 5 que cubran el "
+                      "rango de operación.")
+    if min(int((ref == v).sum()) for v in niveles) < 10:
+        avisos.append("Alguna referencia tiene menos de 10 mediciones; el manual de AIAG pide al menos 10.")
+    if fijas:
+        avisos.append(f"Las referencias {fijas} dan siempre la misma lectura, distinta de su valor: revisa la "
+                      "resolución del instrumento.")
+    # Repeatability: pooled standard deviation inside each reference
+    dentro = sum(float(np.sum((y[ref == v] - y[ref == v].mean()) ** 2)) for v in niveles)
+    repetibilidad = math.sqrt(dentro / (n - len(niveles))) if n > len(niveles) else None
+    ev_pct = 600 * repetibilidad / base[0] if base and repetibilidad is not None else None
+    mala = ev_pct is not None and ev_pct > EV_MAXIMA_PCT
+    if mala:
+        avisos.append(f"La repetibilidad (6s) es {ev_pct:.3g} % de la {base[1]}, más de {EV_MAXIMA_PCT} %: la "
+                      "medición no sirve aunque la recta salga bien. Arréglala primero.")
+    elif ev_pct is None:
+        avisos.append("No se evaluó si la repetibilidad es aceptable: da --tolerancia o --variacion-proceso y "
+                      "repite cada referencia.")
+    pocos = n < 10 or min(int((ref == v).sum()) for v in niveles) < 2
+    if p_m < ALFA:
+        conclusion = ("Problema de linealidad: el sesgo cambia con el tamaño de lo que se mide (la pendiente es "
+                      "significativa). Revisa y calibra el instrumento en todo el rango")
+    elif not cero_dentro:
+        conclusion = ("Sin evidencia de que el sesgo cambie con el tamaño, pero hay sesgo: la línea de sesgo 0 "
+                      "sale de la banda de confianza. Calibra")
+    elif con_sesgo:
+        conclusion = (f"La recta no muestra problema, pero hay sesgo significativo en las referencias {con_sesgo}. "
+                      "El sesgo puede seguir una curva que la recta no detecta: mira la gráfica")
+    elif mala:
+        conclusion = ("No se puede concluir: la repetibilidad es mala y esconde casi cualquier problema de sesgo o "
+                      "de linealidad. Arregla la medición y repite el estudio")
+    elif pocos:
+        conclusion = "No se puede concluir con tan pocos datos: mide cada referencia al menos 10 veces"
+    else:
+        conclusion = "Sin evidencia de problema de linealidad ni de sesgo en el rango medido"
+        if ev_pct is None:
+            conclusion += SIN_EVALUAR_REPETIBILIDAD
+    res = {"tipo": "estudio de linealidad y sesgo", "n": n, "referencias": len(niveles),
+           "ecuacion": f"sesgo = {r_sig(intercepto)} + {r_sig(pendiente)}·referencia",
+           "pendiente": r_sig(pendiente), "p_pendiente": r_p(p_m), "intercepto": r_sig(intercepto),
+           "p_intercepto": r_p(p_b), "R2": r(r2), "desv_est_residual": r_sig(s),
+           "repetibilidad_desv_est": r_sig(repetibilidad),
+           "linealidad_pct": r(100 * abs(pendiente), 2), "sesgo_promedio": r_sig(float(sesgos.mean())),
+           "cero_dentro_de_la_banda_95": cero_dentro, "por_referencia": por_referencia, "conclusion": conclusion}
+    if base:
+        valor, nombre = base
+        res["base"] = {"tipo": nombre, "valor": valor, "linealidad": r_sig(abs(pendiente) * valor),
+                       "sesgo_pct": r(100 * abs(float(sesgos.mean())) / valor, 1),
+                       "sesgo_maximo_por_referencia_pct": r(100 * max(abs(float(sesgos[ref == v].mean()))
+                                                                      for v in niveles) / valor, 1),
+                       "repetibilidad_6s_pct": r(ev_pct, 1)}
+    if avisos:
+        res["avisos"] = avisos
+    if a.grafica:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(8, 5))
+        ax.scatter(ref, sesgos, s=14, label="Sesgo de cada medición")
+        ax.scatter(niveles, [p_["sesgo_medio"] for p_ in por_referencia], marker="D", c="C3", label="Sesgo medio")
+        ax.plot(malla, ajuste, c="C1", label="Recta ajustada")
+        ax.plot(malla, ajuste - ancho, "--", c="C1", label="Banda de 95 %")
+        ax.plot(malla, ajuste + ancho, "--", c="C1")
+        ax.axhline(0, c="k", lw=0.8)
+        ax.set_xlabel("Valor de referencia"); ax.set_ylabel("Sesgo"); ax.set_title("Linealidad y sesgo")
+        ax.legend(fontsize=8)
+        try:
+            fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        except (OSError, ValueError) as error:
+            sys.exit(f"Error: no se pudo guardar la gráfica en '{a.grafica}': {error}")
+        finally:
+            plt.close(fig)
+        res["grafica"] = a.grafica
+    return res
+
+
+def cmd_gage_estabilidad(a):
+    if a.referencia is not None and not math.isfinite(a.referencia):
+        sys.exit("Error: --referencia debe ser un número.")
+    carta = carta_xbar(a, "R") if a.subgrupo else cmd_carta_imr(a)
+    estable = carta["conclusion"].startswith("Proceso estable")
+    puntos = carta["subgrupos"] if a.subgrupo else carta["n"]
+    res = {**carta, "tipo": "estudio de estabilidad del instrumento (patrón medido en el tiempo)"}
+    if a.referencia is not None:
+        # From the readings and not from the center line of the chart, which is already rounded
+        df = leer(a.archivo)
+        lecturas = numerico(df[a.col], avisar=False)
+        if a.subgrupo:
+            lecturas = lecturas[df[a.subgrupo].notna()]
+        res["sesgo_del_periodo"] = r_sig(float(lecturas.dropna().mean()) - a.referencia)
+    if not estable:
+        res["conclusion"] = ("Medición INESTABLE: el instrumento o la forma de medir cambió en el tiempo. Busca la "
+                             "causa antes de confiar en el sesgo, la linealidad o el Gage R&R")
+        if "atiéndelas primero" in carta["conclusion"]:
+            res["conclusion"] += ". La carta R tiene señales: atiéndelas primero"
+    elif puntos < 9:
+        res["conclusion"] = f"No se puede concluir con {puntos} puntos: sigue midiendo el patrón"
+    else:
+        res["conclusion"] = ("Medición estable: sin señales de causas especiales en el periodo. Estable no quiere "
+                             "decir sin sesgo: compruébalo con gage-sesgo")
+    if puntos < 20 and not a.subgrupo:
+        res["avisos"] = [f"Solo hay {puntos} puntos; se recomiendan 20 o más para fijar límites."]
+    return res
+
+
 def cmd_gage_rr(a):
     if len({a.parte, a.operador, a.medicion}) < 3:
         sys.exit("Error: --parte, --operador y --medicion deben ser tres columnas distintas.")
@@ -3859,6 +4079,22 @@ def main():
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
+    s = nuevo("gage-sesgo", cmd_gage_sesgo, "Sesgo del instrumento contra un patrón")
+    s.add_argument("--col", required=True); s.add_argument("--referencia", type=float, required=True,
+                                                          help="Valor de referencia del patrón")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--variacion-proceso", type=float, help="6 sigma del proceso"); g.add_argument("--tolerancia", type=float)
+    s = nuevo("gage-linealidad", cmd_gage_linealidad, "Linealidad y sesgo en el rango del instrumento")
+    s.add_argument("--col", required=True); s.add_argument("--referencia", required=True,
+                                                          help="Columna con el valor de referencia de cada patrón")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--variacion-proceso", type=float, help="6 sigma del proceso"); g.add_argument("--tolerancia", type=float)
+    s.add_argument("--grafica", help="Ruta PNG de salida")
+    s = nuevo("gage-estabilidad", cmd_gage_estabilidad, "Estabilidad: carta de un patrón medido en el tiempo")
+    s.add_argument("--col", required=True)
+    s.add_argument("--subgrupo", help="Columna de subgrupo (si no, carta I-MR)")
+    s.add_argument("--referencia", type=float, help="Valor de referencia del patrón")
+    s.add_argument("--grafica", help="Ruta PNG de salida")
     s = nuevo("kappa", cmd_kappa, "Concordancia por atributos (Kappa de Fleiss y Cohen)")
     s.add_argument("--parte", required=True); s.add_argument("--evaluador", required=True)
     s.add_argument("--resultado", required=True); s.add_argument("--estandar", help="Columna del valor de referencia")

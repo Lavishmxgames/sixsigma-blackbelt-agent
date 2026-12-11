@@ -56,6 +56,9 @@ $P carta-imr    datos.csv --col Y [--grafica salida.png]
 $P carta-xbar-r datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 2 a 9
 $P carta-xbar-s datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 10 o más
 $P gage-rr      msa.csv --parte Parte --operador Operador --medicion Medicion [--tolerancia 1.0]
+$P gage-sesgo   patron.csv --col Medicion --referencia 6.0 --tolerancia 1.0     # sesgo; o --variacion-proceso
+$P gage-linealidad patrones.csv --col Medicion --referencia Referencia --tolerancia 1.0 [--grafica linealidad.png]
+$P gage-estabilidad patron-diario.csv --col Medicion [--subgrupo Dia] [--referencia 6.0]
 $P kappa        msa_atributos.csv --parte Parte --evaluador Evaluador --resultado Resultado [--estandar Estandar] [--ensayo Ensayo]
 $P prueba-t     datos.csv --col Y --grupo Turno            # 2 muestras
 $P prueba-t     datos.csv --col Y --objetivo 10             # 1 muestra
@@ -98,6 +101,7 @@ Agrega `--json` para salida estructurada.
 
 * **Tamaño de muestra:** potencia ≥ 0.80 (0.90 si el error es caro). La diferencia a detectar la define el negocio, no la estadística, y la sigma sale de un piloto o de datos históricos. Si una prueba no encuentra diferencia, corre `tamano-muestra` con `--n` para ver la potencia lograda antes de concluir "no hay efecto".
 * **Gage R&R** (% de variación del estudio): < 10 % aceptable, 10 a 30 % condicional, > 30 % no aceptable. Número de categorías distintas (ndc) ≥ 5.
+* **Sesgo, linealidad y estabilidad** (instrumentos con patrón de referencia): corre primero `gage-estabilidad`; si es inestable, no interpretes los otros. En `gage-sesgo` y `gage-linealidad` lee `avisos` y `conclusion`. "Sin evidencia de sesgo" no es "sin sesgo": mira el intervalo. No sustituyen al Gage R&R. Ver `conocimiento/guia-herramientas-estadisticas.md`.
 * **Kappa** (MSA por atributos): ≥ 0.9 excelente, 0.7 a 0.9 aceptable, < 0.7 no aceptable. Si cualquier evaluador queda debajo de 0.7 (contra el estándar o consigo mismo), el sistema es NO ACEPTABLE aunque el global sea bueno. Si el archivo tiene una columna con el número de ensayo, pásala con `--ensayo`: sin ella el orden de las filas define los ensayos, el kappa contra el estándar puede cambiar al reordenar y el script avisa. Ver cómo leerlo en `conocimiento/guia-herramientas-estadisticas.md`.
 * **Pruebas de proporciones:** `--exito` es el valor que se cuenta como evento (el defecto). Si no das `--metodo`, el script usa la aproximación normal solo cuando las frecuencias esperadas son al menos 5 y, si no, la prueba exacta (1 proporción) o Fisher (2 proporciones); los campos `metodo` y `motivo_metodo` dicen cuál. Si fuerzas `normal` con pocos datos, lee `advertencias`. El intervalo de la diferencia siempre es normal (Wald) y no es confiable con menos de 5 éxitos o fallos por grupo. En 1 proporción exacta de dos colas, el valor p y el intervalo pueden no coincidir en casos límite: reporta primero el valor p exacto y lee el intervalo como información complementaria (ver la guía). Con `--alternativa` menor o mayor, el grupo 1 es el primero en orden alfabético. Una columna con más de 2 valores detiene el comando: no cuentes "los demás" como buenos sin revisar. Los métodos son los del libro de texto (z agrupada, Clopper-Pearson, binomtest y Fisher de scipy): pueden diferir de Minitab y no se comparó con él. Para interpretar, ver `conocimiento/guia-herramientas-estadisticas.md`.
 * **Capacidad:** Cpk ≥ 1.33 capaz, 1.00 a 1.33 marginal, < 1.00 no capaz. Solo es válida si el proceso es estable.
