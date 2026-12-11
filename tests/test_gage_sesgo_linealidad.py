@@ -1,7 +1,10 @@
 """Tests for the gage bias, linearity and stability studies (issue #70).
 
 Published data: AIAG, Measurement Systems Analysis reference manual, 4th ed., bias example (reference 6.00,
-15 readings) and linearity example (5 parts, 12 readings each). Everything else is invented.
+15 readings) and linearity example (5 parts, 12 readings each). The linearity results are the printed ones.
+For bias only the data, mean and bias are taken from the manual: the script uses the sample standard deviation
+with n - 1 degrees of freedom, checked against scipy; the manual may estimate it from the range instead.
+Everything else is invented.
 """
 import json
 import subprocess
@@ -56,7 +59,6 @@ class Sesgo(Base):
         self.assertAlmostEqual(res["media"], 6.0067, places=4)
         self.assertAlmostEqual(res["sesgo"], 0.0067, places=4)
         self.assertAlmostEqual(res["repetibilidad_desv_est"], 0.2120, places=4)
-        self.assertAlmostEqual(res["t"], 0.12, places=2)
         referencia = stats.ttest_1samp(SESGO, 6.0)
         self.assertAlmostEqual(res["p"], referencia.pvalue, places=3)
         ic = referencia.confidence_interval()
@@ -74,6 +76,10 @@ class Sesgo(Base):
         res = self.correr("gage-sesgo", {"y": SESGO}, "--col", "y", "--referencia", "6", "--tolerancia", "2")
         self.assertAlmostEqual(res["base"]["repetibilidad_6s_pct"], 63.6, places=1)
         self.assertTrue(any("repetibilidad" in v for v in res["avisos"]))
+
+    def test_poor_repeatability_is_not_a_pass(self):
+        res = self.correr("gage-sesgo", {"y": SESGO}, "--col", "y", "--referencia", "6", "--tolerancia", "1")
+        self.assertIn("No se puede concluir", res["conclusion"])
 
     def test_unusable_input_stops(self):
         self.assert_error("gage-sesgo", {"y": [6.0] * 12}, "no hay variación", "--col", "y", "--referencia", "6")
@@ -122,10 +128,28 @@ class Linealidad(Base):
         self.assertNotIn("Sin evidencia de problema", res["conclusion"])
         self.assertIn("curva", res["conclusion"])
 
+    def test_a_noisy_gauge_is_not_a_pass(self):
+        ruido = [-3, 3] * 6
+        malo = largo({k: [k + e for e in ruido] for k in (1, 2, 3, 4, 5)})
+        res = self.correr("gage-linealidad", malo, "--col", "y", "--referencia", "ref", "--tolerancia", "1")
+        self.assertIn("No se puede concluir", res["conclusion"])
+        self.assertTrue(any("repetibilidad" in v for v in res["avisos"]))
+        sin_base = self.correr("gage-linealidad", malo, "--col", "y", "--referencia", "ref")
+        self.assertTrue(any("No se evaluó" in v for v in sin_base["avisos"]))
+
+    def test_a_reference_that_always_reads_the_same_wrong_value_is_named(self):
+        datos = {k: [k - 0.4, k + 0.4] * 6 for k in (1, 2, 4, 5)}
+        datos[3] = [3.4] * 12
+        res = self.correr("gage-linealidad", largo(datos), "--col", "y", "--referencia", "ref")
+        self.assertNotIn("Sin evidencia de problema", res["conclusion"])
+        self.assertTrue(any("siempre la misma lectura" in v for v in res["avisos"]))
+
     def test_graph_and_errors(self):
         png = Path(self.dir.name) / "l.png"
         self.correr("gage-linealidad", largo(LINEALIDAD), "--col", "y", "--referencia", "ref", "--grafica", str(png))
         self.assertGreater(png.stat().st_size, 1000)
+        self.assert_error("gage-linealidad", largo(LINEALIDAD), "no se pudo guardar", "--col", "y",
+                          "--referencia", "ref", "--grafica", str(Path(self.dir.name) / "no" / "existe.png"))
         self.assert_error("gage-linealidad", {"ref": [2] * 5, "y": [1, 2, 3, 2, 1]}, "al menos 2 valores de referencia",
                           "--col", "y", "--referencia", "ref")
         self.assert_error("gage-linealidad", {"ref": [1, 1, 2, 2], "y": [1, 1, 2, 2]}, "no hay variación",
@@ -140,17 +164,30 @@ class Estabilidad(Base):
         res = self.correr("gage-estabilidad", {"y": estable}, "--col", "y", "--referencia", "9.5")
         self.assertIn("Medición estable", res["conclusion"])
         self.assertAlmostEqual(res["sesgo_del_periodo"], float(np.mean(estable)) - 9.5, places=3)
-        self.assertNotIn("aviso_pocos_puntos", res)
+        self.assertNotIn("avisos", res)
         salto = estable[:15] + [v + 2 for v in estable[15:]]
         self.assertIn("INESTABLE", self.correr("gage-estabilidad", {"y": salto}, "--col", "y")["conclusion"])
+
+    def test_the_period_bias_survives_tiny_units(self):
+        y = [0.0025 + 0.00003 + 0.000002 * ((i * 7) % 5 - 2) for i in range(30)]
+        res = self.correr("gage-estabilidad", {"y": y}, "--col", "y", "--referencia", "0.0025")
+        self.assertAlmostEqual(res["sesgo_del_periodo"] / (float(np.mean(y)) - 0.0025), 1, places=5)
+        chicos = [1.5e-7 + 4.95e-8 + 1e-9 * ((i * 7) % 5 - 2) for i in range(30)]
+        res = self.correr("gage-estabilidad", {"y": chicos, "dia": [i // 3 for i in range(30)]},
+                          "--col", "y", "--subgrupo", "dia", "--referencia", "1.5e-7")
+        self.assertGreater(res["sesgo_del_periodo"], 4e-8)
+
+    def test_two_points_do_not_conclude(self):
+        res = self.correr("gage-estabilidad", {"y": [1.0, 1.1]}, "--col", "y")
+        self.assertIn("No se puede concluir", res["conclusion"])
 
     def test_it_gives_the_same_limits_as_the_control_charts(self):
         y = [10 + 0.1 * ((i * 7) % 5 - 2) for i in range(30)]
         dia = [i // 3 for i in range(30)]
         a = self.correr("gage-estabilidad", {"y": y}, "--col", "y")
         self.assertEqual(a["carta_I"], self.correr("carta-imr", {"y": y}, "--col", "y")["carta_I"])
-        self.assertIn("aviso_pocos_puntos", self.correr("gage-estabilidad", {"y": y, "dia": dia},
-                                                        "--col", "y", "--subgrupo", "dia"))
+        sub = self.correr("gage-estabilidad", {"y": y, "dia": dia}, "--col", "y", "--subgrupo", "dia")
+        self.assertTrue(any("subgrupos" in v for v in sub["avisos"]))
 
 
 if __name__ == "__main__":

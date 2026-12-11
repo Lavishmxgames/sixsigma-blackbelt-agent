@@ -1429,9 +1429,14 @@ def cmd_gage_sesgo(a):
     if valor_p < ALFA:
         res["conclusion"] = (f"Hay sesgo significativo: el instrumento mide en promedio {r_sig(abs(sesgo), 4)} "
                              f"{'de más' if sesgo > 0 else 'de menos'}. Calibra o ajusta y repite el estudio")
+    elif base and 600 * s / base[0] > EV_MAXIMA_PCT:
+        res["conclusion"] = ("No se puede concluir sobre el sesgo: la repetibilidad es mala y esconde casi "
+                             "cualquier sesgo. Arregla la medición y repite el estudio")
     else:
         res["conclusion"] = ("Sin evidencia de sesgo. No prueba que sea 0: mira el intervalo y decide si un sesgo "
                              "de ese tamaño importa para el proceso")
+    if not base:
+        avisos.append("No se evaluó si la repetibilidad es aceptable: da --tolerancia o --variacion-proceso.")
     if avisos:
         res["avisos"] = avisos
     return res
@@ -1472,10 +1477,13 @@ def cmd_gage_linealidad(a):
     ancho = float(stats.t.ppf(1 - ALFA / 2, gl)) * s * np.sqrt(1 / n + (malla - centro) ** 2 / sxx)
     cero_dentro = bool(np.all(np.abs(ajuste) <= ancho))
 
-    por_referencia, con_sesgo = [], []
+    por_referencia, con_sesgo, fijas = [], [], []
     for v in niveles:
         grupo = sesgos[ref == v]
         valor_p = None
+        if len(grupo) >= 2 and sin_variacion(grupo, y[ref == v]) and abs(grupo.mean()) > 4 * np.spacing(abs(v)):
+            con_sesgo.append(r_sig(float(v)))
+            fijas.append(r_sig(float(v)))
         if len(grupo) >= 2 and not sin_variacion(grupo, y[ref == v]):
             valor_p = float(stats.ttest_1samp(grupo, 0.0).pvalue)
             if valor_p < ALFA:
@@ -1489,6 +1497,21 @@ def cmd_gage_linealidad(a):
                       "rango de operación.")
     if min(int((ref == v).sum()) for v in niveles) < 10:
         avisos.append("Alguna referencia tiene menos de 10 mediciones; el manual de AIAG pide al menos 10.")
+    if fijas:
+        avisos.append(f"Las referencias {fijas} dan siempre la misma lectura, distinta de su valor: revisa la "
+                      "resolución del instrumento.")
+    # Repeatability: pooled standard deviation inside each reference
+    dentro = sum(float(np.sum((y[ref == v] - y[ref == v].mean()) ** 2)) for v in niveles)
+    repetibilidad = math.sqrt(dentro / (n - len(niveles))) if n > len(niveles) else None
+    ev_pct = 600 * repetibilidad / base[0] if base and repetibilidad is not None else None
+    mala = ev_pct is not None and ev_pct > EV_MAXIMA_PCT
+    if mala:
+        avisos.append(f"La repetibilidad (6s) es {ev_pct:.3g} % de la {base[1]}, más de {EV_MAXIMA_PCT} %: la "
+                      "medición no sirve aunque la recta salga bien. Arréglala primero.")
+    elif ev_pct is None:
+        avisos.append("No se evaluó si la repetibilidad es aceptable: da --tolerancia o --variacion-proceso y "
+                      "repite cada referencia.")
+    pocos = n < 10 or min(int((ref == v).sum()) for v in niveles) < 2
     if p_m < ALFA:
         conclusion = ("Problema de linealidad: el sesgo cambia con el tamaño de lo que se mide (la pendiente es "
                       "significativa). Revisa y calibra el instrumento en todo el rango")
@@ -1498,18 +1521,27 @@ def cmd_gage_linealidad(a):
     elif con_sesgo:
         conclusion = (f"La recta no muestra problema, pero hay sesgo significativo en las referencias {con_sesgo}. "
                       "El sesgo puede seguir una curva que la recta no detecta: mira la gráfica")
+    elif mala:
+        conclusion = ("No se puede concluir: la repetibilidad es mala y esconde casi cualquier problema de sesgo o "
+                      "de linealidad. Arregla la medición y repite el estudio")
+    elif pocos:
+        conclusion = "No se puede concluir con tan pocos datos: mide cada referencia al menos 10 veces"
     else:
         conclusion = "Sin evidencia de problema de linealidad ni de sesgo en el rango medido"
     res = {"tipo": "estudio de linealidad y sesgo", "n": n, "referencias": len(niveles),
            "ecuacion": f"sesgo = {r_sig(intercepto)} + {r_sig(pendiente)}·referencia",
            "pendiente": r_sig(pendiente), "p_pendiente": r_p(p_m), "intercepto": r_sig(intercepto),
            "p_intercepto": r_p(p_b), "R2": r(r2), "desv_est_residual": r_sig(s),
+           "repetibilidad_desv_est": r_sig(repetibilidad),
            "linealidad_pct": r(100 * abs(pendiente), 2), "sesgo_promedio": r_sig(float(sesgos.mean())),
            "cero_dentro_de_la_banda_95": cero_dentro, "por_referencia": por_referencia, "conclusion": conclusion}
     if base:
         valor, nombre = base
         res["base"] = {"tipo": nombre, "valor": valor, "linealidad": r_sig(abs(pendiente) * valor),
-                       "sesgo_pct": r(100 * abs(float(sesgos.mean())) / valor, 1)}
+                       "sesgo_pct": r(100 * abs(float(sesgos.mean())) / valor, 1),
+                       "sesgo_maximo_por_referencia_pct": r(100 * max(abs(float(sesgos[ref == v].mean()))
+                                                                      for v in niveles) / valor, 1),
+                       "repetibilidad_6s_pct": r(ev_pct, 1)}
     if avisos:
         res["avisos"] = avisos
     if a.grafica:
@@ -1527,6 +1559,8 @@ def cmd_gage_linealidad(a):
         ax.legend(fontsize=8)
         try:
             fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
+        except (OSError, ValueError) as error:
+            sys.exit(f"Error: no se pudo guardar la gráfica en '{a.grafica}': {error}")
         finally:
             plt.close(fig)
         res["grafica"] = a.grafica
@@ -1540,15 +1574,25 @@ def cmd_gage_estabilidad(a):
     estable = carta["conclusion"].startswith("Proceso estable")
     puntos = carta["subgrupos"] if a.subgrupo else carta["n"]
     res = {**carta, "tipo": "estudio de estabilidad del instrumento (patrón medido en el tiempo)"}
-    centro = carta["carta_Xbar" if a.subgrupo else "carta_I"]["LC"]
     if a.referencia is not None:
-        res["sesgo_del_periodo"] = r_sig(centro - a.referencia)
-    res["conclusion"] = ("Medición estable: sin señales de causas especiales en el periodo. Estable no quiere decir "
-                         "sin sesgo: compruébalo con gage-sesgo" if estable else
-                         "Medición INESTABLE: el instrumento o la forma de medir cambió en el tiempo. Busca la causa "
-                         "antes de confiar en el sesgo, la linealidad o el Gage R&R")
-    if puntos < 20:
-        res["aviso_pocos_puntos"] = f"Solo hay {puntos} puntos; se recomiendan 20 o más para fijar límites."
+        # From the readings and not from the center line of the chart, which is already rounded
+        df = leer(a.archivo)
+        lecturas = numerico(df[a.col], avisar=False)
+        if a.subgrupo:
+            lecturas = lecturas[df[a.subgrupo].notna()]
+        res["sesgo_del_periodo"] = r_sig(float(lecturas.dropna().mean()) - a.referencia)
+    if not estable:
+        res["conclusion"] = ("Medición INESTABLE: el instrumento o la forma de medir cambió en el tiempo. Busca la "
+                             "causa antes de confiar en el sesgo, la linealidad o el Gage R&R")
+        if "atiéndelas primero" in carta["conclusion"]:
+            res["conclusion"] += ". La carta R tiene señales: atiéndelas primero"
+    elif puntos < 9:
+        res["conclusion"] = f"No se puede concluir con {puntos} puntos: sigue midiendo el patrón"
+    else:
+        res["conclusion"] = ("Medición estable: sin señales de causas especiales en el periodo. Estable no quiere "
+                             "decir sin sesgo: compruébalo con gage-sesgo")
+    if puntos < 20 and not a.subgrupo:
+        res["avisos"] = [f"Solo hay {puntos} puntos; se recomiendan 20 o más para fijar límites."]
     return res
 
 
