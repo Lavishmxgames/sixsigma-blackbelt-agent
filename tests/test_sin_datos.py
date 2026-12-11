@@ -80,6 +80,18 @@ class SinVariacion(Base):
         p = self.correr(texto, "capacidad", "--col", "x", "--lie", "9", "--lse", "11", "--subgrupo", "g")
         self.assert_error(p, "dentro de los subgrupos")
 
+    def test_box_cox_with_subgroups_that_do_not_vary_inside(self):
+        # With 6 repeats the mean of identical values is not exact and the within sigma is rounding noise
+        texto = "x,g\n" + "".join(f"{v},{i}\n" * 6 for i, v in enumerate((10.1, 10.2, 10.3, 10.7, 9.9, 10.4)))
+        for extra in ((), ("--lambda", "0"), ("--lambda", "2"), ("--lambda-metodo", "minitab")):
+            with self.subTest(extra=extra):
+                p = self.correr(texto, "capacidad", "--col", "x", "--lie", "9", "--lse", "11", "--subgrupo", "g",
+                                "--transformacion", "box-cox", *extra)
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertIn("subgrupos", p.stderr)
+                self.assertNotIn("Traceback", p.stderr)
+                self.assertEqual(p.stdout.strip(), "")
+
     def test_group_values_that_differ_only_by_rounding(self):
         # Trials that differ by the smallest step a float can hold at this size, as whole numbers so every
         # pandas version reads them exactly

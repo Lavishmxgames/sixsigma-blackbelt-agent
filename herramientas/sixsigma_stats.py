@@ -301,6 +301,12 @@ def exigir_variacion(grupos, que: str) -> None:
                  "medición correcta y la resolución del instrumento.")
 
 
+def exigir_variacion_subgrupos(df: pd.DataFrame, col: str, subgrupo: str) -> None:
+    """The within-subgroup sigma of values that do not vary inside their subgroup is 0 or rounding noise."""
+    datos = pd.DataFrame({"g": df[subgrupo], "y": numerico(df[col], avisar=False)}).dropna()
+    exigir_variacion([v.to_numpy() for _, v in datos.groupby("g")["y"]], "dentro de los subgrupos")
+
+
 def columna(df: pd.DataFrame, nombre: str, minimo: int = 2) -> pd.Series:
     """Numbers of a column. Stops with fewer than `minimo`: with no data a chart was called stable."""
     if nombre not in df.columns:
@@ -558,8 +564,7 @@ def cmd_capacidad(a):
     media, s_total = x.mean(), x.std(ddof=1)
     s_dentro, metodo = sigma_dentro(df, a.col, a.subgrupo)
     if a.subgrupo:
-        datos = pd.DataFrame({"g": df[a.subgrupo], "y": numerico(df[a.col], avisar=False)}).dropna()
-        exigir_variacion([v.to_numpy() for _, v in datos.groupby("g")["y"]], "dentro de los subgrupos")
+        exigir_variacion_subgrupos(df, a.col, a.subgrupo)
     cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, a.lie, a.lse)
     pp, ppk, ppu, ppl = indices_capacidad(media, s_total, a.lie, a.lse)
     # PPM esperados (largo plazo, desviación total)
@@ -835,6 +840,8 @@ def capacidad_box_cox(a):
         if not (math.isfinite(s_) and s_ > 0):
             sys.exit(f"Error: la desviación {nombre} de los datos transformados es {s_:g}, así que no se pueden "
                      "calcular los índices con Box-Cox. Revisa los datos y los subgrupos, o usa --percentiles.")
+    if a.subgrupo:  # after the check above: a sigma that is not exactly 0 can still be only rounding
+        exigir_variacion_subgrupos(df, a.col, a.subgrupo)
     cp, cpk, cpu, cpl = indices_capacidad(media, s_dentro, lie_t, lse_t)
     pp, ppk, ppu, ppl = indices_capacidad(media, s_total, lie_t, lse_t)
     # PPM from the normal fit on the transformed scale. The transformation is increasing, so
