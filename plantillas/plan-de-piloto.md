@@ -56,7 +56,7 @@ Si el riesgo es alto, evalúalo con `fmea.csv` antes de empezar.
 Cada comando lleva el archivo CSV de los datos del piloto. Cambia los nombres de columna por los tuyos.
 * Dos grupos distintos (antes y después, con datos separados): `prueba-t datos/piloto.csv --col Y --grupo Etapa`
 * Mismas piezas medidas antes y después: `pareada datos/piloto.csv --antes Antes --despues Despues`
-* Dos proporciones (si planeaste `prop2`, por ejemplo defectuosos antes y después): el script no tiene una prueba de 2 proporciones, usa `chi2 datos/piloto.csv --fila Etapa --columna Resultado`
+* Dos proporciones (si planeaste `prop2`, por ejemplo defectuosos antes y después): `prueba-proporciones datos/piloto.csv --col Resultado --exito Defectuoso --grupo Etapa` (`--exito` es el valor de `Resultado` que cuenta como evento; el script elige entre la aproximación normal, Fisher y la exacta según los datos)
 * Más de dos grupos (si planeaste `anova`): `anova datos/piloto.csv --col Y --grupo Etapa`
 * Antes de interpretar una prueba t o el ANOVA, revisa la normalidad que reporta el script
 * Estabilidad: `carta-imr datos/piloto.csv --col Y`
