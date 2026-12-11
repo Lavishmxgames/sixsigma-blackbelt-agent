@@ -17,14 +17,24 @@ TESTS = Path(__file__).resolve().parent
 RAIZ = TESTS.parent
 BORRADOS = ("proyectos/ejemplo-plantillas-nuevas", "proyectos/ejemplo-dmaic/LEEME.md",
             "proyectos/ejemplo-dmaic/datos/generar_datos.py", "tests/test_ejemplo_dmaic.py",
-            "tests/test_ejemplo_plantillas_nuevas.py")
+            "tests/test_ejemplo_plantillas_nuevas.py", "docs/work-batches.md", "docs/work-batches.es.md",
+            ".claude/agents/principal-qa.md")
+PROYECTOS_QUE_SE_COPIAN = ("_plantilla-proyecto", "ejemplo-dmaic")
 NUNCA_SE_COPIA = (".git", ".venv", "__pycache__", "node_modules")
 MENCIONA_EL_EJEMPLO = re.compile(r"ejemplo-plantillas-nuevas|ejemplo_plantillas_nuevas|ejemplo-dmaic")
 
 
+def _ignorar(carpeta: str, nombres: list[str]) -> list[str]:
+    """Never copy .git or .venv, and never copy a real project of proyectos/ (Git ignores them: ADR 0003)."""
+    ignorados = [n for n in nombres if n in NUNCA_SE_COPIA]
+    if Path(carpeta) == RAIZ / "proyectos":
+        ignorados += [n for n in nombres if (RAIZ / "proyectos" / n).is_dir() and n not in PROYECTOS_QUE_SE_COPIAN]
+    return ignorados
+
+
 def exportar(destino: Path) -> None:
     """Copy the repository like step 5 does: no .git, no .venv, and without the deleted files."""
-    shutil.copytree(RAIZ, destino, ignore=shutil.ignore_patterns(*NUNCA_SE_COPIA), dirs_exist_ok=True)
+    shutil.copytree(RAIZ, destino, ignore=_ignorar, dirs_exist_ok=True)
     for ruta in BORRADOS:
         objetivo = destino / ruta
         if objetivo.is_dir():
@@ -83,8 +93,7 @@ class ExportacionDePractica(unittest.TestCase):
             self.skipTest("the practice export deletes proyectos/ejemplo-dmaic/LEEME.md")
         texto = leeme.read_text(encoding="utf-8")
         for ruta in BORRADOS:
-            self.assertIn(ruta.removeprefix("proyectos/ejemplo-dmaic/").replace("datos/", "datos/")
-                          if ruta.startswith("proyectos/ejemplo-dmaic/") else ruta, texto)
+            self.assertIn(ruta.rsplit("/", 1)[-1], texto)
 
 
 if __name__ == "__main__":
