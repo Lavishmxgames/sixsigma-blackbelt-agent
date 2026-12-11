@@ -42,7 +42,8 @@ Caso inventado para práctica. Los importes son ficticios. El porcentaje de scra
 |---|---|---|
 | Costo estándar de 4.20 MXN por pieza rechazada | Marta Gil, contraloría de planta | Sí, 2026-08-10 |
 | Volumen anual de 550 000 piezas | Marta Gil, con el plan de producción 2026 | Sí, 2026-08-10 |
-| El scrap de julio de 2026 (0.05 %) se mantiene los 12 meses | Jorge Ibarra | No: se revisa con la carta de control y el registro mensual de scrap |
+| El scrap de julio de 2026 (0.05 %) se mantiene los 12 meses del ahorro anual | Jorge Ibarra | No: se revisa con la carta de control y el registro mensual de scrap |
+| El resultado se mantiene al menos 16 meses, que cubre los 15.8 de recuperación (el ahorro no paga la inversión antes) | Jorge Ibarra | No: solo hay datos de un mes; se revisa con la carta de control y el registro mensual de scrap |
 | Toda la baja del scrap se debe a las soluciones del proyecto | Elena Ríos, Black Belt | No: no se separó el efecto de cada solución |
 | El costo de S2 es de 6 000 MXN, como en la propuesta de Improve | Marta Gil | No: es un supuesto |
 

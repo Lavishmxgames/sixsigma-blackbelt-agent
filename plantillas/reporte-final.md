@@ -50,6 +50,7 @@ Cada sección dice qué evidencia va y de qué entregable sale. Los valores entr
 ## 7. Resultados antes y después
 * Evidencia: la comparación estadística, el tamaño del efecto y la capacidad después, con los mismos datos y especificaciones de la línea base
 * Sale de: `prueba-t` o `pareada`, `capacidad` y `carta-imr`, sobre los datos del piloto
+* No repitas el detalle del piloto (tablas, comandos, supuestos): anota la métrica de la meta antes y después, la diferencia, el valor p y el Ppk con sus ppm, y enlaza a la sección 8 de [plan-de-piloto.md](plan-de-piloto.md)
 * Ejemplo (EJEMPLO, inventado): "Media antes [12.6 mm] y después [11.6 mm], diferencia [1.0 mm], con [n = 30] por grupo (EJEMPLO) y la prueba `prueba-t` (Welch); p < [0.001] (el script da [0.00004]); desviación total después [0.7 mm], Ppk después [1.14] y unas [303] ppm sobre el LSE, o sea [0.03 %], dentro de la meta de [1 %]."
 * Ppk y los ppm son de largo plazo: usan la desviación total (la de `sigma_total` de `capacidad`) y salen de la misma cuenta. Por eso se reportan juntos. Cpk usa la sigma dentro del subgrupo (corto plazo) y no cuadra con esos ppm
 * Para reproducir el ejemplo: ppm = P(Z > (LSE - media) / desviación total) * 1,000,000. Antes: (14.0 - 12.6) / 1.0 = 1.4, y P(Z > 1.4) = 0.0808, o sea 80,757 ppm. Después: (14.0 - 11.6) / 0.7 = 3.43, y P(Z > 3.43) = 0.0003, o sea 303 ppm. Ppk = (LSE - media) / (3 * desviación total): 1.4 / 3 = 0.47 y 2.4 / 2.1 = 1.14
@@ -61,8 +62,8 @@ Cada sección dice qué evidencia va y de qué entregable sale. Los valores entr
 ## 9. Plan de control y entrega
 * Evidencia: qué se mide, con qué frecuencia, quién responde y el plan de reacción, más la carta de control en operación
 * Sale de: [plan-de-control.md](plan-de-control.md) y `carta-imr` sobre los datos nuevos
-* Anota aquí solo el enlace al plan y si el proceso sigue estable
-* Procedimientos e instrucciones de trabajo actualizados y personal entrenado (C3): lista los documentos y los registros de entrenamiento
+* Anota aquí solo el enlace al plan y si el proceso sigue estable. No copies los límites de la carta: están en el plan de control
+* Procedimientos e instrucciones de trabajo actualizados y personal entrenado (C3): lista los documentos y enlaza la sección Entrenamiento del plan de control; no copies la tabla
 * Poka-yokes o controles a prueba de error (C4): descríbelos, o anota por qué no fue posible
 * Entrega formal al dueño del proceso (C6): enlaza el acta de cierre firmada ([acta-cierre-entrega.md](acta-cierre-entrega.md))
 
