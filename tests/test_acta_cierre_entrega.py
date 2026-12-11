@@ -30,14 +30,12 @@ class ActaDeCierre(unittest.TestCase):
         self.assertIn("](acta-cierre-entrega.md)", REPORTE.read_text(encoding="utf-8"))
 
     @unittest.skipUnless(EJEMPLO.is_dir(), "the practice export removes the example")
-    @unittest.skipUnless(EJEMPLO.parent.is_dir(), "the practice export deletes proyectos/ejemplo-plantillas-nuevas")
     def test_the_naming_table_lists_it_with_an_existing_example_file(self):
         fila = re.search(r"\| `acta-cierre-entrega.md` \| `([^`]+)` \|", README.read_text(encoding="utf-8"))
         self.assertIsNotNone(fila)
         self.assertTrue((EJEMPLO / fila.group(1)).is_file())
 
     @unittest.skipUnless(EJEMPLO.is_dir(), "the practice export removes the example")
-    @unittest.skipUnless(EJEMPLO.parent.is_dir(), "the practice export deletes proyectos/ejemplo-plantillas-nuevas")
     def test_the_example_is_filled_and_says_its_signatures_are_not_real(self):
         texto = (EJEMPLO / "c4-acta-cierre-entrega.md").read_text(encoding="utf-8")
         self.assertIn("firmas del final son de ejemplo", texto)

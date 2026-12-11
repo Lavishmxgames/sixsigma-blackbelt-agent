@@ -32,7 +32,6 @@ class PeriodoDeRecuperacion(unittest.TestCase):
         self.assertIn("cuánto tiempo crees que se mantiene el resultado", texto.split("## Supuestos")[1])
 
     @unittest.skipUnless(EJEMPLO.is_file(), "the practice export removes the example")
-    @unittest.skipUnless(EJEMPLO.parent.is_dir(), "the practice export deletes proyectos/ejemplo-plantillas-nuevas")
     def test_the_example_fills_the_field_with_the_same_numbers_as_the_formula(self):
         r = resumen(EJEMPLO)
         self.assertIn("* Periodo de recuperación (meses): 15.8", r)

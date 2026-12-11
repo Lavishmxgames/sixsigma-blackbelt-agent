@@ -1,46 +1,90 @@
 """Guard for the practice export (issue #157, step 5 of proyectos/ejemplo-dmaic/LEEME.md).
 
-The export deletes proyectos/ejemplo-plantillas-nuevas and tests/test_ejemplo_plantillas_nuevas.py. Any other
-test that reads that folder must skip when it is missing, or the suite fails in the exported copy for reasons that
-are not the practitioner's. A test that builds a path to the folder without a skip fails here.
+The export deletes proyectos/ejemplo-plantillas-nuevas, tests/test_ejemplo_*.py, the LEEME and the data generator,
+and it has no .git. Looking for a skip in the text of a test file is not enough: a new method without a skip in a
+file that already has one would pass and fail in the export. So this test does what the export does: it copies the
+repository to a temporary folder without those paths and runs there every test that mentions the folder.
 """
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 RAIZ = TESTS.parent
-BORRADOS_POR_LA_EXPORTACION = {"test_ejemplo_plantillas_nuevas.py", "test_ejemplo_dmaic.py"}
-RUTA_AL_EJEMPLO = re.compile(r"""["']ejemplo-plantillas-nuevas["']""")
-SALTO = re.compile(r"skipUnless|skipIf|skipTest")
+BORRADOS = ("proyectos/ejemplo-plantillas-nuevas", "proyectos/ejemplo-dmaic/LEEME.md",
+            "proyectos/ejemplo-dmaic/datos/generar_datos.py", "tests/test_ejemplo_dmaic.py",
+            "tests/test_ejemplo_plantillas_nuevas.py")
+NUNCA_SE_COPIA = (".git", ".venv", "__pycache__", "node_modules")
+MENCIONA_EL_EJEMPLO = re.compile(r"ejemplo-plantillas-nuevas|ejemplo_plantillas_nuevas|ejemplo-dmaic")
+
+
+def exportar(destino: Path) -> None:
+    """Copy the repository like step 5 does: no .git, no .venv, and without the deleted files."""
+    shutil.copytree(RAIZ, destino, ignore=shutil.ignore_patterns(*NUNCA_SE_COPIA), dirs_exist_ok=True)
+    for ruta in BORRADOS:
+        objetivo = destino / ruta
+        if objetivo.is_dir():
+            shutil.rmtree(objetivo)
+        elif objetivo.exists():
+            objetivo.unlink()
+    for extra in destino.glob("tests/test_ejemplo_*.py"):
+        extra.unlink()
+
+
+def correr(destino: Path, modulos: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-m", "unittest", *modulos], cwd=destino / "tests", capture_output=True,
+                          text=True, encoding="utf-8")
+
+
+def modulos_que_mencionan_el_ejemplo(destino: Path) -> list[str]:
+    nombres = []
+    for ruta in sorted((destino / "tests").glob("test_*.py")):
+        if ruta.name != Path(__file__).name and MENCIONA_EL_EJEMPLO.search(ruta.read_text(encoding="utf-8")):
+            nombres.append(ruta.stem)
+    return nombres
 
 
 class ExportacionDePractica(unittest.TestCase):
-    def test_every_test_that_reads_the_example_folder_skips_when_it_is_missing(self):
-        lectores = 0
-        for ruta in sorted(TESTS.glob("test_*.py")):
-            if ruta.name in BORRADOS_POR_LA_EXPORTACION or ruta.name == Path(__file__).name:
-                continue
-            texto = ruta.read_text(encoding="utf-8")
-            if RUTA_AL_EJEMPLO.search(texto):
-                lectores += 1
-                with self.subTest(archivo=ruta.name):
-                    self.assertRegex(texto, SALTO, "lee ejemplo-plantillas-nuevas sin saltarse si no existe")
-        self.assertGreaterEqual(lectores, 2)
+    def test_the_tests_that_mention_the_example_pass_in_the_export(self):
+        with tempfile.TemporaryDirectory() as d:
+            destino = Path(d) / "copia"
+            exportar(destino)
+            self.assertFalse((destino / "proyectos" / "ejemplo-plantillas-nuevas").exists())
+            self.assertFalse((destino / ".git").exists())
+            modulos = modulos_que_mencionan_el_ejemplo(destino)
+            self.assertGreaterEqual(len(modulos), 3)
+            r = correr(destino, modulos)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
 
-    def test_the_guard_catches_a_reader_without_a_skip(self):
-        malo = 'EJEMPLO = RAIZ / "proyectos" / "ejemplo-plantillas-nuevas"\n'
-        bueno = malo + '@unittest.skipUnless(EJEMPLO.is_dir(), "x")\n'
-        self.assertTrue(RUTA_AL_EJEMPLO.search(malo) and not SALTO.search(malo))
-        self.assertTrue(RUTA_AL_EJEMPLO.search(bueno) and SALTO.search(bueno))
+    def test_a_new_method_without_a_skip_in_a_file_that_has_one_fails_in_the_export(self):
+        trampa = (
+            "import unittest\nfrom pathlib import Path\n\n"
+            "RAIZ = Path(__file__).resolve().parent.parent\n\n\n"
+            "class Trampa(unittest.TestCase):\n"
+            "    @unittest.skipUnless((RAIZ / 'proyectos' / 'ejemplo-plantillas-nuevas').is_dir(), 'x')\n"
+            "    def test_guarded(self):\n        pass\n\n"
+            "    def test_unguarded(self):\n"
+            "        (RAIZ / 'proyectos' / 'ejemplo-plantillas-nuevas' / 'estado.md').read_text()\n")
+        with tempfile.TemporaryDirectory() as d:
+            destino = Path(d) / "copia"
+            exportar(destino)
+            (destino / "tests" / "test_trampa.py").write_text(trampa, encoding="utf-8")
+            r = correr(destino, ["test_trampa"])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("test_unguarded", r.stderr)
 
-    def test_the_list_of_deleted_tests_matches_the_practice_steps(self):
-        leeme = (RAIZ / "proyectos" / "ejemplo-dmaic" / "LEEME.md")
+    def test_the_deleted_files_match_the_practice_steps(self):
+        leeme = RAIZ / "proyectos" / "ejemplo-dmaic" / "LEEME.md"
         if not leeme.is_file():
             self.skipTest("the practice export deletes proyectos/ejemplo-dmaic/LEEME.md")
         texto = leeme.read_text(encoding="utf-8")
-        for nombre in BORRADOS_POR_LA_EXPORTACION:
-            self.assertIn(f"tests/{nombre}", texto)
+        for ruta in BORRADOS:
+            self.assertIn(ruta.removeprefix("proyectos/ejemplo-dmaic/").replace("datos/", "datos/")
+                          if ruta.startswith("proyectos/ejemplo-dmaic/") else ruta, texto)
 
 
 if __name__ == "__main__":
