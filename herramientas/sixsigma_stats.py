@@ -31,8 +31,8 @@ def leer(ruta: str) -> pd.DataFrame:
     if p.suffix.lower() in (".xlsx", ".xls"):
         try:
             df = pd.read_excel(p)
-        except ImportError as error:  # the old .xls format needs a reader that requirements.txt does not install
-            if "xlrd" not in str(error):
+        except ImportError:  # the old .xls format needs a reader that requirements.txt does not install
+            if p.suffix.lower() != ".xls":  # a missing openpyxl is an installation problem, not an old file
                 raise
             sys.exit(f"Error: no se puede leer '{p.name}': el formato .xls antiguo no está soportado. Ábrelo en "
                      f"Excel y usa Guardar como > Libro de Excel (.xlsx) o CSV UTF-8.")
