@@ -25,6 +25,13 @@ class PlanDePilotoProporciones(unittest.TestCase):
         self.assertNotIn("no tiene una prueba de 2 proporciones", linea)
         self.assertNotIn("chi2", linea)
 
+    def test_it_only_offers_the_methods_that_exist_for_two_proportions(self):
+        texto = PLAN.read_text(encoding="utf-8")
+        bloque = texto[texto.index("* Dos proporciones"):texto.index("* Más de dos grupos")]
+        self.assertIn("aproximación normal", bloque)
+        self.assertIn("exacta de Fisher", bloque)
+        self.assertNotIn("Fisher y la exacta", bloque)
+
     def test_the_command_in_the_template_runs(self):
         comando = re.search(r"`(prueba-proporciones [^`]+)`", self.linea()).group(1).split()
         with tempfile.TemporaryDirectory() as d:
@@ -37,6 +44,8 @@ class PlanDePilotoProporciones(unittest.TestCase):
                                text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("prueba de 2 proporciones", r.stdout)
+        self.assertIn("Antes", r.stdout)
 
 
 if __name__ == "__main__":
