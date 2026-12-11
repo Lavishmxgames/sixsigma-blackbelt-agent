@@ -30,10 +30,18 @@ Cada sección dice qué evidencia va y de qué entregable sale. Los valores entr
 * Ejemplo (EJEMPLO, inventado): "Gage R&R [9.8 %] de la variación del estudio, ndc [14]; proceso estable; media [12.6 mm], desviación total [1.0 mm], Ppk [0.47], unas [80,757] ppm sobre el LSE, o sea [8 %]. El Ppk es de largo plazo y no es el Cpk: mira la sección 7."
 * Revisa la coherencia: ndc = floor(1.41 * parte / grr), así que un Gage R&R de [9.8 %] da ndc [14] y no [7]
 
-## 5. Causas raíz verificadas
-* Evidencia: cada causa con su prueba, el valor p o R², y si el efecto importa en la práctica
+## 5. Causas raíz: verificadas y no verificadas
+* Evidencia: una fila por cada causa que el equipo consideró, con su prueba y su evidencia del proceso, el valor p o R², si quedó verificada y si el efecto importa en la práctica
 * Sale de: [ishikawa.md](ishikawa.md) o [5-porques.md](5-porques.md), [matriz-causa-efecto.csv](matriz-causa-efecto.csv), `pareto`, `prueba-t`, `anova`, `regresion`
-* Ejemplo (EJEMPLO, inventado): "Temperatura del molde contra la medida: p = [0.003], R² = [0.41], y la temperatura se puede controlar."
+* Verificada es "Sí" solo si hay una prueba con datos que rechaza H0, con sus supuestos revisados (o una prueba alterna si no se cumplen). Una correlación o regresión sola no basta: agrega el experimento, el piloto o la evidencia del proceso, y anótala en la fila
+* Si la prueba no concluye, la causa se aceptó por opinión o no se estudió, es "No", y dilo en la columna
+* Una causa en "No" no se borra: se queda en la tabla, y la solución no se justifica con ella (reglas 4 y 5 del rol y criterio I1)
+
+| Causa | Prueba y evidencia del proceso | Valor p o R² | Verificada (sí o no) | Efecto práctico |
+|---|---|---|---|---|
+| | | | | |
+
+* Ejemplo (EJEMPLO, inventado): fila con "Temperatura del molde | regresión contra la medida, más el piloto con la temperatura corregida [bajó la medida 1.0 mm] | p = [0.003], R² = [0.41] | Sí | la temperatura se puede controlar"
 
 ## 6. Solución
 * Evidencia: la solución elegida y por qué, el riesgo que queda y cómo se probó en el piloto
