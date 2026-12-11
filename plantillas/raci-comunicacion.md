@@ -2,7 +2,7 @@
 
 Proyecto: ______  Green Belt: ______  Fecha: ______
 
-Escribe roles o puestos en las columnas y los nombres de las personas en la tabla de equipo del charter. Los valores marcados (EJEMPLO) son inventados: bórralos.
+Escribe roles o puestos en las columnas y los nombres de las personas en el charter: Champion y dueño del proceso en la primera tabla; los demás, también el Black Belt y Finanzas, en la tabla de equipo. Los valores marcados (EJEMPLO) son inventados: bórralos.
 
 ## Matriz RACI
 * R (hace): quien ejecuta la actividad
