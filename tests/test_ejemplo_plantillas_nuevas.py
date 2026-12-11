@@ -253,6 +253,25 @@ class Ahorros(unittest.TestCase):
         self.assertTrue(fila.rstrip().split("|")[-2].strip().startswith("No"))
         self.assertGreaterEqual(16, 120000 / 91245 * 12)
 
+    def test_section_7_shows_the_before_next_to_the_after(self):
+        s7 = texto("c3-reporte-final.md").split("## 7.")[1].split("## 8.")[0]
+        for valor in ("0.5882", "4.0 %", "5 520 de 138 000", "40 000", "1.7038", "0.05 %"):
+            self.assertIn(valor, s7)
+        self.assertEqual(round(5520 / 138000 * 1e6), 40000)
+
+    def test_the_closing_record_has_a_second_savings_review_near_month_16_as_assumption(self):
+        linea = next(l for l in texto("c4-acta-cierre-entrega.md").splitlines() if "Cuándo se revisa el ahorro" in l)
+        self.assertIn("2027-01-15", linea)
+        self.assertIn("2027-10-15", linea)
+        self.assertIn("mes 16", linea)
+        self.assertEqual(linea.count("(supuesto"), 2)
+        self.assertEqual((2027 - 2026) * 12 + (10 - 7) + 1, 16)
+
+    def test_the_raci_says_the_roles_are_the_charter_ones(self):
+        raci = texto("d2-raci-comunicacion.md")
+        self.assertIn("Los roles son los del charter", raci)
+        self.assertNotIn("tabla de equipo", raci.split("\n")[4])
+
     def test_charter_benefit_estimate(self):
         self.assertAlmostEqual((0.04 - 0.005) * 550000 * 4.20, 80850.0, places=6)
         self.assertIn("80 850 MXN", texto("d1-charter.md"))

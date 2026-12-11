@@ -2,7 +2,7 @@
 
 Proyecto: scrap por peso de la tapa TR-38, línea 3  Green Belt: Laura Méndez  Fecha: 2026-01-30
 
-Caso inventado para práctica. Los roles son los de la tabla de equipo de [d1-charter.md](d1-charter.md): Champion, Roberto Salas; Dueño del proceso, Jorge Ibarra; Black Belt, Elena Ríos; Finanzas, Marta Gil; Operación, los técnicos de ajuste y el laboratorio.
+Caso inventado para práctica. Los roles son los del charter ([d1-charter.md](d1-charter.md)): Champion, Roberto Salas; Dueño del proceso, Jorge Ibarra; Black Belt, Elena Ríos; Finanzas, Marta Gil; Operación, los técnicos de ajuste y el laboratorio.
 
 ## Matriz RACI
 * R (hace): quien ejecuta la actividad
