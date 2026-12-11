@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros y reporte final, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
+Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros, reporte final y acta de cierre y entrega, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
 
 | Campo | Valor |
 |---|---|
@@ -26,11 +26,12 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 | Control | Plan de control | `entregables/c1-plan-de-control.md` |
 | Control | Cálculo de ahorros | `entregables/c2-calculo-ahorros.md` |
 | Control | Reporte final | `entregables/c3-reporte-final.md` |
+| Control | Acta de cierre y entrega | `entregables/c4-acta-cierre-entrega.md` |
 
 ## Entregables hechos por el agente
 | Entregable | Fecha | Supuestos pendientes de confirmar |
 |---|---|---|
-| Los seis de la tabla anterior, llenados con datos de `proyectos/ejemplo-dmaic/` | 2026-12-10 | Todos los datos, personas y costos son inventados. El acta de cierre firmada del reporte final no existe |
+| Los siete de la tabla anterior, llenados con datos de `proyectos/ejemplo-dmaic/` | 2026-12-10 | Todos los datos, personas y costos son inventados. Las firmas del acta de cierre son de ejemplo |
 
 ## Decisiones clave
 * Se reutiliza el caso de `ejemplo-dmaic` para que los números ya probados encadenen entre las plantillas. Los CSV de `datos/` son copias
@@ -39,4 +40,6 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 
 ## Pendientes
 * [ ] Probar el paro automático por temperatura: hay 3 lecturas sobre 62 °C en `datos/control.csv` sin registro de paro
-* [ ] Las mejoras a las plantillas están en los issues #125 a #132. No se cambió ninguna plantilla en este ejemplo
+* [ ] Recalcular el Ppk con 100 piezas en septiembre de 2026
+* [ ] Medir las quejas del cliente por tapas que no sellan
+* [ ] Las mejoras a las plantillas están en los issues #125 a #132. Al llenar el ejemplo no se cambió ninguna plantilla; la del acta de cierre (#132) se agregó después

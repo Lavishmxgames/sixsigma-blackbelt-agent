@@ -57,7 +57,7 @@ Cada sección dice qué evidencia va y de qué entregable sale. Los valores entr
 * Anota aquí solo el enlace al plan y si el proceso sigue estable
 * Procedimientos e instrucciones de trabajo actualizados y personal entrenado (C3): lista los documentos y los registros de entrenamiento
 * Poka-yokes o controles a prueba de error (C4): descríbelos, o anota por qué no fue posible
-* Entrega formal al dueño del proceso (C6): enlaza el acta de cierre firmada
+* Entrega formal al dueño del proceso (C6): enlaza el acta de cierre firmada ([acta-cierre-entrega.md](acta-cierre-entrega.md))
 
 ## 10. Lecciones aprendidas
 * Qué funcionó:
