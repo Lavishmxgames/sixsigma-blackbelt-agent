@@ -41,7 +41,7 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 
 ## 7. Resultados antes y después
 * El detalle del piloto está en la sección 8 de [i1-plan-de-piloto.md](i1-plan-de-piloto.md)
-* Antes (línea base, sección 4): Ppk 0.5882 y scrap por peso de 4.0 % (5 520 de 138 000 piezas, DPMO 40 000). Después, línea completa: Ppk 1.7038 y scrap de 0.05 %, con la misma especificación
+* Antes (línea base, secciones 2 y 4; proceso inestable y normalidad no concluyente, índice orientativo): Ppk 0.5882 y scrap por peso de 4.0 % (5 520 de 138 000 piezas, DPMO 40 000). Después, línea completa: Ppk 1.7038 y scrap de 0.05 %, con la misma especificación
 * Piloto en M3, 30 piezas por etapa (`prueba-t`, Welch): media antes 12.1784 g y después 11.9969 g, diferencia 0.1815 g, p = 4.139e-14
 * Capacidad después del piloto: Ppk 1.8683, estable. Es de una sola máquina y 30 piezas
 * Línea completa después de la mejora, `datos/control.csv`, 30 piezas, del 6 al 11 de julio de 2026 (`capacidad`): media 12.0185 g, desviación total 0.0746 g, Cpk 1.7768, Ppk 1.7038 y 0.2 ppm. Misma especificación (LIE 11.60 g, LSE 12.40 g) que la línea base

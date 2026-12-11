@@ -262,10 +262,12 @@ class Ahorros(unittest.TestCase):
     def test_the_closing_record_has_a_second_savings_review_near_month_16_as_assumption(self):
         linea = next(l for l in texto("c4-acta-cierre-entrega.md").splitlines() if "Cuándo se revisa el ahorro" in l)
         self.assertIn("2027-01-15", linea)
-        self.assertIn("2027-10-15", linea)
         self.assertIn("mes 16", linea)
         self.assertEqual(linea.count("(supuesto"), 2)
-        self.assertEqual((2027 - 2026) * 12 + (10 - 7) + 1, 16)
+        # Full months from July 2026 up to the second review must cover the payback period
+        anio, mes = max(re.findall(r"(\d{4})-(\d{2})-\d{2}", linea))
+        cerrados = (int(anio) - 2026) * 12 + int(mes) - 7
+        self.assertGreaterEqual(cerrados, 120000 / 91245 * 12)
 
     def test_the_raci_says_the_roles_are_the_charter_ones(self):
         raci = texto("d2-raci-comunicacion.md")

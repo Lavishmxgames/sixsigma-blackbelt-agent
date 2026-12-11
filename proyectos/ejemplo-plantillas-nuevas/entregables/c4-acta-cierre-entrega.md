@@ -22,7 +22,7 @@ Caso inventado para práctica. Empresa, personas y fechas son ficticias, y las f
 * Fecha desde la que el dueño del proceso lleva el plan de control: 2026-08-14 (supuesto: la fecha de la junta de calidad)
 * Quién revisa la carta de control y con qué frecuencia: el técnico de ajuste del turno, con 1 pieza cada 3 horas, rotando M1, M2 y M3
 * A quién se avisa si el proceso sale de control: según el plan de reacción del plan de control, al supervisor por el peso o la presión, y a mantenimiento por la temperatura del molde. El plan no define un aviso al Champion
-* Cuándo se revisa el ahorro con Finanzas: 2027-01-15, con Marta Gil (supuesto: el caso no da fecha), y otra revisión cerca del mes 16, el 2027-10-15 (supuesto: contando julio de 2026 como mes 1), para confirmar que el ahorro cubre los 15.8 meses de recuperación
+* Cuándo se revisa el ahorro con Finanzas: 2027-01-15, con Marta Gil (supuesto: el caso no da fecha), y otra revisión al cerrar el mes 16, el 2027-11-15 (supuesto: contando julio de 2026 como mes 1), para confirmar que el ahorro acumulado ya cubre la inversión de 120 000 MXN (recuperación de 15.8 meses)
 
 ## 4. Pendientes que se entregan abiertos
 | Pendiente | Responsable | Fecha límite |
