@@ -246,6 +246,13 @@ class Ahorros(unittest.TestCase):
         self.assertIn("15.8 meses", c2)
         self.assertIn("menos 28 755 MXN", texto("c3-reporte-final.md"))
 
+    def test_the_assumption_covers_the_whole_payback_period_and_is_not_confirmed(self):
+        c2 = texto("c2-calculo-ahorros.md")
+        fila = next(l for l in c2.splitlines() if "cubre los 15.8" in l)
+        self.assertIn("al menos 16 meses", fila)
+        self.assertTrue(fila.rstrip().split("|")[-2].strip().startswith("No"))
+        self.assertGreaterEqual(16, 120000 / 91245 * 12)
+
     def test_charter_benefit_estimate(self):
         self.assertAlmostEqual((0.04 - 0.005) * 550000 * 4.20, 80850.0, places=6)
         self.assertIn("80 850 MXN", texto("d1-charter.md"))
