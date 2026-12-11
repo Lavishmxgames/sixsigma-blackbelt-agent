@@ -26,9 +26,16 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 * Scrap: 4.0 %, DPMO 40 000, nivel sigma 3.25 (`sigma`)
 * Datos: `datos/gage-rr.csv` y `datos/linea-base.csv`
 
-## 5. Causas raíz verificadas
-* Temperatura del molde de M3. ANOVA del peso por máquina: M3 está 0.1964 g sobre M1 (p = 4.065e-28). ANOVA de la temperatura: M3 en 67.65 °C contra un setpoint de 60 °C (el valor p = 4.185e-55 compara las tres máquinas entre sí). Regresión del peso contra la temperatura: 0.026 g por grado, R² = 0.7269 y residuos normales. La temperatura se puede controlar
-* El ajuste de presión del turno vespertino no es una causa verificada: se apoyó en la opinión del supervisor. La prueba t del peso por turno (`prueba-t`) da p = 0.905 y Mann-Whitney p = 0.8051 (la normalidad por turno no se cumple): no hay evidencia de que el peso cambie con el turno
+## 5. Causas raíz: verificadas y no verificadas
+| Causa | Prueba y evidencia del proceso | Valor p o R² | Verificada (sí o no) | Efecto práctico |
+|---|---|---|---|---|
+| Temperatura del molde de M3 | ANOVA del peso por máquina y regresión del peso contra la temperatura (residuos normales). Evidencia del proceso: el termorregulador de M3 estaba descalibrado (67.65 °C contra un setpoint de 60 °C) y el piloto en M3 con el termorregulador reemplazado bajó el peso 0.1815 g (p = 4.139e-14), ver [i1-plan-de-piloto.md](i1-plan-de-piloto.md) | p = 4.065e-28 (ANOVA del peso por máquina), R² = 0.7269 (regresión); el p = 4.139e-14 del piloto está en la columna de evidencia | Sí | M3 pesa 0.1964 g más que M1 y cada grado suma 0.026 g. La temperatura se puede controlar |
+| Ajuste de presión del turno vespertino | `prueba-t` del peso por turno y Mann-Whitney (la normalidad por turno no se cumple) | p = 0.905 (t) y p = 0.8051 (Mann-Whitney) | No: se apoyó en la opinión del supervisor y los datos no la respaldan | Ninguno demostrado: no hay evidencia de que el peso cambie con el turno |
+| Índice de fluidez del lote de resina | Ninguna: no se estudió en este proyecto | No aplica | No: está priorizada en la matriz (132) y queda en pendientes | Sin dato |
+| Arranques después de paro sin purga | Ninguna: no se estudió en este proyecto | No aplica | No: está priorizada en la matriz (114) y queda en pendientes | Sin dato |
+
+* ANOVA de la temperatura: M3 en 67.65 °C contra un setpoint de 60 °C (el valor p = 4.185e-55 compara las tres máquinas entre sí)
+* Las causas en "No" se quedan en la tabla y no se usan para justificar la solución: ver la sección 6
 * Datos: `datos/estratificado.csv`. Las causas vienen del [Ishikawa y la matriz causa y efecto del ejemplo](../../ejemplo-dmaic/entregables/a1-ishikawa-causas.md)
 
 ## 6. Solución
@@ -41,6 +48,7 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 
 ## 7. Resultados antes y después
 * El detalle del piloto está en la sección 8 de [i1-plan-de-piloto.md](i1-plan-de-piloto.md)
+* Antes (línea base, secciones 2 y 4; proceso inestable y normalidad no concluyente, índice orientativo): Ppk 0.5882 y scrap por peso de 4.0 % (5 520 de 138 000 piezas, DPMO 40 000). Después, línea completa: Ppk 1.7038 y scrap de 0.05 %, con la misma especificación
 * Piloto en M3, 30 piezas por etapa (`prueba-t`, Welch): media antes 12.1784 g y después 11.9969 g, diferencia 0.1815 g, p = 4.139e-14
 * Capacidad después del piloto: Ppk 1.8683, estable. Es de una sola máquina y 30 piezas
 * Línea completa después de la mejora, `datos/control.csv`, 30 piezas, del 6 al 11 de julio de 2026 (`capacidad`): media 12.0185 g, desviación total 0.0746 g, Cpk 1.7768, Ppk 1.7038 y 0.2 ppm. Misma especificación (LIE 11.60 g, LSE 12.40 g) que la línea base

@@ -42,4 +42,5 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 * [ ] Probar el paro automático por temperatura: hay 3 lecturas sobre 62 °C en `datos/control.csv` sin registro de paro
 * [ ] Recalcular el Ppk con 100 piezas en septiembre de 2026
 * [ ] Medir las quejas del cliente por tapas que no sellan
+* [ ] Estudiar con datos el índice de fluidez del lote de resina y los arranques sin purga, causas priorizadas en la matriz que no se estudiaron en este proyecto (también están en los pendientes de `ejemplo-dmaic/estado.md`)
 * [ ] Las mejoras a las plantillas están en los issues #125 a #132. Al llenar el ejemplo no se cambió ninguna plantilla; la del acta de cierre (#132) se agregó después
