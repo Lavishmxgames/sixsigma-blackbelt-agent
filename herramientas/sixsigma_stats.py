@@ -2777,18 +2777,41 @@ def _hay_separacion(diseno: np.ndarray, es_exito: np.ndarray) -> bool:
     return bool(mejor.success and -mejor.fun > 1e-6)
 
 
-def _exp(x: float) -> float | None:
-    return r_sig(math.exp(x), 4) if x < 700 else None
+def _momios(x: float) -> float | None:
+    """exp(x) with 4 significant figures, or more so that a ratio different from 1 never reads as 1.
+    None when it is too large or too small to be a number worth showing (never 0)."""
+    if abs(x) >= 700:
+        return None
+    valor, cifras = math.exp(x), 4
+    while cifras < 15 and x != 0 and float(f"{valor:.{cifras}g}") == 1:
+        cifras += 1
+    return float(f"{valor:.{cifras}g}")
 
 
-def _lectura_momios(x: str, exito: str, b: float, bajo: float, alto: float) -> str:
-    if bajo <= 0 <= alto:
-        return (f"'{x}': sin evidencia de que cambie las posibilidades de '{exito}' (el intervalo de la razón "
-                "de momios incluye 1)")
+def _lectura_momios(x: str, exito: str, b: float, bajo: float, alto: float, desv: float, p_rv: float) -> str:
+    """The likelihood ratio p decides whether there is evidence. The Wald interval fails when the effect is very
+    strong (Hauck and Donner, JASA 72, 1977), so a disagreement is said and not hidden."""
+    hay_rv, hay_wald = p_rv < ALFA, not bajo <= 0 <= alto
+    if not hay_rv and not hay_wald:
+        return (f"'{x}': sin evidencia de que cambie las posibilidades de '{exito}' (p de razón de verosimilitud "
+                f"{r_p(p_rv)} y el intervalo de la razón de momios incluye 1)")
+    if hay_rv != hay_wald:
+        quien = "sí" if hay_rv else "no"
+        return (f"'{x}': las dos pruebas no coinciden: la de razón de verosimilitud (p {r_p(p_rv)}) {quien} da "
+                "evidencia y el intervalo de Wald dice lo contrario. Manda la de razón de verosimilitud; no "
+                "confíes en el tamaño de la razón de momios ni en su intervalo. Pasa con efectos muy fuertes o "
+                "pocos datos: junta más")
     efecto = "suben" if b > 0 else "bajan"
-    return (f"'{x}': por cada unidad más, con las otras X fijas, las posibilidades (momios) de '{exito}' {efecto}: "
-            f"se multiplican por {_exp(b) if _exp(b) is not None else 'un número enorme'}. Momios no es lo mismo "
-            "que probabilidad")
+    inicio = f"'{x}': las posibilidades (momios) de '{exito}' {efecto} cuando sube, con las otras X fijas"
+    por_unidad = _momios(b)
+    if por_unidad is not None and 0.001 <= por_unidad <= 1000 and abs(b) >= 0.01:
+        detalle = f"por cada unidad más se multiplican por {por_unidad}"
+    else:
+        por_desv = _momios(b * desv)
+        cuanto = por_desv if por_desv is not None else "un número fuera de escala"
+        detalle = (f"la unidad de la X no da un número legible; por cada desviación estándar más ({r_sig(desv, 3)}) "
+                   f"se multiplican por {cuanto}. Conviene cambiar la unidad de la X")
+    return f"{inicio}: {detalle}. Momios no es lo mismo que probabilidad"
 
 
 def cmd_regresion_logistica(a):
@@ -2802,6 +2825,10 @@ def cmd_regresion_logistica(a):
     registrar_vacias(df, [a.y])
     datos = df[a.x].apply(numerico)
     datos[a.y] = df[a.y].map(etiqueta, na_action="ignore")
+    sin_numeros = [c for c in a.x if datos[c].notna().sum() == 0]
+    if sin_numeros:
+        sys.exit(f"Error: {', '.join(repr(c) for c in sin_numeros)} no tiene números. Las X deben ser numéricas; "
+                 f"para una X con categorías usa chi2 o prueba-proporciones.{detalle_ignoradas()}")
     datos = datos.dropna()
     n, k = len(datos), len(a.x)
     niveles = sorted(datos[a.y].unique())
@@ -2835,27 +2862,48 @@ def cmd_regresion_logistica(a):
                  "la frontera). La regresión logística no tiene coeficientes finitos en ese caso. Mira los datos: "
                  "puede ser una causa muy fuerte, una X que se midió después del resultado o pocos datos. Junta "
                  "más datos cerca de la frontera.")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        modelo = sm.Logit(es_exito.astype(float), diseno).fit(method="newton", maxiter=100, disp=0)
-    if not modelo.mle_retvals["converged"] or not np.isfinite(modelo.cov_params()).all():
-        sys.exit("Error: el modelo no convergió con estos datos. Revisa valores atípicos y junta más datos.")
+    no_converge = "Error: el modelo no convergió con estos datos. Revisa valores atípicos y junta más datos."
+
+    def ajustar(matriz):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                m = sm.Logit(es_exito.astype(float), matriz).fit(method="newton", maxiter=100, disp=0)
+                if not m.mle_retvals["converged"] or not np.isfinite(m.cov_params()).all():
+                    sys.exit(no_converge)
+        except np.linalg.LinAlgError:
+            sys.exit(no_converge)
+        return m
+
+    modelo = ajustar(diseno)
+    # Likelihood ratio test of each X: the model against the same model without it
+    p_rv = [float(stats.chi2.sf(max(2 * (modelo.llf - ajustar(np.delete(diseno, j, axis=1)).llf), 0), 1))
+            for j in range(1, k + 1)]
     # Back to the original scale: b_j = bz_j / s_j and b0 = bz0 - sum(bz_j m_j / s_j)
     cambio = np.diag(np.concatenate([[1.0], 1 / desv]))
     cambio[0, 1:] = -medias / desv
     coefs = cambio @ modelo.params
     errores = np.sqrt(np.diag(cambio @ modelo.cov_params() @ cambio.T))
     critico = float(stats.norm.ppf(1 - ALFA / 2))
-    coeficientes, momios, lecturas = [], [], []
-    for nombre, b, ee in zip(["const", *a.x], coefs, errores):
+    coeficientes, momios, lecturas, dudosas = [], [], [], []
+    for j, (nombre, b, ee) in enumerate(zip(["const", *a.x], coefs, errores)):
         valor_p = float(2 * stats.norm.sf(abs(b / ee)))
-        coeficientes.append({"termino": nombre, "coef": r_sig(float(b)), "error_estandar": r_sig(float(ee)),
-                             "z": r(b / ee), "p": r_p(valor_p), "significativo": bool(valor_p < ALFA)})
-        if nombre != "const":
+        fila = {"termino": nombre, "coef": r_sig(float(b), 10), "error_estandar": r_sig(float(ee)),
+                "z": r(b / ee), "p": r_p(valor_p)}
+        if nombre == "const":
+            fila["significativo"] = bool(valor_p < ALFA)
+        else:
+            rv, s = p_rv[j - 1], float(desv[j - 1])
+            fila["p_razon_de_verosimilitud"] = r_p(rv)
+            fila["significativo"] = bool(rv < ALFA)
             bajo, alto = float(b - critico * ee), float(b + critico * ee)
-            momios.append({"variable": nombre, "razon_de_momios": _exp(float(b)), "ic95_bajo": _exp(bajo),
-                           "ic95_alto": _exp(alto)})
-            lecturas.append(_lectura_momios(nombre, exito, float(b), bajo, alto))
+            momios.append({"variable": nombre, "razon_de_momios": _momios(float(b)), "ic95_bajo": _momios(bajo),
+                           "ic95_alto": _momios(alto), "desviacion_estandar_de_x": r_sig(s, 4),
+                           "razon_de_momios_por_desviacion_estandar": _momios(float(b) * s)})
+            lecturas.append(_lectura_momios(nombre, exito, float(b), bajo, alto, s, rv))
+            if (rv < ALFA) != (not bajo <= 0 <= alto):
+                dudosas.append(f"'{nombre}'")
+        coeficientes.append(fila)
 
     predicho = modelo.predict(diseno) >= 0.5
     vp, fn = int((es_exito & predicho).sum()), int((es_exito & ~predicho).sum())
@@ -2863,6 +2911,9 @@ def cmd_regresion_logistica(a):
     eventos = int(es_exito.sum())
 
     avisos = []
+    if dudosas:
+        avisos.append(f"La prueba de Wald y la de razón de verosimilitud no coinciden en {', '.join(dudosas)}: usa "
+                      "la de razón de verosimilitud y no confíes en el intervalo.")
     menos_frecuente = min(eventos, n - eventos)
     if menos_frecuente < EVENTOS_POR_VARIABLE * k:
         avisos.append(f"Pocos eventos por variable: el resultado menos frecuente aparece {menos_frecuente} veces y "
@@ -2875,7 +2926,7 @@ def cmd_regresion_logistica(a):
             avisos.append(f"Variables colineales: {', '.join(altas)}. Sus coeficientes son inestables y no se "
                           "pueden leer por separado.")
 
-    ecuacion = f"{r_sig(float(coefs[0]))}" + "".join(f" + {r_sig(float(b))}·{c}" for c, b in zip(a.x, coefs[1:]))
+    ecuacion = f"{r_sig(float(coefs[0]), 10)}" + "".join(f" + {r_sig(float(b), 10)}·{c}" for c, b in zip(a.x, coefs[1:]))
     res = {"tipo": "regresión logística binaria", "n": n, "evento_modelado": f"{a.y} = {exito}", "eventos": eventos,
            "ecuacion": f"ln(p / (1 - p)) = {ecuacion}",
            "p_modelo": r_p(float(modelo.llr_pvalue)), "chi2_razon_de_verosimilitud": r(modelo.llr),

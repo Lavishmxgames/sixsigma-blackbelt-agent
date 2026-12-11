@@ -78,6 +78,7 @@ class EjemploPublicado(Base):
 
     def test_it_reads_the_odds_in_spanish_and_warns_about_few_events(self):
         self.assertIn("las posibilidades (momios) de '1' suben", self.res["lectura"][0])
+        self.assertIn("por cada unidad más se multiplican por 16.88", self.res["lectura"][0])
         self.assertIn("sin evidencia", self.res["lectura"][1])
         self.assertIn("Pocos eventos por variable", self.res["advertencias"][0])
 
@@ -123,6 +124,37 @@ class Entradas(Base):
         res = self.ajustar({"x": [None, *X[1:]], "y": [*Y[:-1], None]}, "--y", "y", "--x", "x")
         self.assertEqual(res["n"], len(X) - 2)
         self.assertEqual(res["filas_ignoradas"]["cantidad"], 2)
+
+
+class LecturaQueNoEnganya(Base):
+    def test_a_near_perfect_cause_is_not_called_without_evidence(self):
+        temp = list(range(1, 41))
+        temp[19], temp[20] = 20.5, 20.0
+        res = self.ajustar({"temp": temp, "falla": [0] * 20 + [1] * 20}, "--y", "falla", "--x", "temp")
+        fila = res["coeficientes"][1]
+        self.assertGreater(fila["p"], 0.05)
+        self.assertLess(fila["p_razon_de_verosimilitud"], 1e-6)
+        self.assertTrue(fila["significativo"])
+        self.assertIn("no coinciden", res["lectura"][0])
+        self.assertNotIn("sin evidencia de que cambie", res["lectura"][0])
+        self.assertTrue(any("no coinciden" in v for v in res["advertencias"]))
+
+    def test_with_one_x_the_likelihood_ratio_p_is_the_model_p(self):
+        res = self.ajustar({"x": X, "y": Y}, "--y", "y", "--x", "x")
+        self.assertEqual(res["coeficientes"][1]["p_razon_de_verosimilitud"], res["p_modelo"])
+
+    def test_odds_ratios_never_read_as_one_or_zero_because_of_the_unit(self):
+        for nombre, escala, base in (("grande", 10000.0, 0.0), ("pequeña", 0.0001, 5.0), ("invertida", -0.0001, 5.0)):
+            with self.subTest(nombre):
+                res = self.ajustar({"x": [base + escala * v for v in X], "y": Y}, "--y", "y", "--x", "x")
+                o = res["razones_de_momios"][0]
+                for campo in ("razon_de_momios", "ic95_bajo", "ic95_alto"):
+                    self.assertNotIn(o[campo], (0.0, 1.0))
+                self.assertIn("por cada desviación estándar", res["lectura"][0])
+                self.assertGreater(o["razon_de_momios_por_desviacion_estandar"], 0)
+
+    def test_a_text_x_is_named(self):
+        self.assert_error({"x": ["A", "B"] * 20, "y": Y}, "'x' no tiene números", "--y", "y", "--x", "x")
 
 
 if __name__ == "__main__":

@@ -197,9 +197,11 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 ## Regresión logística
 
 * `regresion-logistica` se usa cuando la Y tiene 2 resultados (pasa o falla) y las X son numéricas. Para una X con categorías usa `chi2` o `prueba-proporciones`
-* La razón de momios dice por cuánto se multiplican los momios del evento por cada unidad más de la X, con las demás fijas. Mayor que 1 suben, menor que 1 bajan; si su intervalo incluye 1 no hay evidencia de efecto
+* La razón de momios dice por cuánto se multiplican los momios del evento por cada unidad más de la X, con las demás fijas. Mayor que 1 suben, menor que 1 bajan
+* Para decidir si una X tiene efecto manda `p_razon_de_verosimilitud`. El valor p de Wald y el intervalo fallan cuando el efecto es muy fuerte: una causa casi perfecta puede salir con un intervalo que incluye 1. Si las dos pruebas no coinciden, el script lo dice
 * Momios no es probabilidad: momios 1 a 4 es probabilidad de 20 %. No digas "la probabilidad se duplica" cuando se duplican los momios
-* El tamaño del efecto depende de la unidad de la X: di la unidad (por °C, por bar)
+* El tamaño del efecto depende de la unidad de la X: di la unidad (por °C, por bar). Si el número no se lee, cambia la unidad o usa la razón por desviación estándar
+* El script avisa de X colineales con VIF mayor que 5
 * `p_modelo` prueba si el modelo en conjunto explica algo. El pseudo R² de McFadden no es el R² de la regresión lineal y suele ser mucho menor
 * La tabla de clasificación usa el corte 0.5. Con un evento raro se acierta mucho sin modelo: compara con `aciertos_sin_modelo_pct`. Se calcula con los mismos datos del ajuste, así que es optimista
 * Con menos de 10 casos del resultado menos frecuente por cada X, no confíes en los coeficientes
