@@ -11,6 +11,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 PLANTILLAS = RAIZ / "plantillas"
 README = RAIZ / "proyectos" / "README.md"
+NUEVO = RAIZ / "proyectos" / "ejemplo-plantillas-nuevas"
 ENLACE = re.compile(r"\]\(([^)#\s]+)\)")
 
 
@@ -62,8 +63,9 @@ class TablaDeNombres(unittest.TestCase):
             with self.subTest(plantilla=plantilla):
                 self.assertTrue((PLANTILLAS / plantilla).is_file())
 
+    @unittest.skipUnless(NUEVO.is_dir(), "the practice export deletes proyectos/ejemplo-plantillas-nuevas")
     def test_the_names_exist_in_an_example_folder(self):
-        ejemplos = [RAIZ / "proyectos" / "ejemplo-plantillas-nuevas" / "entregables",
+        ejemplos = [NUEVO / "entregables",
                     RAIZ / "proyectos" / "ejemplo-dmaic" / "entregables"]
         for plantilla, nombre in self.filas():
             with self.subTest(nombre=nombre):
