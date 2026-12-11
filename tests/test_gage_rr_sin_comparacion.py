@@ -61,7 +61,9 @@ class SinComparacion(unittest.TestCase):
             "enteros": lambda p, o, t: str(10 + p),
             "decimales": lambda p, o, t: f"{2.3 + 0.07 * p:.2f}",
             "una parte distinta": lambda p, o, t: "11" if p == 3 else "10",
-            "solo ruido de coma flotante": lambda p, o, t: "0.30000000000000004" if (p, o) == (1, "A") else "0.3",
+            # Trials that differ by the smallest step a float can hold at this size. Whole numbers, so every
+            # pandas version reads them exactly (long decimals are rounded by the oldest CSV reader)
+            "solo ruido de coma flotante": lambda p, o, t: str(9_000_000_000_000_000 + 1000 * p + 2 * (t == 2)),
         }
         for nombre, medicion in casos.items():
             with self.subTest(nombre):
