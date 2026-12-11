@@ -229,6 +229,11 @@ def numerico(s: pd.Series, avisar: bool = True) -> pd.Series:
     (unless the caller already warns about every ignored value). Every ignored cell is kept in
     _IGNORADAS with its file row and its value, for the output of the command."""
     _COLUMNAS_USADAS.add(str(s.name))
+    # Excel gives a real date column. pandas turns it into a count since 1970, and an empty cell into -9.2e18,
+    # without any warning: it is not a measurement.
+    if pd.api.types.is_datetime64_any_dtype(s) or pd.api.types.is_timedelta64_dtype(s):
+        sys.exit(f"Error: la columna '{s.name}' tiene fechas o duraciones, no mediciones. Elige la columna con los "
+                 "números; si lo que mides es un tiempo, calcúlalo en minutos u horas en una columna de números.")
     n = pd.to_numeric(s, errors="coerce")
     infinitos = int(np.isinf(n).sum())
     if infinitos and avisar:
@@ -1335,6 +1340,8 @@ def _sin_mediciones_gage(con_ids: pd.DataFrame, validas: pd.DataFrame, a) -> Non
 
 
 def cmd_gage_rr(a):
+    if len({a.parte, a.operador, a.medicion}) < 3:
+        sys.exit("Error: --parte, --operador y --medicion deben ser tres columnas distintas.")
     df = leer(a.archivo)
     exigir_columnas(df, a.parte, a.operador, a.medicion)
     df = df[[a.parte, a.operador, a.medicion]]
@@ -1346,6 +1353,11 @@ def cmd_gage_rr(a):
     df = df.dropna()
     ignoradas = antes - len(df)
     p, o = df[a.parte].nunique(), df[a.operador].nunique()
+    if p < 2 or o < 2:
+        # With one operator or one part there is nothing to compare: the variances divide by zero and the
+        # verdict would be about nothing.
+        sys.exit(f"Error: gage-rr necesita al menos 2 partes y 2 operadores con mediciones, y quedan {p} "
+                 f"parte(s) y {o} operador(es).{detalle_ignoradas()}")
     reps = df.groupby([a.parte, a.operador]).size()
     if len(reps) < p * o:
         # A part and operator whose measurements were all ignored does not show up in the count by group, so
@@ -1356,6 +1368,16 @@ def cmd_gage_rr(a):
                  if ignoradas else "")
         sys.exit("Error: el estudio debe ser balanceado (mismas repeticiones por parte y operador, mínimo 2)."
                  + extra + detalle_ignoradas())
+    if df[a.medicion].max() == df[a.medicion].min():
+        sys.exit("Error: todas las mediciones son iguales y no hay variación que repartir. Revisa la resolución "
+                 "del instrumento y que la columna sea la correcta.")
+    # No difference at all between the trials of every part and operator: the repeatability cannot be estimated.
+    # The sums of squares are then rounding noise (a traceback, or "ACEPTABLE" with an ndc of millions).
+    celda = df.groupby([a.parte, a.operador])[a.medicion]
+    if (celda.max() - celda.min()).max() <= 4 * np.spacing(float(df[a.medicion].abs().max())):
+        sys.exit("Error: en cada parte y operador todas las repeticiones dan el mismo valor, así que no se puede "
+                 "medir la repetibilidad. Revisa que el instrumento tenga resolución suficiente (al menos 10 "
+                 "divisiones en la variación del proceso) y que las lecturas no se hayan copiado.")
     rep = int(reps.iloc[0])
     y = df[a.medicion]
     gm = y.mean()
