@@ -20,8 +20,9 @@ class RolesDeApoyo(unittest.TestCase):
         self.assertIn("| Nombre | Rol | % dedicación |", e)
 
     def test_the_raci_says_the_same(self):
-        self.assertIn("el Black Belt y Finanzas también van ahí", RACI.read_text(encoding="utf-8"))
+        self.assertIn("también el Black Belt y Finanzas, en la tabla de equipo", RACI.read_text(encoding="utf-8"))
 
+    @unittest.skipUnless(EJEMPLO.is_file(), "the practice export removes the example")
     def test_the_example_has_both_roles_in_its_team_table(self):
         e = equipo(EJEMPLO)
         self.assertIn("Black Belt", e)
