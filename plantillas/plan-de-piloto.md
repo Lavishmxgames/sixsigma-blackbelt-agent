@@ -72,9 +72,7 @@ Cada comando lleva el archivo CSV de los datos del piloto. Cambia los nombres de
 | | | | |
 
 ### Capacitación
-| Persona o rol | Tema | Fecha |
-|---|---|---|
-| | | |
+* La tabla de quién se capacita, en qué tema y cuándo vive en un solo lugar: la sección Entrenamiento de [plan-de-control.md](plan-de-control.md). Aquí anota solo la actividad de capacitar en la tabla de arriba, con su responsable y fecha
 
 ### Comunicación
 * A quién se informa, qué, cuándo y por qué medio: usa [raci-comunicacion.md](raci-comunicacion.md) o anótalo aquí
