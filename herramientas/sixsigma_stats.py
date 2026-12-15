@@ -2308,6 +2308,38 @@ def _grupos_numericos(df: pd.DataFrame, col: str, grupo: str) -> dict:
     return {k: v for k, v in todos.items() if len(v)}
 
 
+def mood_mediana(grupos: dict) -> dict:
+    """Mood's median test for 2 or more independent samples. Each value counts as above the overall median
+    when it is greater than it; values equal to the median count as not above, as Minitab does. The p value
+    is Pearson's chi-square without continuity correction, the Minitab way. Raises ValueError when the test
+    cannot run: every value equal, or no value above (or none at or below) the overall median."""
+    nombres = list(grupos)
+    datos = [np.asarray(grupos[n], dtype=float) for n in nombres]
+    todos = np.concatenate(datos)
+    if np.ptp(todos) == 0:
+        raise ValueError("todos los valores son iguales: no hay nada que comparar")
+    mediana = float(np.median(todos))
+    arriba = np.array([int((g > mediana).sum()) for g in datos])
+    abajo = np.array([len(g) for g in datos]) - arriba
+    if arriba.sum() == 0 or abajo.sum() == 0:
+        raise ValueError(f"ningún dato queda {'arriba' if arriba.sum() == 0 else 'en o abajo'} de la mediana global "
+                         f"({mediana:.6g}): hay demasiados valores iguales a ella y la tabla de conteos queda con "
+                         "una fila vacía")
+    tabla = np.vstack([abajo, arriba])
+    chi2, p, gl, esperados = stats.chi2_contingency(tabla, correction=False)
+    notas = []
+    chicos = int((esperados < 5).sum())
+    if chicos:
+        notas.append(f"{chicos} de {esperados.size} conteos esperados son menores que 5: la aproximación "
+                     "chi-cuadrada es débil, toma el valor p como orientación y junta más datos")
+    empatados = int((todos == mediana).sum())
+    if empatados:
+        notas.append(f"{empatados} datos son iguales a la mediana global y se cuentan como 'en o abajo', "
+                     "igual que Minitab")
+    return {"mediana_global": mediana, "nombres": nombres, "abajo": abajo.tolist(), "arriba": arriba.tolist(),
+            "chi2": float(chi2), "gl": int(gl), "p": float(p), "notas": notas}
+
+
 def sugerencia_no_parametrica(veredictos: list, comando: str, archivo: str, opciones: str) -> str | None:
     """Suggests the non parametric command when a normality verdict is "no normal" or "no concluyente"."""
     if any(normalidad_dudosa({"veredicto": v}) for v in veredictos):
@@ -2373,6 +2405,35 @@ def cmd_kruskal(a):
                          "comparación de medianas",
             "normalidad_por_grupo": {n: normalidad_supuesto(v) for n, v in grupos.items()},
             "fuente": "Hollander y Wolfe, Nonparametric Statistical Methods, sec. 6.1; Minitab, Kruskal-Wallis"}
+
+
+def cmd_mood(a):
+    grupos = _grupos_numericos(leer(a.archivo), a.col, a.grupo)
+    if len(grupos) < 2:
+        sys.exit(f"Error: --grupo debe tener 2 o más niveles con datos; tiene {list(grupos)}.")
+    try:
+        m = mood_mediana(grupos)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    p = m["p"]
+    return {"tipo": f"Mediana de Mood ({len(grupos)} grupos independientes)",
+            "H0": "todos los grupos tienen la misma mediana",
+            "mediana_global": r(m["mediana_global"]),
+            "grupos": {n: {"n": len(v), "mediana": r(v.median())} for n, v in grupos.items()},
+            "tabla_conteos": {"columnas": m["nombres"],
+                              "en_o_abajo_de_la_mediana_global": m["abajo"],
+                              "arriba_de_la_mediana_global": m["arriba"]},
+            "estadistico": {"chi2": r(m["chi2"]), "gl": m["gl"]},
+            "p": r_p(p), "metodo": "chi-cuadrada de Pearson sin corrección de continuidad", "decision": decision(p),
+            "lectura": ("Al menos un grupo tiene una mediana distinta de las demás: compara las medianas de "
+                        "arriba. La prueba no dice cuál grupo es distinto" if p < ALFA else
+                        "No hay evidencia de que alguna mediana sea distinta de las demás"),
+            "notas": m["notas"],
+            "supuestos": "Datos independientes. Usa solo cuántos datos quedan arriba y abajo de la mediana global, "
+                         "así que resiste colas largas y valores extremos, pero tiene menos potencia que "
+                         "Kruskal-Wallis cuando los datos no son tan sesgados",
+            "normalidad_por_grupo": {n: normalidad_supuesto(v) for n, v in grupos.items()},
+            "fuente": "Mood, Introduction to the Theory of Statistics, 1950; Minitab, Mood's median test"}
 
 
 def cmd_wilcoxon(a):
@@ -4111,6 +4172,8 @@ def main():
     s = nuevo("mann-whitney", cmd_mann_whitney, "Mann-Whitney (2 grupos independientes, no paramétrica)")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
     s = nuevo("kruskal", cmd_kruskal, "Kruskal-Wallis (3 o más grupos independientes, no paramétrica)")
+    s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("mood", cmd_mood, "Mediana de Mood (2 o más grupos independientes, no paramétrica)")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
     s = nuevo("wilcoxon", cmd_wilcoxon, "Wilcoxon de rangos con signo (pareada, no paramétrica)")
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)

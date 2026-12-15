@@ -4,7 +4,7 @@
 
 | Y \ X | X discreta (grupos) | X continua |
 |---|---|---|
-| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`) · varianzas: **Levene** | **Correlación / regresión** |
+| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`; `mood` si hay colas largas) · varianzas: **Levene** | **Correlación / regresión** |
 | **Y discreta** (pasa/falla, categorías) | **Chi-cuadrada** · proporciones: **prueba de proporciones** | **Regresión logística** |
 
 ## Por fase
@@ -228,6 +228,10 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Muestras pequeñas: sin empates y con menos de 50 datos el valor p es exacto. Con pocos datos el menor valor p posible puede ser mayor que 0.05, y la salida lo avisa, también con empates: con 5 pares, `wilcoxon` nunca baja de 0.0625, y si el valor p sale menor que 0.05 pero el menor posible no lo es, la salida dice que no se puede concluir y no rechaza H0
 * Diferencia con Minitab: sin empates y con menos de 50 datos estos comandos dan el valor p exacto (la regla de `wilcox.test` de R), mientras que Minitab documenta la aproximación normal con corrección de continuidad. Un Green Belt que compare con Minitab puede ver diferencias pequeñas en muestras chicas (por ejemplo 0.4025 contra 0.3961, o con [1, 2, 3] contra [4, 5, 6, 7] 0.0571 contra 0.0518). Ninguna de las dos es un error
 * `kruskal` usa la chi-cuadrada, que es débil con grupos de menos de 5 datos. No dice cuál grupo difiere
+* `mood` (mediana de Mood, 2 o más grupos) cuenta cuántos datos de cada grupo quedan arriba de la mediana global y cuántos en o abajo, y aplica la chi-cuadrada de Pearson sin corrección de continuidad, como Minitab. Los datos iguales a la mediana global cuentan como "en o abajo"
+* Úsala con datos muy sesgados y de colas largas, como los tiempos de respuesta, porque solo importa de qué lado de la mediana cae cada dato. Con datos poco sesgados tiene menos potencia que `kruskal`
+* Da la mediana de cada grupo, la mediana global, la tabla de conteos y el valor p. Avisa cuando algún conteo esperado es menor que 5. Si no hay datos arriba o en o abajo de la mediana global, o todos los valores son iguales, no corre y no da veredicto
+* No dice cuál grupo difiere. Se comprobó con `scipy.stats.median_test` y con cálculos a mano
 * Solo hablan de medianas si los grupos tienen la misma forma de distribución. Si no, dicen si un grupo tiende a dar valores mayores. `wilcoxon` supone diferencias simétricas
 * Con menos potencia que la prueba t cuando los datos sí son normales: úsalas cuando la normalidad no se sostiene, no por costumbre
 * Un grupo con menos de 3 datos no tiene veredicto
