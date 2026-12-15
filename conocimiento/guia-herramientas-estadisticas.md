@@ -34,6 +34,7 @@ Cuando los datos mezclan estratos con especificaciones o comportamientos distint
 * Con `--grafica`, cada grupo guarda su propia carta con el nombre del grupo al final (`carta_A.png`)
 * `capacidad` acepta `--grupo` también con `--transformacion box-cox` y `--percentiles`
 * Las filas con el grupo vacío se ignoran y se informan en `filas_ignoradas`
+* En las cartas, `--grupo` no se combina con `--etapa` ni con `--fecha`: el comando se detiene con un error. Usa uno solo, `--grupo` para un resultado por grupo o `--etapa` para límites por etapa
 * Se comprobó con valores calculados a mano. No se contrastó con Minitab
 
 ## Capacidad con datos no normales
@@ -67,6 +68,17 @@ Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar 
 | Continuo | ≥ 10 | Xbar-S |
 | Defectuosos (proporción) | variable | p (`carta-p`) |
 | Defectos por unidad | variable | u (`carta-u`) |
+
+### Cartas por etapas: antes y después de la mejora
+
+En Control hay que mostrar el proceso antes y después de la mejora, y que se mantiene en control. Con `--etapa COL` cada etapa tiene sus propios límites y la gráfica muestra una línea de cambio:
+
+* Una etapa es un bloque de filas seguidas con la misma etiqueta, en orden de tiempo. Los límites de una etapa salen solo de sus puntos: ni una corrida de la regla 2 ni un rango móvil cruzan el cambio
+* Usa una etapa nueva solo cuando el proceso cambió de verdad (la mejora). Partir la serie para que "se vea mejor" esconde señales: la etapa debe justificarse por una causa, no por la gráfica
+* Con menos de 9 puntos en una etapa el script no da veredicto: no se puede decir "en control". De 9 a 19 puntos es provisional; se recomiendan 20 a 25 o más para fijar límites
+* Los límites de la etapa "Después" se calculan con sus propios puntos. Eso no sustituye a fijar los límites con una línea base y vigilar con ellos; si el proyecto lo hace así, dilo en el plan de control
+* Con `--fecha COL` el script reporta los meses consecutivos en control de la última etapa. **Mes en control:** mes calendario con al menos 1 punto de la última etapa y ninguno con señal (regla 1 o regla 2 en la carta principal y la misma regla en R, S o MR). La cuenta va hacia atrás desde el mes más reciente y se detiene en el primer mes con señal o sin datos. Se compara con 4 meses, la meta pedida para Control (no está en el checklist: confirma con el Black Belt si el proyecto pide otra). Es un conteo de meses, no un método estadístico: el primer y el último mes pueden estar incompletos, así que revisa las fechas y los puntos por mes
+* Con una etapa sin veredicto no se cuentan meses en control
 
 ## Sesgo, linealidad y estabilidad
 

@@ -637,6 +637,14 @@ def _fila_capacidad(r_g: dict) -> dict:
     return fila
 
 
+def exigir_sin_grupo_con_etapa(a) -> None:
+    """--grupo (one result per group) and --etapa/--fecha (limits per stage) are not combined: each one
+    splits the rows in its own way and a combined result would be hard to read. Exits with a clear message."""
+    if getattr(a, "grupo", None) and (getattr(a, "etapa", None) or getattr(a, "fecha", None)):
+        sys.exit("Error: --grupo no se puede combinar con --etapa ni con --fecha. Usa uno solo: --grupo da un "
+                 "resultado por grupo y --etapa da límites por etapa")
+
+
 def _fila_carta(clave: str, n_clave: str):
     def fila(r_g: dict) -> dict:
         return {n_clave: r_g.get(n_clave), "LC": r_g[clave].get("LC"), "LCS": r_g[clave].get("LCS"),
@@ -1229,21 +1237,33 @@ def cmd_sigma(a):
 
 ETIQUETA_REGLA1 = "Regla 1: fuera de los límites de control"
 ETIQUETA_REGLA2 = "Regla 2: 9 seguidos del mismo lado (se marca el punto que completa los 9)"
+ETIQUETA_CAMBIO = "Cambio de etapa"
 
 
-def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -> None:
+def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=(), cortes=(), etapas=()) -> None:
     """Draw one control chart on `ax`, the same way for every chart.
 
     `lc`, `lcs` and `lci` are a number or one value per point (limits that change with the subgroup
     size); `lci` may be None. `fuera` and `corridas` are 0 based positions of the points that break
     rule 1 and rule 2. Rule 1 points get a red X, rule 2 points an orange diamond, and the legend
-    says what each mark means. A point that breaks both rules gets both marks."""
+    says what each mark means. A point that breaks both rules gets both marks.
+
+    `cortes` are the x positions where a new stage starts (each one gets a dotted vertical line) and
+    `etapas` the name of each stage, one more than `cortes`. With cuts the limits are drawn as one flat
+    segment per stage, so a limit changes exactly on the line."""
     x, valores = np.asarray(x), np.asarray(valores, dtype=float)
+    bordes = [-math.inf, *cortes, math.inf]
 
     def linea(y, **estilo):
         if np.ndim(y) == 0:
             return ax.axhline(float(y), **estilo)
-        return ax.plot(x, y, drawstyle="steps-mid", **estilo)[0]
+        if not len(cortes):
+            return ax.plot(x, y, drawstyle="steps-mid", **estilo)[0]
+        y = np.asarray(y, dtype=float)
+        for k in range(len(bordes) - 1):
+            dentro = (x >= bordes[k]) & (x < bordes[k + 1])
+            if dentro.any():
+                ax.plot(x[dentro], y[dentro], **{**estilo, "label": estilo.get("label") if k == 0 else "_nolegend_"})
 
     ax.plot(x, valores, "o-", ms=3, c="C0", label="Dato")
     linea(lc, c="g", label="Línea central")
@@ -1255,29 +1275,281 @@ def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -
                                (list(fuera), dict(marker="X", ms=9, c="red", label=ETIQUETA_REGLA1))):
         if posiciones:
             ax.plot(x[posiciones], valores[posiciones], ls="none", **estilo)
+    for k, corte in enumerate(cortes):
+        ax.axvline(corte, ls=":", c="gray", label=ETIQUETA_CAMBIO if k == 0 else "_nolegend_")
+    for nombre, inicio in zip(etapas, [x.min(), *cortes]):
+        ax.annotate(str(nombre), xy=(inicio, 0.0), xycoords=("data", "axes fraction"), xytext=(3, 3),
+                    textcoords="offset points", ha="left", va="bottom", fontsize=8, color="dimgray")
     ax.set_title(titulo)
     ax.legend(fontsize=8, loc="best")
 
 
-def cmd_carta_imr(a):
-    if getattr(a, "grupo", None):
-        return estratificar(a, cmd_carta_imr, "carta-imr", _fila_carta("carta_I", "n"), a.col)
-    x = columna(leer(a.archivo), a.col).values
+# ------------------------------------------------------ cartas por etapas
+# --etapa COL gives each stage its own limits, computed only from the points of that stage, with the same
+# formulas and rules as the chart without stages. A stage is a block of consecutive rows with the same label,
+# in file order (the order of time), as a subgroup is in subgrupos_de. The limits of a stage are not carried
+# to the next one: a rule 2 run or a moving range never crosses the change line.
+# Minimum for a verdict: rule 2 needs 9 points on one side to fire, so a stage with fewer than 9 points cannot
+# show the chart is "in control" (the same threshold as gage-estabilidad). From 9 to 19 points there is a
+# verdict, marked as provisional, because the charts recommend 20 to 25 points to fix limits.
+# A "month in control" is a calendar month (year and month of the date column) where the last stage has at
+# least 1 point and no point with a signal: rule 1 and rule 2 of the main chart and the same rule on the
+# range, standard deviation or moving range chart. A signal belongs to the month of the point that shows it
+# (rule 2: the point that completes the 9). Months in control are counted backwards from the latest month
+# of the last stage and the count stops at the first month with a signal or with no data. Consecutive months
+# is a plain count of calendar months, not a statistical method.
+MIN_PUNTOS_VEREDICTO = 9
+PUNTOS_RECOMENDADOS = 20
+MESES_EN_CONTROL = 4
+
+
+def etapas_de(df: pd.DataFrame, etapa: str) -> list[tuple[str, pd.DataFrame]]:
+    """Stages as consecutive runs of the same label in the column `etapa`, in file order. A label that comes
+    back after another one is an error, as with subgroups: joining it would mix two moments in one set of
+    limits. Rows with no stage are left out of every stage and reported as ignored cells."""
+    exigir_columnas(df, etapa)
+    registrar_vacias(df, [etapa])
+    sin_etapa = int(df[etapa].isna().sum())
+    if sin_etapa:
+        print(f"Aviso: {sin_etapa} filas sin etapa en '{etapa}' se ignoraron.", file=sys.stderr)
+    con = df[df[etapa].notna()]
+    bloque = (con[etapa] != con[etapa].shift()).cumsum()
+    fila = pd.Series(con.index + 2, index=con.index)
+    bloques = fila.groupby(bloque, sort=False).agg(["min", "max"]).assign(g=con[etapa].groupby(bloque, sort=False).first())
+    repetidas = bloques[bloques["g"].duplicated(keep=False)]
+    if not repetidas.empty:
+        detalle = []
+        for g, b in list(repetidas.groupby("g", sort=False))[:3]:
+            tramos = [f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["min"], b["max"])]
+            detalle.append(f"'{etiqueta_subgrupo(g)}' (filas {' y '.join(tramos[:3])})")
+        sys.exit("Error: cada etapa debe ser un bloque de filas seguidas con la misma etiqueta, en orden de "
+                 f"tiempo, y estas etiquetas reaparecen después de otras: {', '.join(detalle)}. "
+                 "Juntarlas mezclaría momentos distintos en un solo juego de límites. Usa una etiqueta distinta "
+                 "para cada etapa, por ejemplo 'Antes' y 'Después'.")
+    if con.empty:
+        sys.exit(f"Error: la columna '{etapa}' no tiene ninguna etapa.{detalle_ignoradas()}")
+    return [(etiqueta_subgrupo(c[etapa].iloc[0]), df.loc[c.index]) for _, c in con.groupby(bloque, sort=False)]
+
+
+def leer_fechas(df: pd.DataFrame, columna_fecha: str) -> pd.Series:
+    """Dates of a column, same index as `df`. Excel dates are read as they come. In a CSV only the ISO form is
+    accepted (2026-03-15, optionally with a time), because 03/04/2026 is the 3rd of April or the 4th of March
+    depending on who typed it. A blank cell is NaT; text that is not a date stops the command."""
+    exigir_columnas(df, columna_fecha)
+    s = df[columna_fecha]
+    if pd.api.types.is_datetime64_any_dtype(s):
+        return s
+    if pd.api.types.is_numeric_dtype(s):
+        sys.exit(f"Error: la columna '{columna_fecha}' tiene números, no fechas. Escribe las fechas como "
+                 "AAAA-MM-DD o usa celdas de fecha de Excel.")
+    texto = s.astype("object").where(s.notna(), None)
+    fechas = pd.to_datetime(texto.map(lambda v: v.strip() if isinstance(v, str) else v), format="ISO8601",
+                            errors="coerce")
+    malas = [(int(i) + 2, str(v)) for i, v, f in zip(s.index, texto, fechas) if pd.isna(f) and v is not None
+             and str(v).strip() != ""]
+    if malas:
+        vistas = "; ".join(f"fila {f} = {_recortar(v)!r}" for f, v in malas[:5])
+        sys.exit(f"Error: {len(malas)} valores de '{columna_fecha}' no son fechas AAAA-MM-DD ({vistas}"
+                 f"{f'; y {len(malas) - 5} más' if len(malas) > 5 else ''}). Escribe las fechas como AAAA-MM-DD "
+                 "o usa celdas de fecha de Excel.")
+    return fechas
+
+
+def meses_en_control(fechas, senal, requeridos: int = MESES_EN_CONTROL) -> dict:
+    """Consecutive calendar months in control at the end of a series, see the definition above.
+    `fechas` are the dates of the points in time order and `senal` is True where a point shows a signal."""
+    mes = pd.DatetimeIndex(pd.to_datetime(list(fechas))).to_period("M")
+    tabla = (pd.DataFrame({"mes": mes, "senal": np.asarray(senal, dtype=bool)})
+             .groupby("mes").agg(puntos=("senal", "size"), senales=("senal", "sum")))
+    consecutivos, esperado, corte = 0, tabla.index[-1], None
+    for m in reversed(tabla.index):
+        if m != esperado:
+            corte = f"no hay datos en {esperado}"
+            break
+        if tabla.loc[m, "senales"] > 0:
+            corte = f"el mes {m} tiene {int(tabla.loc[m, 'senales'])} punto(s) con señal"
+            break
+        consecutivos += 1
+        esperado = m - 1
+    return {"meses": [{"mes": str(m), "puntos": int(t.puntos), "puntos_con_senal": int(t.senales),
+                       "en_control": bool(t.senales == 0)} for m, t in tabla.iterrows()],
+            "meses_consecutivos_en_control": consecutivos,
+            "meses_requeridos": requeridos,
+            "alcanza_los_meses_requeridos": consecutivos >= requeridos,
+            "se_detuvo_porque": corte or "se llegó al primer mes de la etapa"}
+
+
+def veredicto_de_etapa(puntos: int, estable: bool) -> tuple[bool | None, str]:
+    """(stable or None, text). None when the stage has too few points for a verdict."""
+    if puntos < MIN_PUNTOS_VEREDICTO:
+        return None, (f"Sin veredicto: la etapa tiene {puntos} puntos y se necesitan al menos "
+                      f"{MIN_PUNTOS_VEREDICTO} (con menos, la regla 2 no puede dispararse y los límites no son "
+                      "confiables). Las señales que se listan son solo observaciones.")
+    provisional = (f" Provisional: con {puntos} puntos; se recomiendan {PUNTOS_RECOMENDADOS} a 25 o más."
+                   if puntos < PUNTOS_RECOMENDADOS else "")
+    if estable:
+        return True, "En control (sin señales de causas especiales)." + provisional
+    return False, "FUERA DE CONTROL: hay señales de causas especiales; investígalas." + provisional
+
+
+def unir_paneles(infos: list[dict]) -> tuple[list[dict], list[float]]:
+    """Panels of every stage joined into one per chart, and the x position of each change line (half way
+    between the last point of a stage and the first of the next one in the main chart)."""
+    unidos = []
+    for k in range(len(infos[0]["paneles"])):
+        trozos = [i["paneles"][k] for i in infos]
+        junto = {"titulo": trozos[0]["titulo"], "x": [], "valores": [], "lc": [], "lcs": [],
+                 "lci": None if trozos[0]["lci"] is None else [], "fuera": [], "corridas": []}
+        for t in trozos:
+            n = len(t["x"])
+            base = len(junto["x"])
+            for clave in ("x", "valores"):
+                junto[clave] += [float(v) for v in t[clave]]
+            for clave in ("lc", "lcs", "lci"):
+                if junto[clave] is not None:
+                    junto[clave] += [float(v) for v in np.broadcast_to(np.asarray(t[clave], dtype=float), n)]
+            junto["fuera"] += [base + i for i in t["fuera"]]
+            junto["corridas"] += [base + i for i in t["corridas"]]
+        unidos.append(junto)
+    x = [list(i["paneles"][0]["x"]) for i in infos]
+    return unidos, [(a[-1] + b[0]) / 2 for a, b in zip(x[:-1], x[1:])]
+
+
+def guardar_cartas(paneles: list[dict], ruta: str, xlabel: str | None = None, enteros: bool = False,
+                   cortes=(), etapas=()) -> None:
+    """One figure with a panel per chart, drawn by dibujar_carta."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
+    varios = len(paneles) > 1
+    fig, ejes = plt.subplots(len(paneles), 1, figsize=(10, 6 if varios else 4), sharex=varios, squeeze=False)
+    for ax, p in zip(ejes[:, 0], paneles):
+        if enteros:
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        dibujar_carta(ax, p["x"], p["valores"], p["lc"], p["lcs"], p["lci"], p["titulo"], fuera=p["fuera"],
+                      corridas=p["corridas"], cortes=cortes, etapas=etapas)
+    if xlabel:
+        ejes[-1, 0].set_xlabel(xlabel)
+    fig.tight_layout(); fig.savefig(ruta, dpi=120)
+    plt.close(fig)
+
+
+def _en_etapa(nombre, mensaje) -> str:
+    """The message of an error raised while computing one stage, saying which stage it was."""
+    texto = str(mensaje)
+    texto = texto[len("Error: "):] if texto.startswith("Error: ") else texto
+    return f"Error: en la etapa '{nombre}': {texto}"
+
+
+def exigir_subgrupos_en_una_etapa(df: pd.DataFrame, subgrupo: str, etapa: str) -> None:
+    """A subgroup cannot straddle two stages: each stage would use half of it."""
+    if subgrupo not in df.columns or etapa not in df.columns:
+        return  # the commands report the missing column with the list of columns
+    mezcla = df.dropna(subset=[subgrupo, etapa]).groupby(subgrupo)[etapa].nunique()
+    if (mezcla > 1).any():
+        sys.exit(f"Error: el subgrupo '{etiqueta_subgrupo(mezcla.index[mezcla > 1][0])}' tiene filas de más de una "
+                 f"etapa en '{etapa}'. Un subgrupo debe quedar entero dentro de una etapa.")
+
+
+def carta_por_etapas(a, calcular, tipo: str, xlabel: str | None = None, enteros: bool = False,
+                     validar=None) -> dict:
+    """Runs a chart once per stage (`--etapa`) and builds the summary, the months in control (`--fecha`) and
+    the chart with one change line per stage. `calcular(df, desde, fechas)` computes one stage and returns
+    (result, info) as the calculo_* functions do. Without --etapa the whole file is one stage."""
+    df = leer(a.archivo)
+    fechas = leer_fechas(df, a.fecha) if getattr(a, "fecha", None) else None
+    etapas = etapas_de(df, a.etapa) if getattr(a, "etapa", None) else [("todo el archivo", df)]
+    if validar:
+        validar(df)
+    resultados, desde = [], 1
+    for nombre, sub in etapas:
+        try:
+            res, info = calcular(sub, desde, fechas)
+        except SystemExit as error:
+            sys.exit(_en_etapa(nombre, error.code))
+        if fechas is not None:
+            sin = [f for f, d in zip(info["filas"], info["fechas"]) if pd.isna(d)]
+            if sin:
+                sys.exit(f"Error: en la etapa '{nombre}': faltan fechas en '{a.fecha}' en las filas {sin[:5]}"
+                         f"{' y más' if len(sin) > 5 else ''}. Sin fecha no se puede asignar el punto a un mes.")
+        info["nombre"] = nombre
+        resultados.append((res, info))
+        desde += len(info["etiquetas"])
+    infos = [i for _, i in resultados]
+    avisos = []
+    if len(etapas) == 1 and getattr(a, "etapa", None):
+        avisos.append(f"La columna '{a.etapa}' tiene una sola etapa: es el mismo cálculo que sin --etapa.")
+    if fechas is not None:
+        todas = [(f, fila) for i in infos for f, fila in zip(i["fechas"], i["filas"])]
+        for (f0, r0), (f1, r1) in zip(todas[:-1], todas[1:]):
+            if f1 < f0:
+                sys.exit(f"Error: las fechas de '{a.fecha}' no van en orden: la fila {r1} ({f1.date().isoformat()}) "
+                         f"es anterior a la fila {r0} ({f0.date().isoformat()}). Las cartas toman el orden del "
+                         "archivo como el orden del tiempo: ordena el archivo por fecha.")
+    entradas = []
+    for res, info in resultados:
+        n = len(info["etiquetas"])
+        ok, texto = veredicto_de_etapa(n, not info["senal"].any())
+        if fechas is not None:
+            periodo = {"desde": etiqueta_subgrupo(min(info["fechas"])), "hasta": etiqueta_subgrupo(max(info["fechas"]))}
+        else:
+            periodo = {"desde": info["etiquetas"][0], "hasta": info["etiquetas"][-1]}
+        cuerpo = {k: v for k, v in res.items() if k != "conclusion"}
+        entradas.append({"etapa": info["nombre"], "puntos": n, "periodo": periodo, **cuerpo,
+                         "estable": ok, "veredicto": texto})
+    ultima, info = entradas[-1], infos[-1]
+    out = {"tipo": tipo}
+    if getattr(a, "etapa", None):
+        out["columna_etapa"] = a.etapa
+    out["etapas"] = entradas
+    conclusion = f"Última etapa '{ultima['etapa']}': {ultima['veredicto']}"
+    if fechas is not None:
+        meses = meses_en_control(info["fechas"], info["senal"])
+        meses["nota"] = (f"Los meses van de {ultima['periodo']['desde']} a {ultima['periodo']['hasta']} (última "
+                         f"etapa). Un mes cuenta si tiene al menos 1 punto y ninguno con señal. El primer y el "
+                         f"último mes pueden estar incompletos: confirma que el periodo cubre "
+                         f"{MESES_EN_CONTROL} meses completos.")
+        if ultima["estable"] is None:
+            for m in meses["meses"]:
+                del m["en_control"]
+            meses.update({"meses_consecutivos_en_control": None, "alcanza_los_meses_requeridos": False,
+                          "motivo": "la última etapa no tiene veredicto por tener pocos puntos"})
+            del meses["se_detuvo_porque"]
+            conclusion += f" No se pueden contar meses en control."
+        else:
+            conclusion += (f" Meses consecutivos en control: {meses['meses_consecutivos_en_control']} de "
+                           f"{MESES_EN_CONTROL}"
+                           + (" (llega)." if meses["alcanza_los_meses_requeridos"] else " (no llega)."))
+        out["meses_en_control_ultima_etapa"] = meses
+    if avisos:
+        out["avisos"] = avisos
+    out["conclusion"] = conclusion
+    if a.grafica:
+        paneles, cortes = unir_paneles(infos)
+        guardar_cartas(paneles, a.grafica, xlabel, enteros, cortes,
+                       [i["nombre"] for i in infos] if getattr(a, "etapa", None) else ())
+        out["grafica"] = a.grafica
+    return out
+
+
+def calculo_imr(df: pd.DataFrame, a, desde: int = 1, fechas=None) -> tuple[dict, dict]:
+    """I-MR chart of the rows of `df`. Points are numbered from `desde` (a stage goes on counting where the
+    one before ended). Returns the result and the data that the stage summary and the chart need."""
+    serie = columna(df, a.col)
+    x = serie.values
     exigir_variacion([x], f"en '{a.col}'")
     mr = np.abs(np.diff(x))
     lc, mrb = x.mean(), mr.mean()
     lcs, lci = lc + 2.66 * mrb, lc - 2.66 * mrb
     mr_lcs = 3.267 * mrb
-    fuera = [{"punto": i + 1, "valor": r(v)} for i, v in enumerate(x) if v > lcs or v < lci]
+    fuera_pos = [i for i, v in enumerate(x) if v > lcs or v < lci]
+    fuera = [{"punto": desde + i, "valor": r(x[i])} for i in fuera_pos]
     # Regla 2: 9 puntos seguidos del mismo lado de la línea central
-    corridas, lado, cuenta = [], 0, 0
-    for i, v in enumerate(x):
-        s = 1 if v > lc else -1 if v < lc else 0
-        cuenta = cuenta + 1 if s == lado and s != 0 else 1
-        lado = s
-        if cuenta == 9:
-            corridas.append(i + 1)
-    mr_fuera = [i + 2 for i, v in enumerate(mr) if v > mr_lcs]
+    corridas_pos = corridas_mismo_lado(x, lc)
+    corridas = [desde + i for i in corridas_pos]
+    mr_pos = [i for i, v in enumerate(mr) if v > mr_lcs]  # moving range i belongs to point i + 1
+    mr_fuera = [desde + i + 1 for i in mr_pos]
     estable = not fuera and not corridas and not mr_fuera
     res = {"n": int(len(x)),
            "carta_I": {"LC": r(lc), "LCS": r(lcs), "LCI": r(lci)},
@@ -1287,18 +1559,29 @@ def cmd_carta_imr(a):
            "MR_fuera_de_limite_en_punto": mr_fuera or "ninguno",
            "conclusion": "Proceso estable (sin señales de causas especiales)" if estable
            else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad"}
+    # The text output counts points from `desde` and each moving range by its second point.
+    n = np.arange(desde, desde + len(x))
+    senal = np.zeros(len(x), dtype=bool)
+    senal[fuera_pos + corridas_pos + [i + 1 for i in mr_pos]] = True
+    info = {"paneles": [
+        {"titulo": f"Carta I: {a.col}", "x": n, "valores": x, "lc": lc, "lcs": lcs, "lci": lci,
+         "fuera": fuera_pos, "corridas": corridas_pos},
+        {"titulo": "Carta MR", "x": n[1:], "valores": mr, "lc": mrb, "lcs": mr_lcs, "lci": None,
+         "fuera": mr_pos, "corridas": []}],
+        "etiquetas": [int(v) for v in n], "senal": senal, "filas": [int(i) + 2 for i in serie.index],
+        "fechas": None if fechas is None else list(fechas.loc[serie.index])}
+    return res, info
+
+
+def cmd_carta_imr(a):
+    exigir_sin_grupo_con_etapa(a)
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_imr, "carta-imr", _fila_carta("carta_I", "n"), a.col)
+    if getattr(a, "etapa", None) or getattr(a, "fecha", None):
+        return carta_por_etapas(a, lambda df, desde, fechas: calculo_imr(df, a, desde, fechas), "I-MR por etapas")
+    res, info = calculo_imr(leer(a.archivo), a)
     if a.grafica:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
-        n = np.arange(1, len(x) + 1)
-        # The text output counts points from 1 and each moving range by its second point (2 and up).
-        dibujar_carta(ax1, n, x, lc, lcs, lci, f"Carta I: {a.col}",
-                      fuera=[f["punto"] - 1 for f in fuera], corridas=[p - 1 for p in corridas])
-        dibujar_carta(ax2, n[1:], mr, mrb, mr_lcs, None, "Carta MR", fuera=[p - 2 for p in mr_fuera])
-        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
-        plt.close(fig)
+        guardar_cartas(info["paneles"], a.grafica)
         res["grafica"] = a.grafica
     return res
 
@@ -1395,7 +1678,12 @@ def etiqueta_subgrupo(g):
 
 
 def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object, np.ndarray]]:
-    """Subgroups as consecutive runs of the same label, in file order, which is taken as time order.
+    """Subgroups and their values, see subgrupos_con_filas."""
+    return subgrupos_con_filas(df, col, subgrupo)[0]
+
+
+def subgrupos_con_filas(df: pd.DataFrame, col: str, subgrupo: str) -> tuple[list[tuple[object, np.ndarray]], list[int]]:
+    """Subgroups and the file row of the last value of each one, as consecutive runs of the same label, in file order, which is taken as time order.
 
     A label that comes back after a different one is an error, not a merge: joining rows taken at
     different times would put the variation between them into the within subgroup sigma and widen
@@ -1410,7 +1698,7 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
         print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
               file=sys.stderr)
     # File row of each value: the header is row 1, so data row i (0 based) is row i + 2.
-    datos["fila"] = np.arange(len(datos)) + 2
+    datos["fila"] = datos.index + 2  # the index is the file row, so a stage cut out of a file keeps its rows
     # Runs are found on the rows that have a label, before dropping missing values, so a label
     # whose values are all missing still splits the label around it (A, A, B empty, A, A is an
     # error, not one A subgroup). A missing value inside one run keeps the run whole.
@@ -1432,7 +1720,8 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
                  + (f" y {otras} más" if otras > 0 else "") + ". "
                  "Juntarlas mezclaría datos de momentos distintos en un solo subgrupo. Si la numeración reinicia "
                  "(por día, turno o lote), haz cada etiqueta única, por ejemplo agregando la fecha: '2026-01-09 L01'.")
-    return [(etiqueta_subgrupo(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
+    grupos = [(etiqueta_subgrupo(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
+    return grupos, [int(f) for f in datos.groupby("g", sort=False)["fila"].max()]
 
 
 def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
@@ -1448,9 +1737,11 @@ def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
     return fin
 
 
-def carta_xbar(a, tipo: str) -> dict:
-    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
-    grupos = subgrupos_de(leer(a.archivo), a.col, a.subgrupo)
+def calculo_xbar(df: pd.DataFrame, a, tipo: str, desde: int = 1, fechas=None) -> tuple[dict, dict]:
+    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr, of the rows of `df`.
+    Subgroups are numbered from `desde` on the chart. Returns the result and the data that the stage
+    summary and the chart need. The date of a subgroup is the one of its last row."""
+    grupos, filas = subgrupos_con_filas(df, a.col, a.subgrupo)
     if len(grupos) < 2:
         sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control."
                  + detalle_ignoradas())
@@ -1537,32 +1828,47 @@ def carta_xbar(a, tipo: str) -> dict:
     if avisos:
         res["avisos"] = avisos
     res["conclusion"] = conclusion
+    i = np.arange(desde, desde + len(grupos))
+    paneles = []
+    for valores, carta, titulo, fuera_pos, corridas_en in (
+            (medias, "Xbar", f"Carta Xbar: {a.col}", xbar_pos, corridas_pos),
+            (disp, tipo, f"Carta {nombre_disp}", disp_pos, [])):
+        por_punto = {lim_: [de(j, carta, lim_) for j in range(len(i))] for lim_ in ("LC", "LCS", "LCI")}
+        paneles.append({"titulo": titulo, "x": i, "valores": valores, "lc": por_punto["LC"],
+                        "lcs": por_punto["LCS"], "lci": por_punto["LCI"], "fuera": fuera_pos,
+                        "corridas": corridas_en})
+    senal = np.zeros(len(grupos), dtype=bool)
+    senal[xbar_pos + corridas_pos + disp_pos] = True
+    fechas_g = None
+    if fechas is not None:
+        fechas_g = [fechas.loc[f - 2] for f in filas]  # file row f is the index f - 2
+    return res, {"paneles": paneles, "etiquetas": etiquetas, "senal": senal, "filas": filas, "fechas": fechas_g}
+
+
+def carta_xbar(a, tipo: str) -> dict:
+    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
+    if getattr(a, "etapa", None) or getattr(a, "fecha", None):
+        validar = ((lambda df: exigir_subgrupos_en_una_etapa(df, a.subgrupo, a.etapa))
+                   if getattr(a, "etapa", None) else None)
+        return carta_por_etapas(a, lambda df, desde, fechas: calculo_xbar(df, a, tipo, desde, fechas),
+                                f"Xbar-{tipo} por etapas", xlabel=f"Subgrupo ({a.subgrupo}, en orden del archivo)",
+                                validar=validar)
+    res, info = calculo_xbar(leer(a.archivo), a, tipo)
     if a.grafica:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
-        i = np.arange(1, len(grupos) + 1)
-        for ax, valores, carta, titulo, fuera_pos, corridas_en in (
-                (ax1, medias, "Xbar", f"Carta Xbar: {a.col}", xbar_pos, corridas_pos),
-                (ax2, disp, tipo, f"Carta {nombre_disp}", disp_pos, [])):
-            por_punto = {lim_: [de(j, carta, lim_) for j in range(len(i))] for lim_ in ("LC", "LCS", "LCI")}
-            dibujar_carta(ax, i, valores, por_punto["LC"], por_punto["LCS"], por_punto["LCI"], titulo,
-                          fuera=fuera_pos, corridas=corridas_en)
-        ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
-        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
-        plt.close(fig)
+        guardar_cartas(info["paneles"], a.grafica, f"Subgrupo ({a.subgrupo}, en orden del archivo)")
         res["grafica"] = a.grafica
     return res
 
 
 def cmd_carta_xbar_r(a):
+    exigir_sin_grupo_con_etapa(a)
     if getattr(a, "grupo", None):
         return estratificar(a, cmd_carta_xbar_r, "carta-xbar-r", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "R")
 
 
 def cmd_carta_xbar_s(a):
+    exigir_sin_grupo_con_etapa(a)
     if getattr(a, "grupo", None):
         return estratificar(a, cmd_carta_xbar_s, "carta-xbar-s", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "S")
@@ -4163,13 +4469,15 @@ def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: b
     return datos
 
 
-def carta_atributos(a, tipo: str) -> dict:
-    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2."""
+def calculo_atributos(df: pd.DataFrame, a, tipo: str, fechas=None) -> tuple[dict, dict]:
+    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2, of the rows of
+    `df`. Returns the result and the data that the stage summary and the chart need. Samples are labelled
+    with their data row number, so a stage keeps the numbers it has in the file."""
     if tipo == "p":
         conteo, tamano = a.defectuosos, a.tamano
     else:
         conteo, tamano = a.defectos, a.unidades
-    datos = datos_atributos(leer(a.archivo), conteo, tamano, tamano_entero=(tipo == "p"))
+    datos = datos_atributos(df, conteo, tamano, tamano_entero=(tipo == "p"))
     c, n = datos["c"].to_numpy(dtype=float), datos["n"].to_numpy(dtype=float)
     if tipo == "p":
         malas = list(datos.index[c > n])
@@ -4225,30 +4533,38 @@ def carta_atributos(a, tipo: str) -> dict:
         res["avisos"] = avisos
     res["conclusion"] = ("Proceso estable (sin señales de causas especiales)" if estable
                          else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad")
+    senal = np.zeros(len(valores), dtype=bool)
+    senal[fuera_pos + corridas_pos] = True
+    panel = {"titulo": f"Carta {tipo}: {conteo} / {tamano}", "x": np.array(muestras), "valores": valores,
+             "lc": lc, "lcs": lcs, "lci": lci, "fuera": fuera_pos, "corridas": corridas_pos}
+    filas = [m + 1 for m in muestras]  # data row m is file row m + 1
+    return res, {"paneles": [panel], "etiquetas": muestras, "senal": senal, "filas": filas,
+                 "fechas": None if fechas is None else list(fechas.loc[[m - 1 for m in muestras]])}
+
+
+def carta_atributos(a, tipo: str) -> dict:
+    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2."""
+    conteo, tamano = (a.defectuosos, a.tamano) if tipo == "p" else (a.defectos, a.unidades)
+    etiquetas = "Muestra (fila de datos, en orden del archivo)"
+    if getattr(a, "etapa", None) or getattr(a, "fecha", None):
+        return carta_por_etapas(a, lambda df, desde, fechas: calculo_atributos(df, a, tipo, fechas),
+                                f"{tipo} por etapas", xlabel=etiquetas, enteros=True)
+    res, info = calculo_atributos(leer(a.archivo), a, tipo)
     if a.grafica:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from matplotlib.ticker import MaxNLocator
-        fig, ax = plt.subplots(figsize=(10, 4))
-        i = np.array(muestras)  # same labels as the text output
-        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-        dibujar_carta(ax, i, valores, lc, lcs, lci, f"Carta {tipo}: {conteo} / {tamano}",
-                      fuera=fuera_pos, corridas=corridas_pos)
-        ax.set_xlabel("Muestra (fila de datos, en orden del archivo)")
-        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
-        plt.close(fig)
+        guardar_cartas(info["paneles"], a.grafica, etiquetas, enteros=True)
         res["grafica"] = a.grafica
     return res
 
 
 def cmd_carta_p(a):
+    exigir_sin_grupo_con_etapa(a)
     if getattr(a, "grupo", None):
         return estratificar(a, cmd_carta_p, "carta-p", _fila_carta("carta_p", "muestras"), a.defectuosos)
     return carta_atributos(a, "p")
 
 
 def cmd_carta_u(a):
+    exigir_sin_grupo_con_etapa(a)
     if getattr(a, "grupo", None):
         return estratificar(a, cmd_carta_u, "carta-u", _fila_carta("carta_u", "muestras"), a.defectos)
     return carta_atributos(a, "u")
@@ -4689,6 +5005,14 @@ def usar_utf8_en_la_salida() -> None:
             pass
 
 
+def agregar_etapa(s) -> None:
+    """The options of the control charts by stage."""
+    s.add_argument("--etapa", help="Columna con la etapa de cada fila (por ejemplo Antes y Después): límites propios "
+                                   "por etapa, con línea de cambio en la gráfica")
+    s.add_argument("--fecha", help="Columna con la fecha de cada fila (AAAA-MM-DD o fecha de Excel): periodo de "
+                                   "cada etapa y meses consecutivos en control de la última")
+
+
 def main():
     usar_utf8_en_la_salida()
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
@@ -4728,6 +5052,7 @@ def main():
     s.add_argument("--oportunidades", type=int, default=1)
     s = nuevo("carta-imr", cmd_carta_imr, "Carta de control I-MR")
     s.add_argument("--col", required=True); s.add_argument("--grafica", help="Ruta PNG de salida")
+    agregar_etapa(s)
     s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     for nombre, fn, ayuda in (("carta-xbar-r", cmd_carta_xbar_r, "Carta de control Xbar-R (subgrupos de 2 a 9)"),
                               ("carta-xbar-s", cmd_carta_xbar_s, "Carta de control Xbar-S (subgrupos de 10 o más)")):
@@ -4735,6 +5060,7 @@ def main():
         s.add_argument("--col", required=True)
         s.add_argument("--subgrupo", required=True, help="Columna que identifica el subgrupo, en orden de tiempo")
         s.add_argument("--grafica", help="Ruta PNG de salida")
+        agregar_etapa(s)
         s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
@@ -4820,11 +5146,13 @@ def main():
     s.add_argument("--defectuosos", required=True, help="Columna con el número de piezas defectuosas por muestra")
     s.add_argument("--tamano", required=True, help="Columna con el número de piezas inspeccionadas por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    agregar_etapa(s)
     s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("carta-u", cmd_carta_u, "Carta de control u (defectos por unidad, tamaño variable)")
     s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
     s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    agregar_etapa(s)
     s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
 
     # DOE 2^k
