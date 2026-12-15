@@ -4015,6 +4015,262 @@ def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
                     "Interpreta los pares solo si el ANOVA es significativo."}
 
 
+# ------------------------------------------------------------ tiempo hábil (issue #175)
+# Working time between two timestamps. Definition of this tool (there is no standard formula, so it is
+# stated in the output): only the seconds inside the workday [hora_inicio, hora_fin] of a working weekday
+# that is not a holiday are counted. working days = working hours / hours of one workday (fractional).
+# A pause is a number of working hours that is subtracted from the record.
+DIAS_SEMANA = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"]  # numpy weekmask order: Monday first
+FORMATOS_FECHA = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d",
+                  "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")  # the slash form is day first
+
+
+def _dia_de_semana(texto: str) -> int:
+    t = "".join(c for c in unicodedata.normalize("NFD", texto.strip().lower()) if not unicodedata.combining(c))[:3]
+    if t not in DIAS_SEMANA:
+        sys.exit(f"Error: '{texto}' no es un día de la semana. Usa lun, mar, mie, jue, vie, sab o dom "
+                 "(o un rango como lun-vie).")
+    return DIAS_SEMANA.index(t)
+
+
+def _dias_laborales(valores) -> list[int]:
+    dias: set[int] = set()
+    for v in valores:
+        if "-" in v:
+            ini, fin = (_dia_de_semana(p) for p in v.split("-", 1))
+            dias.update((ini + k) % 7 for k in range((fin - ini) % 7 + 1))
+        else:
+            dias.add(_dia_de_semana(v))
+    return sorted(dias)
+
+
+def _segundos_del_dia(texto: str, opcion: str) -> int:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", texto.strip())
+    if not m or int(m[1]) > 24 or int(m[2]) > 59 or (int(m[1]) == 24 and int(m[2]) != 0):
+        sys.exit(f"Error: {opcion} '{texto}' no es una hora válida. Usa el formato HH:MM, por ejemplo 08:30.")
+    return int(m[1]) * 3600 + int(m[2]) * 60
+
+
+def _leer_fecha_celda(v) -> tuple[datetime.datetime | None, str | None]:
+    """(datetime, None), or (None, 'vacia') or (None, 'ilegible'). Text is read as ISO (2026-01-05 09:30) or
+    day first (05/01/2026 09:30); anything else, a number or a time zone is unreadable and never guessed."""
+    if isinstance(v, str):
+        v = v.strip()
+        if not v:
+            return None, "vacia"
+        for formato in FORMATOS_FECHA:
+            try:
+                return datetime.datetime.strptime(v, formato), None
+            except ValueError:
+                continue
+        return None, "ilegible"
+    if v is None or v is pd.NaT or (isinstance(v, float) and math.isnan(v)):
+        return None, "vacia"
+    if isinstance(v, datetime.datetime):  # includes pd.Timestamp
+        if v.tzinfo is not None:
+            return None, "ilegible"
+        return (v.to_pydatetime() if isinstance(v, pd.Timestamp) else v), None
+    if isinstance(v, datetime.date):
+        return datetime.datetime.combine(v, datetime.time()), None
+    return None, "ilegible"
+
+
+def _horas_habiles(a: datetime.datetime, b: datetime.datetime, j: dict) -> float:
+    """Working hours between a and b (a <= b). Partial first and last day, plus whole working days between
+    them counted with numpy.busday_count (weekmask and holidays), so a typo of centuries costs nothing."""
+    def segundos(d):
+        return d.hour * 3600 + d.minute * 60 + d.second + d.microsecond / 1e6
+
+    def laborable(d):
+        return bool(np.is_busday(np.datetime64(d, "D"), weekmask=j["mascara"], holidays=j["festivos"]))
+
+    s0, s1 = j["s0"], j["s1"]
+    da, db = a.date(), b.date()
+    if da == db:
+        total = max(0.0, min(segundos(b), s1) - max(segundos(a), s0)) if laborable(da) else 0.0
+    else:
+        primero = max(0.0, s1 - max(segundos(a), s0)) if laborable(da) else 0.0
+        ultimo = max(0.0, min(segundos(b), s1) - s0) if laborable(db) else 0.0
+        enteros = int(np.busday_count(np.datetime64(da, "D") + np.timedelta64(1, "D"), np.datetime64(db, "D"), weekmask=j["mascara"],
+                                      holidays=j["festivos"]))
+        total = primero + ultimo + enteros * (s1 - s0)
+    return total / 3600
+
+
+def _resumen_tiempo(x: np.ndarray) -> dict | None:
+    if len(x) == 0:
+        return None
+    q1, mediana, q3, p90 = np.percentile(x, [25, 50, 75, 90])
+    return {"n": int(len(x)), "media": r(x.mean()), "desv_est": r(x.std(ddof=1)) if len(x) > 1 else None,
+            "minimo": r(x.min()), "Q1": r(q1), "mediana": r(mediana), "Q3": r(q3), "P90": r(p90),
+            "maximo": r(x.max())}
+
+
+def _categoria_tiempo(lista: list) -> dict:
+    res = {"cantidad": len(lista), "detalle": lista[:MAX_DETALLE_IGNORADAS]}
+    if len(lista) > MAX_DETALLE_IGNORADAS:
+        res["detalle_truncado"] = f"se muestran los primeros {MAX_DETALLE_IGNORADAS}; el archivo de --salida los trae todos"
+    return res
+
+
+def cmd_tiempo_habil(a):
+    """Working hours and working days between two date columns, with an audit of the records.
+    Doubtful records (empty or unreadable date, end before start, invalid pause) are listed and left out of
+    the summary. A record over the threshold has a valid time: it stays in the summary, which is also given
+    without them (resumen_sin_sobre_umbral) so the report can show both."""
+    df = leer(a.archivo)
+    pausas = a.pausas or []
+    exigir_columnas(df, a.inicio, a.fin, *pausas)
+    if a.inicio == a.fin:
+        sys.exit("Error: --inicio y --fin son la misma columna. Indica la columna de la fecha de inicio y la del fin.")
+    if a.umbral_horas is not None and not (math.isfinite(a.umbral_horas) and a.umbral_horas > 0):
+        sys.exit("Error: --umbral-horas debe ser un número mayor que 0.")
+    por_defecto = a.hora_inicio is None and a.hora_fin is None and a.dias is None
+    dias = _dias_laborales(a.dias or ["lun-vie"])
+    s0 = _segundos_del_dia(a.hora_inicio or "09:00", "--hora-inicio")
+    s1 = _segundos_del_dia(a.hora_fin or "17:00", "--hora-fin")
+    if s1 <= s0:
+        sys.exit("Error: --hora-fin debe ser posterior a --hora-inicio. Un turno que cruza la medianoche no está soportado.")
+    festivos = []
+    for texto in a.festivos or []:
+        d, motivo = _leer_fecha_celda(texto)
+        if d is None:
+            sys.exit(f"Error: el festivo '{texto}' no se puede leer. Usa el formato AAAA-MM-DD, por ejemplo 2026-01-01.")
+        festivos.append(d.date())
+    j = {"mascara": "".join("1" if i in dias else "0" for i in range(7)), "s0": s0, "s1": s1,
+         "festivos": np.array(sorted(set(festivos)), dtype="datetime64[D]")}
+    horas_dia = (s1 - s0) / 3600
+    for c in (a.inicio, a.fin):
+        _COLUMNAS_USADAS.add(c)
+    ps = {c: numerico(df[c], avisar=False) for c in pausas}
+
+    registros, vacias, ilegibles, antes, pausas_malas, sobre = [], [], [], [], [], []
+    pausas_en_blanco = {c: 0 for c in pausas}
+    sin_hora = {a.inicio: True, a.fin: True}
+    hubo_fecha = {a.inicio: False, a.fin: False}
+    for idx in df.index:
+        fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx  # row 1 of the file is the header
+        fechas, motivos = {}, []
+        for c in (a.inicio, a.fin):
+            crudo = df.at[idx, c]
+            d, motivo = _leer_fecha_celda(crudo)
+            if motivo:
+                valor = None if motivo == "vacia" else _recortar(str(crudo))
+                _IGNORADAS.setdefault((c, fila), {"columna": c, "fila": fila, "valor": valor})
+                (vacias if motivo == "vacia" else ilegibles).append({"fila": fila, "columna": c, "valor": valor})
+                motivos.append(f"fecha_{motivo}")
+            else:
+                fechas[c] = d
+                hubo_fecha[c] = True
+                sin_hora[c] = sin_hora[c] and d.time() == datetime.time()
+        pausa, motivo_pausa = 0.0, None
+        for c in pausas:
+            v = ps[c][idx]
+            if pd.isna(v):
+                if pd.isna(df.at[idx, c]):
+                    pausas_en_blanco[c] += 1  # a blank pause is read as 0 and said so in the report
+                else:
+                    motivo_pausa = f"pausa_ilegible en '{c}'"
+            elif v < 0:
+                motivo_pausa = f"pausa_negativa en '{c}'"
+            else:
+                pausa += float(v)
+        if motivo_pausa:
+            pausas_malas.append({"fila": fila, "motivo": motivo_pausa})
+            motivos.append(motivo_pausa)
+        reg = {"fila": fila, "inicio": None, "fin": None, "horas_habiles": None, "dias_habiles": None,
+               "horas_calendario": None}
+        if len(fechas) == 2:
+            ini, fin = fechas[a.inicio], fechas[a.fin]
+            reg["inicio"], reg["fin"] = ini.isoformat(" "), fin.isoformat(" ")
+            if fin < ini:
+                antes.append({"fila": fila, "inicio": reg["inicio"], "fin": reg["fin"]})
+                motivos.append("fin_antes_inicio")
+            else:
+                reg["horas_calendario"] = r((fin - ini).total_seconds() / 3600)
+                horas = _horas_habiles(ini, fin, j)
+                if pausa > horas + 1e-9 and not motivo_pausa:
+                    pausas_malas.append({"fila": fila, "motivo": f"pausa de {r(pausa)} h mayor que las {r(horas)} h hábiles"})
+                    motivos.append("pausa_mayor_que_el_tiempo")
+                elif not motivos:
+                    horas = max(0.0, horas - pausa)
+                    reg["horas_habiles"], reg["dias_habiles"] = horas, horas / horas_dia
+                    if a.umbral_horas is not None and horas > a.umbral_horas:
+                        sobre.append({"fila": fila, "horas_habiles": r(horas)})
+                        motivos.append("sobre_umbral")
+        reg["estado"] = ";".join(motivos) if motivos else "ok"
+        registros.append(reg)
+
+    buenos = [x for x in registros if x["horas_habiles"] is not None]
+    horas_ok = np.array([x["horas_habiles"] for x in buenos], dtype=float)
+    dudosos = sum(1 for x in registros if x["horas_habiles"] is None)
+    if not len(buenos):
+        sys.exit(f"Error: ningún registro tiene un tiempo que se pueda calcular: {len(vacias)} fechas vacías, "
+                 f"{len(ilegibles)} ilegibles, {len(antes)} con fin antes del inicio, {len(pausas_malas)} con pausa "
+                 f"inválida, de {len(registros)} registros. Revisa las columnas '{a.inicio}' y '{a.fin}' y el "
+                 f"formato de las fechas (AAAA-MM-DD HH:MM o DD/MM/AAAA HH:MM).{detalle_ignoradas()}")
+    avisos = []
+    if por_defecto:
+        avisos.append("No se indicó la jornada: se usó lunes a viernes de 09:00 a 17:00. Confirma la jornada real "
+                      "con --dias, --hora-inicio y --hora-fin.")
+    if not festivos:
+        avisos.append("No se indicaron festivos con --festivos: si el proceso no trabaja en festivos, el tiempo hábil "
+                      "sale inflado.")
+    for c in (a.inicio, a.fin):
+        if hubo_fecha[c] and sin_hora[c]:
+            avisos.append(f"Las fechas de '{c}' no traen hora (todas a las 00:00). Un inicio a las 00:00 cuenta desde "
+                          f"las {a.hora_inicio or '09:00'} de ese día y un fin a las 00:00 no cuenta ese día: "
+                          "las horas hábiles no son confiables sin la hora. Pide la hora o usa solo días completos.")
+    for c, n in pausas_en_blanco.items():
+        if n:
+            avisos.append(f"{n} celdas de la pausa '{c}' están vacías y se tomaron como 0 horas de pausa. "
+                          "Confirma que no es un dato faltante.")
+    if len(buenos) < len(registros):
+        avisos.append(f"{dudosos} de {len(registros)} registros no tienen un tiempo calculable y NO están en el resumen: "
+                      "revisa la auditoría antes de usar los números.")
+    if sobre:
+        avisos.append(f"{len(sobre)} registros pasan de {a.umbral_horas} horas hábiles y SÍ están en el resumen: "
+                      "mira también resumen_sin_sobre_umbral y pregunta si son casos reales o errores de captura.")
+    res = {"jornada": {"dias": [DIAS_SEMANA[i] for i in dias], "hora_inicio": f"{s0 // 3600:02d}:{s0 % 3600 // 60:02d}",
+                       "hora_fin": f"{s1 // 3600:02d}:{s1 % 3600 // 60:02d}", "horas_por_dia": r(horas_dia),
+                       "festivos": [str(d) for d in sorted(set(festivos))], "pausas_en_horas_habiles": pausas,
+                       "definicion": "Solo cuentan las horas dentro de la jornada, en días laborales que no son "
+                                     "festivos. días hábiles = horas hábiles / horas por día (fracción). Cada pausa "
+                                     "es un número de horas hábiles que se resta del registro."},
+           "auditoria": {"registros_leidos": len(registros), "registros_en_el_resumen": len(buenos),
+                         "registros_fuera_del_resumen": dudosos,
+                         "fin_antes_inicio": _categoria_tiempo(antes),
+                         "fechas_vacias": _categoria_tiempo(vacias),
+                         "fechas_ilegibles": _categoria_tiempo(ilegibles),
+                         "pausas_invalidas": _categoria_tiempo(pausas_malas),
+                         "sobre_umbral": {"umbral_horas_habiles": a.umbral_horas, **_categoria_tiempo(sobre)},
+                         "nota": "Un registro puede estar en más de una lista. fila es la fila del archivo (la fila 1 es "
+                                 "el encabezado). Los registros de fin_antes_inicio, fechas_vacias, fechas_ilegibles y "
+                                 "pausas_invalidas no tienen tiempo y quedan fuera del resumen. Los sobre_umbral sí "
+                                 "están en el resumen."
+                                 + ("" if a.umbral_horas is not None else " No se indicó --umbral-horas: no se revisaron tiempos largos.")},
+           "resumen_horas_habiles": _resumen_tiempo(horas_ok),
+           "resumen_dias_habiles": _resumen_tiempo(horas_ok / horas_dia)}
+    if sobre:
+        quedan = np.array([x["horas_habiles"] for x in buenos if "sobre_umbral" not in x["estado"]], dtype=float)
+        res["resumen_sin_sobre_umbral"] = _resumen_tiempo(quedan)
+    registros = [{k: (r(v) if isinstance(v, float) else v) for k, v in x.items()} for x in registros]
+    res["registros"] = registros[:MAX_DETALLE_IGNORADAS]
+    if len(registros) > MAX_DETALLE_IGNORADAS:
+        res["registros_truncado"] = f"se muestran los primeros {MAX_DETALLE_IGNORADAS}; usa --salida para todos"
+    res["avisos"] = avisos
+    if a.salida:
+        destino = Path(a.salida)
+        if destino.suffix.lower() != ".csv":
+            sys.exit(f"Error: --salida debe terminar en .csv, no en '{destino.suffix}'.")
+        if destino.exists():
+            sys.exit(f"Error: '{destino}' ya existe. Elige otro nombre para no borrar datos.")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(registros).to_csv(destino, index=False, encoding="utf-8-sig")
+        res["archivo_salida"] = str(destino)
+    return res
+
+
 def usar_utf8_en_la_salida() -> None:
     """Make stdout and stderr write UTF-8, whatever the console code page is.
 
@@ -4172,6 +4428,17 @@ def main():
     s.add_argument("--y", required=True); s.add_argument("--factores", nargs="+", required=True)
     s.add_argument("--orden", type=int, help="Orden máximo de interacción en el modelo (por defecto, todas)")
     s.add_argument("--graficas", help="Carpeta donde guardar las gráficas PNG")
+
+    s = nuevo("tiempo-habil", cmd_tiempo_habil, "Horas y días hábiles entre dos fechas, con auditoría de los registros")
+    s.add_argument("--inicio", required=True, help="Columna con la fecha y hora de inicio")
+    s.add_argument("--fin", required=True, help="Columna con la fecha y hora de fin")
+    s.add_argument("--dias", nargs="+", help="Días laborales: lun mar mie jue vie sab dom o un rango lun-vie (por defecto lun-vie)")
+    s.add_argument("--hora-inicio", help="Inicio de la jornada, HH:MM (por defecto 09:00)")
+    s.add_argument("--hora-fin", help="Fin de la jornada, HH:MM (por defecto 17:00)")
+    s.add_argument("--festivos", nargs="+", help="Fechas que no se trabajan, AAAA-MM-DD")
+    s.add_argument("--pausas", nargs="+", help="Columnas con horas hábiles de pausa que se restan a cada registro")
+    s.add_argument("--umbral-horas", type=float, help="Horas hábiles a partir de las cuales un registro se lista como largo")
+    s.add_argument("--salida", help="CSV donde guardar todos los registros con su estado (no sobrescribe)")
 
     s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
     s.add_argument("--categoria", required=True)
