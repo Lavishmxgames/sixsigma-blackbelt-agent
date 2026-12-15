@@ -9,6 +9,7 @@ Qué estorbó, qué faltó y qué se repite al encadenar las plantillas nuevas c
 * El cálculo de ahorros ([c2-calculo-ahorros.md](entregables/c2-calculo-ahorros.md)) y el reporte final ([c3-reporte-final.md](entregables/c3-reporte-final.md)) cierran la cadena. El reporte enlaza a los cinco anteriores
 * Lo que ya existía en `ejemplo-dmaic` (SIPOC, Ishikawa, FMEA, selección de soluciones) se enlaza desde ahí, sin copiarlo
 * El acta de cierre y entrega ([c4-acta-cierre-entrega.md](entregables/c4-acta-cierre-entrega.md)) se agregó después (#132) y entrega el proceso al dueño
+* El AMEF ([a1-amef.csv](entregables/a1-amef.csv)) y el registro de pruebas de hipótesis ([a2-registro-pruebas-hipotesis.csv](entregables/a2-registro-pruebas-hipotesis.csv)) se agregaron después (#173). Cubren 2 de las 4 causas del AMEF, el 50 % justo, y `herramientas/cobertura_pruebas.py` lo comprueba
 
 ## Lo que funcionó
 * Los números coinciden entre plantillas: el Ppk, el scrap y el ahorro son los mismos en el piloto, el plan de control, los ahorros y el reporte
