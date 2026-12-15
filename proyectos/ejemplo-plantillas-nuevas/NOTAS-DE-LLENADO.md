@@ -10,6 +10,7 @@ Qué estorbó, qué faltó y qué se repite al encadenar las plantillas nuevas c
 * Lo que ya existía en `ejemplo-dmaic` (SIPOC, Ishikawa, FMEA, selección de soluciones) se enlaza desde ahí, sin copiarlo
 * El acta de cierre y entrega ([c4-acta-cierre-entrega.md](entregables/c4-acta-cierre-entrega.md)) se agregó después (#132) y entrega el proceso al dueño
 * El mapa de proceso por niveles ([m1-mapa-de-proceso.md](entregables/m1-mapa-de-proceso.md)) se agregó después (#179). Sus tiempos son de una observación inventada
+* El VSM ([m2-vsm.md](entregables/m2-vsm.md)) se agregó después (#179), con los pasos y los tiempos de ese mapa. Su VSM futuro es una propuesta y no se probó
 
 ## Lo que funcionó
 * Los números coinciden entre plantillas: el Ppk, el scrap y el ahorro son los mismos en el piloto, el plan de control, los ahorros y el reporte

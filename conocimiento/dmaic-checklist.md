@@ -29,7 +29,7 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | M3 (crítico) | Línea base de la Y con datos suficientes (≥ 30 datos o ≥ 20 subgrupos) | Datos + análisis |
 | M4 | Estabilidad evaluada con carta de control antes de calcular capacidad | Carta I-MR / Xbar-R |
 | M5 (crítico) | Capacidad / nivel sigma / DPMO de línea base, con normalidad verificada | Análisis de capacidad |
-| M6 | Mapa de proceso detallado (VSM o flujo) con posibles X identificadas | `mapa-de-proceso.md` |
+| M6 | Mapa de proceso detallado (VSM o flujo) con posibles X identificadas | `mapa-de-proceso.md` o `vsm.md` |
 | M7 | Meta y beneficio del charter actualizados con la línea base real | Charter v2 |
 
 **Señales de alerta:** capacidad calculada sobre proceso inestable, MSA hecho con piezas que no cubren el rango del proceso, datos "históricos" sin saber cómo se midieron.

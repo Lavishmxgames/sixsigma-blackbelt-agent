@@ -23,6 +23,7 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 | Define | Project Charter | `entregables/d1-charter.md` |
 | Define | RACI y plan de comunicación | `entregables/d2-raci-comunicacion.md` |
 | Measure | Mapa de proceso por niveles | `entregables/m1-mapa-de-proceso.md` |
+| Measure | VSM actual y futuro | `entregables/m2-vsm.md` |
 | Improve | Plan de piloto y de implementación | `entregables/i1-plan-de-piloto.md` |
 | Control | Plan de control | `entregables/c1-plan-de-control.md` |
 | Control | Cálculo de ahorros | `entregables/c2-calculo-ahorros.md` |
@@ -32,7 +33,7 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 ## Entregables hechos por el agente
 | Entregable | Fecha | Supuestos pendientes de confirmar |
 |---|---|---|
-| Los ocho de la tabla anterior, llenados con datos de `proyectos/ejemplo-dmaic/` | 2026-12-10 | Todos los datos, personas y costos son inventados. Las firmas del acta de cierre son de ejemplo |
+| Los nueve de la tabla anterior, llenados con datos de `proyectos/ejemplo-dmaic/` | 2026-12-10 | Todos los datos, personas y costos son inventados. Las firmas del acta de cierre son de ejemplo |
 
 ## Decisiones clave
 * Se reutiliza el caso de `ejemplo-dmaic` para que los números ya probados encadenen entre las plantillas. Los CSV de `datos/` son copias
