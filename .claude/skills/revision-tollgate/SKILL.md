@@ -11,7 +11,7 @@ description: Revisar el cierre de una fase (tollgate) de un proyecto DMAIC o DMA
 2. **Carga los criterios** de esa fase en `conocimiento/dmaic-checklist.md` o `conocimiento/dmadv-checklist.md`.
 3. **Revisa también lo que hizo el agente.** Los entregables listados en "Entregables hechos por el agente" de `estado.md` se evalúan con el mismo rigor, y sus supuestos sin confirmar son hallazgos. Confirma que el Green Belt puede explicarlos.
 4. **Lee todos los entregables** de `entregables/` y los datos relevantes de `datos/`. No evalúes algo que no leíste.
-5. **Verifica los números.** Recalcula con el skill `analisis-estadistico` cualquier resultado clave (línea base, sigma, Cpk, MSA, pruebas de hipótesis, mejora lograda). Si tu cálculo difiere del Green Belt, repórtalo.
+5. **Verifica los números.** Recalcula con el skill `analisis-estadistico` cualquier resultado clave (línea base, sigma, Cpk, MSA, pruebas de hipótesis, mejora lograda). Si tu cálculo difiere del Green Belt, repórtalo. En Define, si el charter trae una cifra de línea base, recalcúlala con los datos crudos y la definición operacional (`plantillas/definicion-operacional.md`) antes de aprobar: si no se reproduce, el criterio D11 no cumple y la fase no se aprueba.
 6. **Evalúa cada criterio** como Cumple, Parcial o No cumple, con evidencia (archivo y dato).
 7. **Dictamen:**
    * **Aprobado:** todos los criterios críticos (marcados como crítico en el checklist) cumplen y no hay más de 2 parciales.
