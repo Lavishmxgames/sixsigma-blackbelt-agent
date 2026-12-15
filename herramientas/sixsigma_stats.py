@@ -26,7 +26,9 @@ ALFA = 0.05
 
 
 # ---------------------------------------------------------------- utilidades
-def leer(ruta: str) -> pd.DataFrame:
+def leer(ruta) -> pd.DataFrame:
+    if isinstance(ruta, pd.DataFrame):  # a stratum that estratificar() already split from the file
+        return ruta
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
         try:
@@ -504,8 +506,191 @@ def normalidad_residuos(residuos, y, grupos: bool = False) -> dict:
     return normalidad_supuesto(residuos)
 
 
+# ------------------------------------------------------------- estratificar por grupo
+# --grupo COL runs the command once per level of COL and adds a comparative table. Each stratum has its own
+# mean, sigma, specification limits and control limits: strata are never pooled into one index, because a
+# Cpk of values with different specifications means nothing. A stratum with too few data is listed with its
+# reason and gets no index (issue #177).
+N_MIN_ESTRATO = {"resumen": 1, "capacidad": 10, "carta-imr": 10, "carta-xbar-r": 10, "carta-xbar-s": 10,
+                 "carta-p": 10, "carta-u": 10, "sigma": 10}
+N_AVISO_CAPACIDAD_ESTRATO = 30  # below this the index is computed but flagged as imprecise
+
+
+def _etiquetas_grupo(s: pd.Series) -> pd.Series:
+    """Text label of each row's group. A blank turns integer codes into decimals (1 becomes 1.0): restored."""
+    if pd.api.types.is_float_dtype(s) and (s.dropna() % 1 == 0).all():
+        s = s.astype("Int64")
+    return s.astype("string").str.strip().replace("", pd.NA)
+
+
+def _archivo_del_grupo(ruta: str, grupo: str) -> str:
+    p = Path(ruta)
+    return str(p.with_name(f"{p.stem}_{re.sub(r'[^0-9A-Za-zÀ-ÿ.-]+', '_', grupo)}{p.suffix}"))
+
+
+def _limites_por_estrato(ruta: str, columna_grupo: str) -> dict[str, tuple]:
+    """Reads the small file of group, LIE and LSE. A blank limit means that side has no limit."""
+    df = leer(ruta)
+    faltan = [c for c in (columna_grupo, "LIE", "LSE") if c not in df.columns]
+    if faltan:
+        sys.exit(f"Error: el archivo de límites necesita las columnas '{columna_grupo}', 'LIE' y 'LSE'; "
+                 f"faltan {faltan}. Columnas: {list(df.columns)}")
+    et = _etiquetas_grupo(df[columna_grupo])
+    lie, lse = numerico(df["LIE"], avisar=False), numerico(df["LSE"], avisar=False)
+    limites = {}
+    for i in df.index[et.notna()]:
+        g = str(et[i])
+        if g in limites:
+            sys.exit(f"Error: el grupo '{g}' aparece más de una vez en el archivo de límites. Cada grupo lleva una "
+                     "sola fila.")
+        if pd.isna(lie[i]) and pd.isna(lse[i]):
+            sys.exit(f"Error: el grupo '{g}' no tiene ni LIE ni LSE en el archivo de límites.")
+        limites[g] = (None if pd.isna(lie[i]) else float(lie[i]), None if pd.isna(lse[i]) else float(lse[i]))
+    return limites
+
+
+def estratificar(a, fn, comando: str, resumir, columna_n: str | None = None) -> dict:
+    """Runs fn(a) on each level of a.grupo. `resumir(resultado)` gives the row of that group in the
+    comparative table; `columna_n` is the column whose numbers are counted against the minimum."""
+    df = leer(a.archivo)
+    exigir_columnas(df, a.grupo)
+    if columna_n:
+        exigir_columnas(df, columna_n)
+    registrar_vacias(df, [a.grupo])
+    etiquetas = _etiquetas_grupo(df[a.grupo])
+    limites = None
+    if getattr(a, "limites", None):
+        limites = _limites_por_estrato(a.limites, a.grupo)
+    if comando == "capacidad" and limites is None and a.lie is None and a.lse is None:
+        sys.exit("Error: indica al menos --lie o --lse, o un archivo con los límites de cada grupo en --limites")
+    niveles = sorted(etiquetas.dropna().unique())
+    if not niveles:
+        sys.exit(f"Error: la columna '{a.grupo}' no tiene ningún valor.")
+    minimo = N_MIN_ESTRATO[comando]
+    res = {"estratificado_por": a.grupo, "grupos": {}, "no_calculados": {}, "comparativo": [],
+           "notas": ["Cada grupo se calcula por separado: no hay un resultado global, porque mezclar grupos con "
+                     "medias o especificaciones distintas daría un índice sin significado"]}
+    if len(niveles) == 1:
+        res["notas"].append(f"Solo hay 1 grupo ({niveles[0]}) en '{a.grupo}': revisa que sea la columna que estratifica")
+    for g in niveles:
+        sub = df.loc[etiquetas == g]
+        ns = argparse.Namespace(**vars(a))
+        ns.archivo, ns.grupo, ns.limites = sub, None, None
+        if getattr(a, "grafica", None):
+            ns.grafica = _archivo_del_grupo(a.grafica, g)
+        n = int(numerico(sub[columna_n], avisar=False).notna().sum()) if columna_n else len(sub)
+        if n < minimo:
+            res["no_calculados"][g] = (f"{n} dato(s); se necesitan al menos {minimo} para calcular {comando} "
+                                       "de un grupo")
+            continue
+        if comando == "capacidad":
+            if limites is not None and g in limites:
+                ns.lie, ns.lse = limites[g]
+            elif a.lie is None and a.lse is None:
+                res["no_calculados"][g] = "sin límites de especificación: no está en --limites y no hay --lie ni --lse"
+                continue
+            if ns.lie is not None and ns.lse is not None and ns.lie >= ns.lse:
+                res["no_calculados"][g] = f"LIE ({ns.lie:g}) debe ser menor que LSE ({ns.lse:g})"
+                continue
+        try:
+            r_g = fn(ns)
+        except SystemExit as e:
+            res["no_calculados"][g] = str(e.code).removeprefix("Error: ")
+            continue
+        if comando == "capacidad":
+            r_g["LIE"], r_g["LSE"] = ns.lie, ns.lse
+            if n < N_AVISO_CAPACIDAD_ESTRATO:
+                r_g["aviso_tamano_estrato"] = (f"Solo hay {n} datos en este grupo: el índice es poco preciso; se "
+                                               f"recomiendan al menos {N_AVISO_CAPACIDAD_ESTRATO}")
+        res["grupos"][g] = r_g
+        res["comparativo"].append({"grupo": g, "n": n, **resumir(r_g)})
+    if limites is not None:
+        sin_datos = sorted(set(limites) - set(niveles))
+        if sin_datos:
+            res["notas"].append(f"El archivo de límites trae grupos que no están en los datos: {sin_datos}")
+    if not res["grupos"]:
+        res["notas"].append("Ningún grupo tiene datos suficientes: no se calculó nada")
+    return res
+
+
+def _fila_resumen(r_g: dict) -> dict:
+    return {k: r_g[k] for k in ("media", "desv_est", "mediana", "minimo", "maximo")}
+
+
+def _fila_capacidad(r_g: dict) -> dict:
+    corto, largo = r_g.get("corto_plazo", {}), r_g.get("largo_plazo", {})
+    fila = {"LIE": r_g.get("LIE"), "LSE": r_g.get("LSE"), "media": r_g.get("media"),
+            "Cp": corto.get("Cp"), "Cpk": corto.get("Cpk"), "Pp": largo.get("Pp"), "Ppk": largo.get("Ppk"),
+            "evaluacion_Ppk": largo.get("evaluacion")}
+    if "normalidad" in r_g:
+        fila["normalidad"] = r_g["normalidad"].get("veredicto")
+    return fila
+
+
+def _fila_carta(clave: str, n_clave: str):
+    def fila(r_g: dict) -> dict:
+        return {n_clave: r_g.get(n_clave), "LC": r_g[clave].get("LC"), "LCS": r_g[clave].get("LCS"),
+                "LCI": r_g[clave].get("LCI"), "estable": str(r_g["conclusion"]).startswith("Proceso estable")}
+    return fila
+
+
+def _entero_o_columna(v: str):
+    """--defectos and --unidades are whole numbers, or column names when sigma reads a file with --grupo."""
+    try:
+        return int(v)
+    except ValueError:
+        try:
+            float(v)
+        except ValueError:
+            return v
+        raise argparse.ArgumentTypeError(f"invalid int value: '{v}'")
+
+
+def sigma_estratificado(a) -> dict:
+    if not getattr(a, "archivo", None) or not getattr(a, "grupo", None):
+        sys.exit("Error: para estratificar, indica el archivo y --grupo, y en --defectos y --unidades los nombres "
+                 "de las columnas. Sin archivo, --defectos y --unidades son números.")
+    if not isinstance(a.defectos, str) or not isinstance(a.unidades, str):
+        sys.exit("Error: con archivo, --defectos y --unidades son los nombres de las columnas, no números.")
+    df = leer(a.archivo)
+    exigir_columnas(df, a.grupo, a.defectos, a.unidades)
+    registrar_vacias(df, [a.grupo])
+    etiquetas = _etiquetas_grupo(df[a.grupo])
+    d, u = numerico(df[a.defectos], avisar=False), numerico(df[a.unidades], avisar=False)
+    validas = etiquetas.notna() & d.notna() & u.notna()
+    if not validas.any():
+        sys.exit("Error: no hay filas con grupo, defectos y unidades. Revisa los nombres de las columnas.")
+    res = {"estratificado_por": a.grupo, "grupos": {}, "no_calculados": {}, "comparativo": [],
+           "notas": ["Cada grupo se calcula por separado, sumando sus filas: no hay un resultado global"]}
+    for g in sorted(etiquetas[validas].unique()):
+        mask = validas & (etiquetas == g)
+        defectos, unidades = float(d[mask].sum()), float(u[mask].sum())
+        if not (defectos.is_integer() and unidades.is_integer()):
+            sys.exit(f"Error: en el grupo '{g}' los defectos o las unidades suman un valor que no es entero "
+                     f"({defectos:g} y {unidades:g}). Son conteos.")
+        if unidades < N_MIN_ESTRATO["sigma"]:
+            res["no_calculados"][g] = (f"{unidades:g} unidad(es); se necesitan al menos {N_MIN_ESTRATO['sigma']} "
+                                       "para calcular el nivel sigma de un grupo")
+            continue
+        try:
+            r_g = cmd_sigma(argparse.Namespace(defectos=int(defectos), unidades=int(unidades),
+                                               oportunidades=a.oportunidades, archivo=None, grupo=None))
+        except SystemExit as e:
+            res["no_calculados"][g] = str(e.code).removeprefix("Error: ")
+            continue
+        res["grupos"][g] = r_g
+        res["comparativo"].append({"grupo": g, **{k: r_g[k] for k in ("defectos", "unidades", "DPU", "DPMO",
+                                                                    "rendimiento_pct",
+                                                                    "nivel_sigma_corto_plazo (Z+1.5)")}})
+    if not res["grupos"]:
+        res["notas"].append("Ningún grupo tiene datos suficientes: no se calculó nada")
+    return res
+
+
 # ------------------------------------------------------------------ comandos
 def cmd_resumen(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_resumen, "resumen", _fila_resumen, a.col)
     x = columna(leer(a.archivo), a.col, minimo=1)  # describing one value is not a conclusion
     q1, q3 = np.percentile(x, [25, 75])
     return {"n": int(len(x)), "media": r(x.mean()), "desv_est": r(x.std(ddof=1)),
@@ -554,6 +739,10 @@ def nivel_capacidad(c: float | None) -> str | None:
 
 
 def cmd_capacidad(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_capacidad, "capacidad", _fila_capacidad, a.col)
+    if getattr(a, "limites", None):
+        sys.exit("Error: --limites se usa junto con --grupo")
     # Non-normal methods, see the block "capacidad para datos no normales" below.
     if getattr(a, "transformacion", None) == "box-cox":
         return capacidad_box_cox(a)
@@ -1011,6 +1200,9 @@ def capacidad_percentiles(a):
 
 
 def cmd_sigma(a):
+    if (getattr(a, "archivo", None) or getattr(a, "grupo", None)
+            or isinstance(a.defectos, str) or isinstance(a.unidades, str)):
+        return sigma_estratificado(a)
     if a.unidades < 1 or a.oportunidades < 1:
         sys.exit("Error: --unidades y --oportunidades deben ser 1 o más.")
     oportunidades = a.unidades * a.oportunidades
@@ -1058,6 +1250,8 @@ def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -
 
 
 def cmd_carta_imr(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_imr, "carta-imr", _fila_carta("carta_I", "n"), a.col)
     x = columna(leer(a.archivo), a.col).values
     exigir_variacion([x], f"en '{a.col}'")
     mr = np.abs(np.diff(x))
@@ -1353,10 +1547,14 @@ def carta_xbar(a, tipo: str) -> dict:
 
 
 def cmd_carta_xbar_r(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_xbar_r, "carta-xbar-r", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "R")
 
 
 def cmd_carta_xbar_s(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_xbar_s, "carta-xbar-s", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "S")
 
 
@@ -3880,10 +4078,14 @@ def carta_atributos(a, tipo: str) -> dict:
 
 
 def cmd_carta_p(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_p, "carta-p", _fila_carta("carta_p", "muestras"), a.defectuosos)
     return carta_atributos(a, "p")
 
 
 def cmd_carta_u(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_u, "carta-u", _fila_carta("carta_u", "muestras"), a.defectos)
     return carta_atributos(a, "u")
 
 
@@ -4053,10 +4255,13 @@ def main():
         return s
 
     s = nuevo("resumen", cmd_resumen, "Estadística descriptiva"); s.add_argument("--col", required=True)
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("normalidad", cmd_normalidad, "Prueba de normalidad"); s.add_argument("--col", required=True)
     s = nuevo("capacidad", cmd_capacidad, "Cp, Cpk, Pp, Ppk")
     s.add_argument("--col", required=True); s.add_argument("--lie", type=float); s.add_argument("--lse", type=float)
     s.add_argument("--subgrupo", help="Columna de subgrupo (si no, se usa rango móvil)")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
+    s.add_argument("--limites", help="Con --grupo: CSV con las columnas del grupo, LIE y LSE de cada grupo")
     g = s.add_mutually_exclusive_group()  # datos no normales
     g.add_argument("--transformacion", choices=["box-cox"], help="Transforma datos y límites con Box-Cox")
     g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
@@ -4066,16 +4271,23 @@ def main():
                    help="Cómo elegir λ en Box-Cox: max-verosimilitud (por defecto) o minitab (mínima sigma dentro de "
                         "subgrupos, redondeado a un valor común si cae en el intervalo de 95 %%)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
-    s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
+    s.add_argument("archivo", nargs="?", help="CSV o Excel (solo con --grupo)")
+    s.add_argument("--defectos", type=_entero_o_columna, required=True,
+                   help="Número de defectos (con archivo y --grupo, la columna con los defectos)")
+    s.add_argument("--unidades", type=_entero_o_columna, required=True,
+                   help="Número de unidades (con archivo y --grupo, la columna con las unidades)")
+    s.add_argument("--grupo", help="Columna que estratifica: un nivel sigma por grupo y un comparativo")
     s.add_argument("--oportunidades", type=int, default=1)
     s = nuevo("carta-imr", cmd_carta_imr, "Carta de control I-MR")
     s.add_argument("--col", required=True); s.add_argument("--grafica", help="Ruta PNG de salida")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     for nombre, fn, ayuda in (("carta-xbar-r", cmd_carta_xbar_r, "Carta de control Xbar-R (subgrupos de 2 a 9)"),
                               ("carta-xbar-s", cmd_carta_xbar_s, "Carta de control Xbar-S (subgrupos de 10 o más)")):
         s = nuevo(nombre, fn, ayuda)
         s.add_argument("--col", required=True)
         s.add_argument("--subgrupo", required=True, help="Columna que identifica el subgrupo, en orden de tiempo")
         s.add_argument("--grafica", help="Ruta PNG de salida")
+        s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
@@ -4158,10 +4370,12 @@ def main():
     s.add_argument("--defectuosos", required=True, help="Columna con el número de piezas defectuosas por muestra")
     s.add_argument("--tamano", required=True, help="Columna con el número de piezas inspeccionadas por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("carta-u", cmd_carta_u, "Carta de control u (defectos por unidad, tamaño variable)")
     s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
     s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
 
     # DOE 2^k
     s = nuevo("doe-diseno", cmd_doe_diseno, "Genera la hoja de corridas de un factorial 2^k", archivo=False)
