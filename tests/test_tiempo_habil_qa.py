@@ -52,7 +52,7 @@ class ContraReferenciaIndependiente(Base):
     CALENDARIOS = (
         # (weekdays Monday=0, minute start, minute end, holidays, arguments)
         ((0, 1, 2, 3, 4), 540, 1020, {dt.date(2026, 1, 12), dt.date(2026, 1, 20)},
-         ["--festivos", "2026-01-12", "20/01/2026"]),
+         ["--festivos", "2026-01-12", "2026-01-20"]),
         ((1, 2, 3, 6), 600, 1290, {dt.date(2026, 1, 13)},
          ["--dias", "mar-jue", "dom", "--hora-inicio", "10:00", "--hora-fin", "21:30", "--festivos", "2026-01-13"]),
         ((4, 5, 6, 0), 0, 1440, set(), ["--dias", "vie-lun", "--hora-inicio", "00:00", "--hora-fin", "24:00"]),
@@ -163,7 +163,7 @@ class DatosSucios(Base):
         self.assertTrue(any("están vacías" in a for a in res["avisos"]))
 
     def test_duplicate_holidays_and_holidays_far_from_the_data_change_nothing(self):
-        res = self.correr("ini,fin\n2026-01-09 16:00,2026-01-13 10:00\n", "--festivos", "2026-01-12", "12/01/2026",
+        res = self.correr("ini,fin\n2026-01-09 16:00,2026-01-13 10:00\n", "--festivos", "2026-01-12", "2026-01-12",
                           "2030-01-01", "1999-12-31")
         self.assertEqual(res["registros"][0]["horas_habiles"], 2.0)
 

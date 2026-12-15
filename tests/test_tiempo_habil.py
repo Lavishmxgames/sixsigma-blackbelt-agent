@@ -168,9 +168,28 @@ class TiempoHabil(unittest.TestCase):
 
     def test_defaults_are_said(self):
         res = self.correr("ini,fin\n2026-01-05 10:00,2026-01-05 12:30\n")
-        self.assertTrue(any("No se indicó la jornada" in a for a in res["avisos"]))
+        for opcion in ("--dias", "--hora-inicio", "--hora-fin"):
+            self.assertTrue(any(f"No se indicó {opcion}" in a for a in res["avisos"]), res["avisos"])
         self.assertTrue(any("No se indicaron festivos" in a for a in res["avisos"]))
         self.assertEqual(res["jornada"]["hora_inicio"], "09:00")
+
+    def test_each_default_used_is_warned_and_only_those(self):
+        # Only the start is given: the end 17:00 and the days Monday to Friday are defaults and must be said
+        res = self.correr("ini,fin\n2026-01-05 10:00,2026-01-05 12:30\n", "--hora-inicio", "08:00")
+        avisos = " ".join(res["avisos"])
+        self.assertIn("No se indicó --hora-fin: se usó 17:00", avisos)
+        self.assertIn("No se indicó --dias: se usó lunes a viernes", avisos)
+        self.assertNotIn("No se indicó --hora-inicio", avisos)
+        res = self.correr("ini,fin\n2026-01-05 10:00,2026-01-05 12:30\n", *JORNADA)
+        self.assertFalse(any("No se indicó --" in a for a in res["avisos"]), res["avisos"])
+
+    def test_holidays_accept_only_the_documented_format(self):
+        for texto in ("12/01/2026", "2026-01-12 10:00", "2026-1-12", "2026-13-40"):
+            with self.subTest(texto=texto):
+                p = self.ejecutar("ini,fin\n2026-01-05 10:00,2026-01-05 12:30\n", "--inicio", "ini", "--fin", "fin",
+                                  "--festivos", texto)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("AAAA-MM-DD", p.stderr)
 
     def test_output_file_has_every_record_and_is_not_overwritten(self):
         salida = Path(self.dir.name) / "salida.csv"

@@ -4135,7 +4135,6 @@ def cmd_tiempo_habil(a):
         sys.exit("Error: --inicio y --fin son la misma columna. Indica la columna de la fecha de inicio y la del fin.")
     if a.umbral_horas is not None and not (math.isfinite(a.umbral_horas) and a.umbral_horas > 0):
         sys.exit("Error: --umbral-horas debe ser un número mayor que 0.")
-    por_defecto = a.hora_inicio is None and a.hora_fin is None and a.dias is None
     dias = _dias_laborales(a.dias or ["lun-vie"])
     s0 = _segundos_del_dia(a.hora_inicio or "09:00", "--hora-inicio")
     s1 = _segundos_del_dia(a.hora_fin or "17:00", "--hora-fin")
@@ -4143,10 +4142,13 @@ def cmd_tiempo_habil(a):
         sys.exit("Error: --hora-fin debe ser posterior a --hora-inicio. Un turno que cruza la medianoche no está soportado.")
     festivos = []
     for texto in a.festivos or []:
-        d, motivo = _leer_fecha_celda(texto)
-        if d is None:
+        # Only the documented format YYYY-MM-DD: no hour, no day first form, so a holiday is never misread
+        try:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", texto.strip()):
+                raise ValueError(texto)
+            festivos.append(datetime.datetime.strptime(texto.strip(), "%Y-%m-%d").date())
+        except ValueError:
             sys.exit(f"Error: el festivo '{texto}' no se puede leer. Usa el formato AAAA-MM-DD, por ejemplo 2026-01-01.")
-        festivos.append(d.date())
     j = {"mascara": "".join("1" if i in dias else "0" for i in range(7)), "s0": s0, "s1": s1,
          "festivos": np.array(sorted(set(festivos)), dtype="datetime64[D]")}
     horas_dia = (s1 - s0) / 3600
@@ -4225,9 +4227,10 @@ def cmd_tiempo_habil(a):
                  + (f" y las columnas de pausa ({', '.join(repr(c) for c in pausas)}): deben ser números de horas "
                     "hábiles." if pausas_malas else ".") + detalle_ignoradas())
     avisos = []
-    if por_defecto:
-        avisos.append("No se indicó la jornada: se usó lunes a viernes de 09:00 a 17:00. Confirma la jornada real "
-                      "con --dias, --hora-inicio y --hora-fin.")
+    for opcion, valor, usado in (("--dias", a.dias, "lunes a viernes"), ("--hora-inicio", a.hora_inicio, "09:00"),
+                                 ("--hora-fin", a.hora_fin, "17:00")):
+        if valor is None:
+            avisos.append(f"No se indicó {opcion}: se usó {usado} por defecto. Confirma la jornada real del proceso.")
     if not festivos:
         avisos.append("No se indicaron festivos con --festivos: si el proceso no trabaja en festivos, el tiempo hábil "
                       "sale inflado.")
