@@ -4,7 +4,7 @@
 
 | Y \ X | X discreta (grupos) | X continua |
 |---|---|---|
-| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`) · varianzas: **Levene** | **Correlación / regresión** |
+| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`; `mood` si hay colas largas) · varianzas: **Levene** | **Correlación / regresión** |
 | **Y discreta** (pasa/falla, categorías) | **Chi-cuadrada** · proporciones: **prueba de proporciones** | **Regresión logística** |
 
 ## Por fase
@@ -16,6 +16,25 @@
 | Analyze | Ishikawa, 5 porqués, matriz C&E, FMEA, pruebas de hipótesis, regresión, análisis multivari |
 | Improve | Lluvia de soluciones, Pugh, DOE, FMEA de la solución, piloto + antes/después |
 | Control | Plan de control, cartas de control (I-MR, Xbar-R, p, u), poka-yoke, procedimientos |
+
+## Estratificar con --grupo
+
+Cuando los datos mezclan estratos con especificaciones o comportamientos distintos (un tiempo límite según la complejidad del caso, dos líneas, dos turnos), corre el comando por grupo en vez de partir el archivo a mano.
+
+| Comando | Cómo estratificar |
+|---|---|
+| `resumen`, `capacidad`, `carta-imr`, `carta-xbar-r`, `carta-xbar-s`, `carta-p`, `carta-u` | `--grupo COL` |
+| `sigma` | `sigma datos.csv --grupo COL --defectos ColDefectos --unidades ColUnidades`: suma las filas de cada grupo |
+| `capacidad` con límites distintos por grupo | `--grupo COL --limites limites.csv`, un CSV con las columnas COL, `LIE` y `LSE` (una celda vacía es que ese lado no tiene límite) |
+| `prueba-t`, `anova`, `varianzas`, `mann-whitney`, `kruskal`, `prueba-proporciones` | Ya comparan grupos con `--grupo`: no hace falta estratificar |
+
+* El resultado trae un bloque por grupo en `grupos`, un `comparativo` con una fila por grupo y `no_calculados` con el motivo de cada grupo que se quedó sin cálculo. No hay un índice global: un Cpk de estratos con especificaciones distintas no significa nada
+* Con `--limites`, los grupos que no están en el archivo usan `--lie` y `--lse` si se dieron; si no, quedan en `no_calculados`
+* Un grupo con pocos datos no recibe índice: `capacidad` y las cartas piden al menos 10 datos por grupo, y `sigma` al menos 10 unidades. Entre 10 y 29 datos, `capacidad` calcula pero avisa que el índice es poco preciso
+* Con `--grafica`, cada grupo guarda su propia carta con el nombre del grupo al final (`carta_A.png`)
+* `capacidad` acepta `--grupo` también con `--transformacion box-cox` y `--percentiles`
+* Las filas con el grupo vacío se ignoran y se informan en `filas_ignoradas`
+* Se comprobó con valores calculados a mano. No se contrastó con Minitab
 
 ## Capacidad con datos no normales
 
@@ -127,6 +146,11 @@ Comandos `doe-diseno` y `doe` de `herramientas/sixsigma_stats.py`.
 * Factores en -1 (bajo) y +1 (alto); 0 para puntos centrales. Si la hoja trae valores reales (150 y 200 °C), el script los codifica solo.
 * Con réplicas o puntos centrales hay ANOVA con valores p. Sin réplicas y con el modelo completo no hay error; el script usa el método de Lenth.
 * Puntos centrales (3 a 5) prueban la curvatura sin repetir todo el diseño. Solo sirven si todos los factores son numéricos. Los factores de texto (proveedor A y B) todavía no se admiten: codifícalos como -1 y +1.
+* Bloques: cuando hay una variable de ruido que no es un factor (complejidad del caso, ubicación, turno), córrela como bloque. `doe-diseno --replicas 2 --bloques 2` da a cada bloque réplicas completas del diseño, agrega la columna `Bloque`, corre un bloque tras otro y aleatoriza el orden dentro de cada bloque. `--replicas` y `--centros` deben ser múltiplos de `--bloques`
+* `doe --bloque Bloque` mete el bloque al modelo como un término más: los efectos no cambian, pero la variación entre bloques sale del error y la ANOVA trae su propia fila `bloques` con valor p. Sin `--bloque`, esa variación se queda en el error y los valores p salen más débiles
+* No se analiza, y el script lo dice sin dar veredicto, cuando el bloque está confundido con un efecto (por ejemplo, un archivo de 2^3 de una sola réplica partido en 2 bloques: el bloque es A*B*C) o cuando, con el bloque como término, no quedan grados de libertad para el error. Con un efecto confundido, quítalo con `--orden` o repite el experimento con réplicas completas por bloque
+* El resultado trae `pareto_efectos`: los efectos estandarizados de mayor a menor con su línea de referencia, y con `--graficas` el mismo Pareto en PNG
+* Se comprobó con totales y sumas de cuadrados calculados a mano (2^2 con 2 bloques). No se contrastó con Minitab
 * Quita los términos de orden alto que no aporten con `--orden 2` y vuelve a correr: ganan gl de error.
 * El diseño debe estar completo y balanceado. Si falta una corrida, se repite; el script no estima con huecos.
 * Más de 7 factores o pocas corridas posibles: diseño fraccionado, que este script todavía no genera.
@@ -241,6 +265,10 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Muestras pequeñas: sin empates y con menos de 50 datos el valor p es exacto. Con pocos datos el menor valor p posible puede ser mayor que 0.05, y la salida lo avisa, también con empates: con 5 pares, `wilcoxon` nunca baja de 0.0625, y si el valor p sale menor que 0.05 pero el menor posible no lo es, la salida dice que no se puede concluir y no rechaza H0
 * Diferencia con Minitab: sin empates y con menos de 50 datos estos comandos dan el valor p exacto (la regla de `wilcox.test` de R), mientras que Minitab documenta la aproximación normal con corrección de continuidad. Un Green Belt que compare con Minitab puede ver diferencias pequeñas en muestras chicas (por ejemplo 0.4025 contra 0.3961, o con [1, 2, 3] contra [4, 5, 6, 7] 0.0571 contra 0.0518). Ninguna de las dos es un error
 * `kruskal` usa la chi-cuadrada, que es débil con grupos de menos de 5 datos. No dice cuál grupo difiere
+* `mood` (mediana de Mood, 2 o más grupos) cuenta cuántos datos de cada grupo quedan arriba de la mediana global y cuántos en o abajo, y aplica la chi-cuadrada de Pearson sin corrección de continuidad, como Minitab. Los datos iguales a la mediana global cuentan como "en o abajo"
+* Úsala con datos muy sesgados y de colas largas, como los tiempos de respuesta, porque solo importa de qué lado de la mediana cae cada dato. Con datos poco sesgados tiene menos potencia que `kruskal`
+* Da la mediana de cada grupo, la mediana global, la tabla de conteos y el valor p. Avisa cuando algún conteo esperado es menor que 5. Si no hay datos arriba o en o abajo de la mediana global, o todos los valores son iguales, no corre y no da veredicto
+* No dice cuál grupo difiere. Se comprobó con `scipy.stats.median_test` y con cálculos a mano
 * Solo hablan de medianas si los grupos tienen la misma forma de distribución. Si no, dicen si un grupo tiende a dar valores mayores. `wilcoxon` supone diferencias simétricas
 * Con menos potencia que la prueba t cuando los datos sí son normales: úsalas cuando la normalidad no se sostiene, no por costumbre
 * Un grupo con menos de 3 datos no tiene veredicto

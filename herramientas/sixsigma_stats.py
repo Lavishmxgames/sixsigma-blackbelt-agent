@@ -26,7 +26,9 @@ ALFA = 0.05
 
 
 # ---------------------------------------------------------------- utilidades
-def leer(ruta: str) -> pd.DataFrame:
+def leer(ruta) -> pd.DataFrame:
+    if isinstance(ruta, pd.DataFrame):  # a stratum that estratificar() already split from the file
+        return ruta
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
         try:
@@ -504,8 +506,201 @@ def normalidad_residuos(residuos, y, grupos: bool = False) -> dict:
     return normalidad_supuesto(residuos)
 
 
+# ------------------------------------------------------------- estratificar por grupo
+# --grupo COL runs the command once per level of COL and adds a comparative table. Each stratum has its own
+# mean, sigma, specification limits and control limits: strata are never pooled into one index, because a
+# Cpk of values with different specifications means nothing. A stratum with too few data is listed with its
+# reason and gets no index (issue #177).
+N_MIN_ESTRATO = {"resumen": 1, "capacidad": 10, "carta-imr": 10, "carta-xbar-r": 10, "carta-xbar-s": 10,
+                 "carta-p": 10, "carta-u": 10, "sigma": 10}
+N_AVISO_CAPACIDAD_ESTRATO = 30  # below this the index is computed but flagged as imprecise
+
+
+def _etiquetas_grupo(s: pd.Series) -> pd.Series:
+    """Text label of each row's group. A blank turns integer codes into decimals (1 becomes 1.0): restored."""
+    if pd.api.types.is_float_dtype(s) and (s.dropna() % 1 == 0).all():
+        s = s.astype("Int64")
+    return s.astype("string").str.strip().replace("", pd.NA)
+
+
+def _archivo_del_grupo(ruta: str, grupo: str, usados: set) -> str:
+    """Chart file of a group. Different labels can give the same clean name ("a b", "a_b" and "a/b"), and "a"
+    and "A" are the same file on Windows: a taken name, compared in lowercase, gets a number so that one
+    group never overwrites the chart of another."""
+    p = Path(ruta)
+    base = f"{p.stem}_{re.sub(r'[^0-9A-Za-zÀ-ÿ.-]+', '_', grupo)}"
+    nombre, k = f"{base}{p.suffix}", 1
+    while nombre.lower() in usados:
+        k += 1
+        nombre = f"{base}_{k}{p.suffix}"
+    usados.add(nombre.lower())
+    return str(p.with_name(nombre))
+
+
+def _limites_por_estrato(ruta: str, columna_grupo: str) -> dict[str, tuple]:
+    """Reads the small file of group, LIE and LSE. A blank limit means that side has no limit."""
+    df = leer(ruta)
+    faltan = [c for c in (columna_grupo, "LIE", "LSE") if c not in df.columns]
+    if faltan:
+        sys.exit(f"Error: el archivo de límites necesita las columnas '{columna_grupo}', 'LIE' y 'LSE'; "
+                 f"faltan {faltan}. Columnas: {list(df.columns)}")
+    et = _etiquetas_grupo(df[columna_grupo])
+    lie, lse = numerico(df["LIE"], avisar=False), numerico(df["LSE"], avisar=False)
+    limites = {}
+    for i in df.index[et.notna()]:
+        g = str(et[i])
+        if g in limites:
+            sys.exit(f"Error: el grupo '{g}' aparece más de una vez en el archivo de límites. Cada grupo lleva una "
+                     "sola fila.")
+        if pd.isna(lie[i]) and pd.isna(lse[i]):
+            sys.exit(f"Error: el grupo '{g}' no tiene ni LIE ni LSE en el archivo de límites.")
+        limites[g] = (None if pd.isna(lie[i]) else float(lie[i]), None if pd.isna(lse[i]) else float(lse[i]))
+    return limites
+
+
+def estratificar(a, fn, comando: str, resumir, columna_n: str | None = None) -> dict:
+    """Runs fn(a) on each level of a.grupo. `resumir(resultado)` gives the row of that group in the
+    comparative table; `columna_n` is the column whose numbers are counted against the minimum."""
+    df = leer(a.archivo)
+    exigir_columnas(df, a.grupo)
+    if columna_n:
+        exigir_columnas(df, columna_n)
+    registrar_vacias(df, [a.grupo])
+    etiquetas = _etiquetas_grupo(df[a.grupo])
+    limites = None
+    if getattr(a, "limites", None):
+        limites = _limites_por_estrato(a.limites, a.grupo)
+    if comando == "capacidad" and limites is None and a.lie is None and a.lse is None:
+        sys.exit("Error: indica al menos --lie o --lse, o un archivo con los límites de cada grupo en --limites")
+    niveles = sorted(etiquetas.dropna().unique())
+    if not niveles:
+        sys.exit(f"Error: la columna '{a.grupo}' no tiene ningún valor.")
+    minimo = N_MIN_ESTRATO[comando]
+    res = {"estratificado_por": a.grupo, "grupos": {}, "no_calculados": {}, "comparativo": [],
+           "notas": ["Cada grupo se calcula por separado: no hay un resultado global, porque mezclar grupos con "
+                     "medias o especificaciones distintas daría un índice sin significado"]}
+    if len(niveles) == 1:
+        res["notas"].append(f"Solo hay 1 grupo ({niveles[0]}) en '{a.grupo}': revisa que sea la columna que estratifica")
+    archivos_usados: set = set()
+    for g in niveles:
+        sub = df.loc[etiquetas == g]
+        ns = argparse.Namespace(**vars(a))
+        ns.archivo, ns.grupo, ns.limites = sub, None, None
+        if getattr(a, "grafica", None):
+            ns.grafica = _archivo_del_grupo(a.grafica, g, archivos_usados)
+        n = int(numerico(sub[columna_n], avisar=False).notna().sum()) if columna_n else len(sub)
+        if n < minimo:
+            res["no_calculados"][g] = (f"{n} dato(s); se necesitan al menos {minimo} para calcular {comando} "
+                                       "de un grupo")
+            continue
+        if comando == "capacidad":
+            if limites is not None and g in limites:
+                ns.lie, ns.lse = limites[g]
+            elif a.lie is None and a.lse is None:
+                res["no_calculados"][g] = "sin límites de especificación: no está en --limites y no hay --lie ni --lse"
+                continue
+            if ns.lie is not None and ns.lse is not None and ns.lie >= ns.lse:
+                res["no_calculados"][g] = f"LIE ({ns.lie:g}) debe ser menor que LSE ({ns.lse:g})"
+                continue
+        try:
+            r_g = fn(ns)
+        except SystemExit as e:
+            res["no_calculados"][g] = str(e.code).removeprefix("Error: ")
+            continue
+        if comando == "capacidad":
+            r_g["LIE"], r_g["LSE"] = ns.lie, ns.lse
+            if n < N_AVISO_CAPACIDAD_ESTRATO:
+                r_g["aviso_tamano_estrato"] = (f"Solo hay {n} datos en este grupo: el índice es poco preciso; se "
+                                               f"recomiendan al menos {N_AVISO_CAPACIDAD_ESTRATO}")
+        res["grupos"][g] = r_g
+        res["comparativo"].append({"grupo": g, "n": n, **resumir(r_g)})
+    if limites is not None:
+        sin_datos = sorted(set(limites) - set(niveles))
+        if sin_datos:
+            res["notas"].append(f"El archivo de límites trae grupos que no están en los datos: {sin_datos}")
+    if not res["grupos"]:
+        res["notas"].append("Ningún grupo tiene datos suficientes: no se calculó nada")
+    return res
+
+
+def _fila_resumen(r_g: dict) -> dict:
+    return {k: r_g[k] for k in ("media", "desv_est", "mediana", "minimo", "maximo")}
+
+
+def _fila_capacidad(r_g: dict) -> dict:
+    corto, largo = r_g.get("corto_plazo", {}), r_g.get("largo_plazo", {})
+    fila = {"LIE": r_g.get("LIE"), "LSE": r_g.get("LSE"), "media": r_g.get("media"),
+            "Cp": corto.get("Cp"), "Cpk": corto.get("Cpk"), "Pp": largo.get("Pp"), "Ppk": largo.get("Ppk"),
+            "evaluacion_Ppk": largo.get("evaluacion")}
+    if "normalidad" in r_g:
+        fila["normalidad"] = r_g["normalidad"].get("veredicto")
+    return fila
+
+
+def _fila_carta(clave: str, n_clave: str):
+    def fila(r_g: dict) -> dict:
+        return {n_clave: r_g.get(n_clave), "LC": r_g[clave].get("LC"), "LCS": r_g[clave].get("LCS"),
+                "LCI": r_g[clave].get("LCI"), "estable": str(r_g["conclusion"]).startswith("Proceso estable")}
+    return fila
+
+
+def _entero_o_columna(v: str):
+    """--defectos and --unidades are whole numbers, or column names when sigma reads a file with --grupo."""
+    try:
+        return int(v)
+    except ValueError:
+        try:
+            float(v)
+        except ValueError:
+            return v
+        raise argparse.ArgumentTypeError(f"invalid int value: '{v}'")
+
+
+def sigma_estratificado(a) -> dict:
+    if not getattr(a, "archivo", None) or not getattr(a, "grupo", None):
+        sys.exit("Error: para estratificar, indica el archivo y --grupo, y en --defectos y --unidades los nombres "
+                 "de las columnas. Sin archivo, --defectos y --unidades son números.")
+    if not isinstance(a.defectos, str) or not isinstance(a.unidades, str):
+        sys.exit("Error: con archivo, --defectos y --unidades son los nombres de las columnas, no números.")
+    df = leer(a.archivo)
+    exigir_columnas(df, a.grupo, a.defectos, a.unidades)
+    registrar_vacias(df, [a.grupo])
+    etiquetas = _etiquetas_grupo(df[a.grupo])
+    d, u = numerico(df[a.defectos], avisar=False), numerico(df[a.unidades], avisar=False)
+    validas = etiquetas.notna() & d.notna() & u.notna()
+    if not validas.any():
+        sys.exit("Error: no hay filas con grupo, defectos y unidades. Revisa los nombres de las columnas.")
+    res = {"estratificado_por": a.grupo, "grupos": {}, "no_calculados": {}, "comparativo": [],
+           "notas": ["Cada grupo se calcula por separado, sumando sus filas: no hay un resultado global"]}
+    for g in sorted(etiquetas[validas].unique()):
+        mask = validas & (etiquetas == g)
+        defectos, unidades = float(d[mask].sum()), float(u[mask].sum())
+        if not (defectos.is_integer() and unidades.is_integer()):
+            sys.exit(f"Error: en el grupo '{g}' los defectos o las unidades suman un valor que no es entero "
+                     f"({defectos:g} y {unidades:g}). Son conteos.")
+        if unidades < N_MIN_ESTRATO["sigma"]:
+            res["no_calculados"][g] = (f"{unidades:g} unidad(es); se necesitan al menos {N_MIN_ESTRATO['sigma']} "
+                                       "para calcular el nivel sigma de un grupo")
+            continue
+        try:
+            r_g = cmd_sigma(argparse.Namespace(defectos=int(defectos), unidades=int(unidades),
+                                               oportunidades=a.oportunidades, archivo=None, grupo=None))
+        except SystemExit as e:
+            res["no_calculados"][g] = str(e.code).removeprefix("Error: ")
+            continue
+        res["grupos"][g] = r_g
+        res["comparativo"].append({"grupo": g, **{k: r_g[k] for k in ("defectos", "unidades", "DPU", "DPMO",
+                                                                    "rendimiento_pct",
+                                                                    "nivel_sigma_corto_plazo (Z+1.5)")}})
+    if not res["grupos"]:
+        res["notas"].append("Ningún grupo tiene datos suficientes: no se calculó nada")
+    return res
+
+
 # ------------------------------------------------------------------ comandos
 def cmd_resumen(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_resumen, "resumen", _fila_resumen, a.col)
     x = columna(leer(a.archivo), a.col, minimo=1)  # describing one value is not a conclusion
     q1, q3 = np.percentile(x, [25, 75])
     return {"n": int(len(x)), "media": r(x.mean()), "desv_est": r(x.std(ddof=1)),
@@ -554,6 +749,10 @@ def nivel_capacidad(c: float | None) -> str | None:
 
 
 def cmd_capacidad(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_capacidad, "capacidad", _fila_capacidad, a.col)
+    if getattr(a, "limites", None):
+        sys.exit("Error: --limites se usa junto con --grupo")
     # Non-normal methods, see the block "capacidad para datos no normales" below.
     if getattr(a, "transformacion", None) == "box-cox":
         return capacidad_box_cox(a)
@@ -1011,6 +1210,9 @@ def capacidad_percentiles(a):
 
 
 def cmd_sigma(a):
+    if (getattr(a, "archivo", None) or getattr(a, "grupo", None)
+            or isinstance(a.defectos, str) or isinstance(a.unidades, str)):
+        return sigma_estratificado(a)
     if a.unidades < 1 or a.oportunidades < 1:
         sys.exit("Error: --unidades y --oportunidades deben ser 1 o más.")
     oportunidades = a.unidades * a.oportunidades
@@ -1058,6 +1260,8 @@ def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -
 
 
 def cmd_carta_imr(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_imr, "carta-imr", _fila_carta("carta_I", "n"), a.col)
     x = columna(leer(a.archivo), a.col).values
     exigir_variacion([x], f"en '{a.col}'")
     mr = np.abs(np.diff(x))
@@ -1353,10 +1557,14 @@ def carta_xbar(a, tipo: str) -> dict:
 
 
 def cmd_carta_xbar_r(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_xbar_r, "carta-xbar-r", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "R")
 
 
 def cmd_carta_xbar_s(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_xbar_s, "carta-xbar-s", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "S")
 
 
@@ -2308,6 +2516,38 @@ def _grupos_numericos(df: pd.DataFrame, col: str, grupo: str) -> dict:
     return {k: v for k, v in todos.items() if len(v)}
 
 
+def mood_mediana(grupos: dict) -> dict:
+    """Mood's median test for 2 or more independent samples. Each value counts as above the overall median
+    when it is greater than it; values equal to the median count as not above, as Minitab does. The p value
+    is Pearson's chi-square without continuity correction, the Minitab way. Raises ValueError when the test
+    cannot run: every value equal, or no value above (or none at or below) the overall median."""
+    nombres = list(grupos)
+    datos = [np.asarray(grupos[n], dtype=float) for n in nombres]
+    todos = np.concatenate(datos)
+    if np.ptp(todos) == 0:
+        raise ValueError("todos los valores son iguales: no hay nada que comparar")
+    mediana = float(np.median(todos))
+    arriba = np.array([int((g > mediana).sum()) for g in datos])
+    abajo = np.array([len(g) for g in datos]) - arriba
+    if arriba.sum() == 0 or abajo.sum() == 0:
+        raise ValueError(f"ningún dato queda {'arriba' if arriba.sum() == 0 else 'en o abajo'} de la mediana global "
+                         f"({mediana:.6g}): hay demasiados valores iguales a ella y la tabla de conteos queda con "
+                         "una fila vacía")
+    tabla = np.vstack([abajo, arriba])
+    chi2, p, gl, esperados = stats.chi2_contingency(tabla, correction=False)
+    notas = []
+    chicos = int((esperados < 5).sum())
+    if chicos:
+        notas.append(f"{chicos} de {esperados.size} conteos esperados son menores que 5: la aproximación "
+                     "chi-cuadrada es débil, toma el valor p como orientación y junta más datos")
+    empatados = int((todos == mediana).sum())
+    if empatados:
+        notas.append(f"{empatados} datos son iguales a la mediana global y se cuentan como 'en o abajo', "
+                     "igual que Minitab")
+    return {"mediana_global": mediana, "nombres": nombres, "abajo": abajo.tolist(), "arriba": arriba.tolist(),
+            "chi2": float(chi2), "gl": int(gl), "p": float(p), "notas": notas}
+
+
 def sugerencia_no_parametrica(veredictos: list, comando: str, archivo: str, opciones: str) -> str | None:
     """Suggests the non parametric command when a normality verdict is "no normal" or "no concluyente"."""
     if any(normalidad_dudosa({"veredicto": v}) for v in veredictos):
@@ -2373,6 +2613,35 @@ def cmd_kruskal(a):
                          "comparación de medianas",
             "normalidad_por_grupo": {n: normalidad_supuesto(v) for n, v in grupos.items()},
             "fuente": "Hollander y Wolfe, Nonparametric Statistical Methods, sec. 6.1; Minitab, Kruskal-Wallis"}
+
+
+def cmd_mood(a):
+    grupos = _grupos_numericos(leer(a.archivo), a.col, a.grupo)
+    if len(grupos) < 2:
+        sys.exit(f"Error: --grupo debe tener 2 o más niveles con datos; tiene {list(grupos)}.")
+    try:
+        m = mood_mediana(grupos)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    p = m["p"]
+    return {"tipo": f"Mediana de Mood ({len(grupos)} grupos independientes)",
+            "H0": "todos los grupos tienen la misma mediana",
+            "mediana_global": r(m["mediana_global"]),
+            "grupos": {n: {"n": len(v), "mediana": r(v.median())} for n, v in grupos.items()},
+            "tabla_conteos": {"columnas": m["nombres"],
+                              "en_o_abajo_de_la_mediana_global": m["abajo"],
+                              "arriba_de_la_mediana_global": m["arriba"]},
+            "estadistico": {"chi2": r(m["chi2"]), "gl": m["gl"]},
+            "p": r_p(p), "metodo": "chi-cuadrada de Pearson sin corrección de continuidad", "decision": decision(p),
+            "lectura": ("Al menos un grupo tiene una mediana distinta de las demás: compara las medianas de "
+                        "arriba. La prueba no dice cuál grupo es distinto" if p < ALFA else
+                        "No hay evidencia de que alguna mediana sea distinta de las demás"),
+            "notas": m["notas"],
+            "supuestos": "Datos independientes. Usa solo cuántos datos quedan arriba y abajo de la mediana global, "
+                         "así que resiste colas largas y valores extremos, pero tiene menos potencia que "
+                         "Kruskal-Wallis cuando los datos no son tan sesgados",
+            "normalidad_por_grupo": {n: normalidad_supuesto(v) for n, v in grupos.items()},
+            "fuente": "Mood, Introduction to the Theory of Statistics, 1950; Minitab, Mood's median test"}
 
 
 def cmd_wilcoxon(a):
@@ -3375,7 +3644,7 @@ def _doe_nombre(factores: list[str], termino: tuple[int, ...]) -> str:
     return "*".join(factores[i] for i in termino)
 
 
-DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida")
+DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida", "Bloque")
 
 
 def _doe_sig(x, cifras: int = 4) -> float | None:
@@ -3410,11 +3679,18 @@ def _doe_validar_k(k: int) -> None:
 
 
 def cmd_doe_diseno(a):
+    bloques = getattr(a, "bloques", 1)
     factores = a.factores
     _doe_validar_k(len(factores))
     _doe_validar_nombres(factores, a.y)
     if a.replicas < 1 or a.centros < 0:
         sys.exit("Error: --replicas debe ser ≥ 1 y --centros ≥ 0.")
+    if bloques < 1:
+        sys.exit("Error: --bloques debe ser ≥ 1.")
+    if bloques > 1 and (a.replicas % bloques or a.centros % bloques):
+        sys.exit(f"Error: con --bloques {bloques} cada bloque lleva réplicas completas del diseño: --replicas "
+                 f"({a.replicas}) y --centros ({a.centros}) deben ser múltiplos de --bloques. Con 1 réplica por "
+                 "bloque faltante el bloque quedaría confundido con una interacción y no se podría separar.")
     salida_csv = Path(a.salida)
     if salida_csv.suffix.lower() not in (".csv", ".xlsx"):
         sys.exit(f"Error: --salida debe terminar en .csv o .xlsx, no en '{salida_csv.suffix}'.")
@@ -3423,13 +3699,21 @@ def cmd_doe_diseno(a):
     k = len(factores)
     # Standard (Yates) order: the first factor alternates fastest.
     base = [[1 if (i >> j) & 1 else -1 for j in range(k)] for i in range(2 ** k)]
-    filas = [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
+    # With blocks, each block holds whole replicates (and its share of the center points): the block is then
+    # orthogonal to every effect. Blocks run one after the other and the order is random inside each block.
+    por_bloque = [fila for _ in range(a.replicas // bloques) for fila in base] + [[0] * k] * (a.centros // bloques)
+    filas = por_bloque * bloques if bloques > 1 else [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
     df = pd.DataFrame(filas, columns=factores)
     df.insert(0, "OrdenEstandar", np.arange(1, len(df) + 1))
     # Without --semilla a seed is drawn and reported, so the random order can be reproduced.
     semilla = a.semilla if a.semilla is not None else int(np.random.SeedSequence().entropy % 2 ** 32)
     rng = np.random.default_rng(semilla)
-    df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
+    if bloques > 1:
+        m = len(por_bloque)
+        df.insert(1, "OrdenCorrida", np.concatenate([rng.permutation(m) + 1 + i * m for i in range(bloques)]))
+        df.insert(2, "Bloque", np.repeat(np.arange(1, bloques + 1), m))
+    else:
+        df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
     df[a.y] = np.nan
     df = df.sort_values("OrdenCorrida")
     salida_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -3437,10 +3721,16 @@ def cmd_doe_diseno(a):
         df.to_excel(salida_csv, index=False)  # openpyxl; leer() reads it back
     else:
         df.to_csv(salida_csv, index=False)
-    return {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
-            "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
-            "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
-                             "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+    res = {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
+           "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
+           "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
+                            "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+    if bloques > 1:
+        res["bloques"] = bloques
+        res["instrucciones"] += (f" La columna 'Bloque' marca los {bloques} bloques: se corren uno tras otro, cada uno "
+                                 f"con {a.replicas // bloques} réplica(s) completa(s), y el orden es aleatorio dentro de "
+                                 "cada bloque. Al analizar usa --bloque Bloque.")
+    return res
 
 
 def _doe_codificar(df: pd.DataFrame, factores: list[str]) -> tuple[pd.DataFrame, dict]:
@@ -3478,16 +3768,53 @@ def _doe_lenth(efectos: np.ndarray, alfa: float) -> dict:
     return {"PSE": pse, "ME": me, "SME": sme, "gl": d}
 
 
+def _doe_bloque(df: pd.DataFrame, nombre: str) -> tuple[pd.Series, pd.DataFrame]:
+    """Block labels of each run and their sum-to-zero columns (the last level gets -1 in every column). The
+    columns are orthogonal to the effects when every block holds whole replicates of the design."""
+    b = df[nombre]
+    if pd.api.types.is_float_dtype(b) and (b.dropna() % 1 == 0).all():
+        b = b.astype("Int64")  # a blank turns integer codes into decimals (1 becomes 1.0)
+    b = b.astype("string").str.strip().replace("", pd.NA)
+    if b.isna().any():
+        filas = [int(i) + 2 for i in df.index[b.isna()]][:5]
+        sys.exit(f"Error: el bloque '{nombre}' tiene celdas vacías (filas {filas} del archivo). Cada corrida debe "
+                 "tener su bloque.")
+    niveles = sorted(b.unique(), key=lambda v: (0, float(v)) if v.replace(".", "", 1).lstrip("-").isdigit() else (1, v))
+    if len(niveles) < 2:
+        sys.exit(f"Error: el bloque '{nombre}' tiene un solo nivel ({niveles[0]}); un bloque necesita 2 o más.")
+    ultimo = niveles[-1]
+    cols = {f"{nombre}[{n}]": ((b == n).astype(float) - (b == ultimo).astype(float)) for n in niveles[:-1]}
+    return b, pd.DataFrame(cols, index=df.index)
+
+
+def _doe_confundidos(X: pd.DataFrame, nombres: list[str], Xb: pd.DataFrame) -> list[str]:
+    """Effect terms that lie in the span of the constant and the block columns: they cannot be told apart."""
+    Z = np.column_stack([np.ones(len(X)), Xb.to_numpy()])
+    fuera = []
+    for nm in nombres:
+        v = X[nm].to_numpy()
+        resto = v - Z @ np.linalg.lstsq(Z, v, rcond=None)[0]
+        if np.linalg.norm(resto) <= 1e-8 * max(1.0, np.linalg.norm(v)):
+            fuera.append(nm)
+    return fuera
+
+
 def cmd_doe(a):
+    bloque = getattr(a, "bloque", None)
     import statsmodels.api as sm
     factores = a.factores
     k = len(factores)
     _doe_validar_k(k)
     _doe_validar_nombres(factores, a.y)
     df = leer(a.archivo)
-    for c in [*factores, a.y]:
+    for c in [*factores, a.y, *([bloque] if bloque else [])]:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    if bloque and (bloque in factores or bloque == a.y):
+        sys.exit(f"Error: el bloque '{bloque}' no puede ser también un factor o la respuesta.")
+    if not bloque and "Bloque" in df.columns:
+        print("Aviso: el archivo tiene una columna 'Bloque' y no se usó --bloque: se analiza sin bloques, y la "
+              "variación entre bloques queda en el error.", file=sys.stderr)
     y = numerico(df[a.y], avisar=False)  # "inf" is dropped like a blank, with the warning below
     faltantes = int(y.isna().sum())
     if faltantes:
@@ -3530,9 +3857,26 @@ def cmd_doe(a):
                      index=x.index)
     if n_c:
         X["PtCentral"] = centro.astype(float)
+    bl = Xb = None
+    if bloque:
+        bl, Xb = _doe_bloque(df, bloque)
+        conf = _doe_confundidos(X, nombres, Xb)
+        if conf:
+            sys.exit(f"Error: el bloque '{bloque}' está confundido con {', '.join(conf)}: sus efectos no se pueden "
+                     "separar y no se da un resultado. Si el diseño lo permite, quita esos términos con --orden; si no, "
+                     "repite el experimento con bloques de réplicas completas (doe-diseno --bloques).")
+        X = pd.concat([X, Xb], axis=1)
     X.insert(0, "Constante", 1.0)
     n, p = len(y), X.shape[1]
     gl_e = n - p
+    if bloque and gl_e <= 0:
+        sys.exit(f"Error: con el bloque como término quedan {gl_e} grados de libertad de error ({n} corridas y {p} "
+                 "parámetros): sin réplicas no hay forma de estimar el error y no se da un veredicto. Agrega réplicas "
+                 "(doe-diseno --replicas) o usa --orden menor.")
+    if bloque and np.linalg.matrix_rank(X.to_numpy()) < p:
+        sys.exit("Error: el bloque y los puntos centrales no se pueden separar entre sí (por ejemplo, un bloque "
+                 "que solo tiene puntos centrales y ninguna corrida factorial). Reparte los puntos centrales entre "
+                 "los bloques y agrega corridas factoriales a cada uno.")
     ss_t = float(((y - y.mean()) ** 2).sum())
     # The response does not vary when its range is within a few units of the float resolution at its
     # magnitude. Comparing to the sum of y^2 would reject 1000.067 to 1000.090 mm (large mean, small spread).
@@ -3543,16 +3887,25 @@ def cmd_doe(a):
     coef = modelo.params
     efectos = {nm: 2 * float(coef[nm]) for nm in nombres}
     ss = {nm: n_f * float(coef[nm]) ** 2 for nm in nombres}  # orthogonal columns, Montgomery eq. 6.23
+    if bloque:  # same value when the design is balanced; it also holds when a block column is not orthogonal
+        inv = np.linalg.inv(X.to_numpy().T @ X.to_numpy())
+        fv = {nm: float(inv[list(X.columns).index(nm), list(X.columns).index(nm)]) for nm in nombres}
+        ss = {nm: float(coef[nm]) ** 2 / fv[nm] for nm in nombres}
     ss_curv = None
     if n_c:
         yf, yc = y.loc[factorial].mean(), y.loc[centro].mean()
         ss_curv = n_f * n_c * (yf - yc) ** 2 / (n_f + n_c)
+        if bloque:  # the centers are not spread in proportion to the runs of each block, so adjust for the block
+            i_pc = list(X.columns).index("PtCentral")
+            ss_curv = float(coef["PtCentral"]) ** 2 / float(inv[i_pc, i_pc])
     ss_e = float((modelo.resid ** 2).sum())
     ms_e = ss_e / gl_e if gl_e > 0 else None
 
     res = {"tipo": f"DOE factorial completo 2^{k}", "respuesta": a.y,
            "diseno": {"factores": factores, "replicas": replicas, "corridas_factoriales": n_f,
                       "puntos_centrales": n_c, "orden_maximo_del_modelo": orden}}
+    if bloque:
+        res["diseno"]["bloque"] = {"columna": bloque, "corridas_por_bloque": {k_: int(v) for k_, v in bl.value_counts().sort_index().items()}}
     if conversion:
         res["codificacion"] = conversion
     tabla = []
@@ -3561,13 +3914,20 @@ def cmd_doe(a):
         tabla.append(fila)
 
     if ms_e is not None and ms_e > DOE_TOL * ss_t:
-        se = math.sqrt(ms_e / n_f)  # standard error of a coefficient
+        def se(nm):  # standard error of a coefficient
+            return math.sqrt(ms_e * fv[nm]) if bloque else math.sqrt(ms_e / n_f)
         for fila, nm in zip(tabla, nombres):
             f_val = ss[nm] / ms_e
             pv = float(stats.f.sf(f_val, 1, gl_e))
-            fila.update({"t": _doe_sig(coef[nm] / se), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
+            fila.update({"t": _doe_sig(coef[nm] / se(nm)), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
         anova = {"error": {"gl": gl_e, "SS": _doe_sig(ss_e), "MS": _doe_sig(ms_e)},
                  "total": {"gl": n - 1, "SS": _doe_sig(ss_t)}}
+        if bloque:
+            ss_b = float((sm.OLS(y, X.drop(columns=list(Xb.columns))).fit().resid ** 2).sum()) - ss_e
+            gl_b = Xb.shape[1]
+            anova["bloques"] = {"gl": gl_b, "SS": _doe_sig(ss_b), "F": _doe_sig(ss_b / gl_b / ms_e),
+                                "p": r_p(float(stats.f.sf(ss_b / gl_b / ms_e, gl_b, gl_e))),
+                                "medias": {k_: _doe_sig(v) for k_, v in y.groupby(bl).mean().items()}}
         if ss_curv is not None:
             p_curv = float(stats.f.sf(ss_curv / ms_e, 1, gl_e))
             anova["curvatura"] = {"gl": 1, "SS": _doe_sig(ss_curv), "F": _doe_sig(ss_curv / ms_e), "p": r_p(p_curv),
@@ -3575,7 +3935,7 @@ def cmd_doe(a):
                                                 "una superficie de respuesta" if p_curv < ALFA
                                   else "Sin evidencia de curvatura en el centro del diseño"}
         # Pure error: replicated design points (factorial cells and the center group).
-        grupos = y.groupby([x[f] for f in factores])
+        grupos = y.groupby([x[f] for f in factores] + ([bl] if bloque else []))
         ss_pe = float(sum(((g - g.mean()) ** 2).sum() for _, g in grupos))
         gl_pe = int(sum(len(g) - 1 for _, g in grupos))
         gl_lof = gl_e - gl_pe
@@ -3592,7 +3952,7 @@ def cmd_doe(a):
         res["normalidad_residuos"] = (prueba_normalidad(modelo.resid.values)["conclusion"] if gl_e >= 3
                                       else "Pocos grados de libertad de error para evaluar normalidad")
         umbral, etiqueta = stats.t.ppf(1 - ALFA / 2, gl_e), "t crítico"
-        estandarizados = {nm: coef[nm] / se for nm in nombres}
+        estandarizados = {nm: coef[nm] / se(nm) for nm in nombres}
     else:
         if ms_e is not None:
             print("Aviso: el modelo ajusta los datos sin error (residuos en cero); se usa el método de Lenth.",
@@ -3616,6 +3976,9 @@ def cmd_doe(a):
         umbral, etiqueta = lenth["ME"] / lenth["PSE"], "ME de Lenth / PSE"
         estandarizados = {nm: efectos[nm] / lenth["PSE"] for nm in nombres}
 
+    res["pareto_efectos"] = {"referencia": f"{etiqueta} = {umbral:.4g}", "umbral": _doe_sig(umbral),
+                             "terminos": [{"termino": nm, "efecto_estandarizado": _doe_sig(abs(estandarizados[nm]))}
+                                          for nm in sorted(nombres, key=lambda t: -abs(estandarizados[t]))]}
     res["efectos"] = tabla
     significativos = [f["termino"] for f in tabla if f["significativo"]]
     res["terminos_significativos"] = significativos or "ninguno"
@@ -3880,10 +4243,14 @@ def carta_atributos(a, tipo: str) -> dict:
 
 
 def cmd_carta_p(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_p, "carta-p", _fila_carta("carta_p", "muestras"), a.defectuosos)
     return carta_atributos(a, "p")
 
 
 def cmd_carta_u(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_u, "carta-u", _fila_carta("carta_u", "muestras"), a.defectos)
     return carta_atributos(a, "u")
 
 
@@ -4336,10 +4703,13 @@ def main():
         return s
 
     s = nuevo("resumen", cmd_resumen, "Estadística descriptiva"); s.add_argument("--col", required=True)
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("normalidad", cmd_normalidad, "Prueba de normalidad"); s.add_argument("--col", required=True)
     s = nuevo("capacidad", cmd_capacidad, "Cp, Cpk, Pp, Ppk")
     s.add_argument("--col", required=True); s.add_argument("--lie", type=float); s.add_argument("--lse", type=float)
     s.add_argument("--subgrupo", help="Columna de subgrupo (si no, se usa rango móvil)")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
+    s.add_argument("--limites", help="Con --grupo: CSV con las columnas del grupo, LIE y LSE de cada grupo")
     g = s.add_mutually_exclusive_group()  # datos no normales
     g.add_argument("--transformacion", choices=["box-cox"], help="Transforma datos y límites con Box-Cox")
     g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
@@ -4349,16 +4719,23 @@ def main():
                    help="Cómo elegir λ en Box-Cox: max-verosimilitud (por defecto) o minitab (mínima sigma dentro de "
                         "subgrupos, redondeado a un valor común si cae en el intervalo de 95 %%)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
-    s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
+    s.add_argument("archivo", nargs="?", help="CSV o Excel (solo con --grupo)")
+    s.add_argument("--defectos", type=_entero_o_columna, required=True,
+                   help="Número de defectos (con archivo y --grupo, la columna con los defectos)")
+    s.add_argument("--unidades", type=_entero_o_columna, required=True,
+                   help="Número de unidades (con archivo y --grupo, la columna con las unidades)")
+    s.add_argument("--grupo", help="Columna que estratifica: un nivel sigma por grupo y un comparativo")
     s.add_argument("--oportunidades", type=int, default=1)
     s = nuevo("carta-imr", cmd_carta_imr, "Carta de control I-MR")
     s.add_argument("--col", required=True); s.add_argument("--grafica", help="Ruta PNG de salida")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     for nombre, fn, ayuda in (("carta-xbar-r", cmd_carta_xbar_r, "Carta de control Xbar-R (subgrupos de 2 a 9)"),
                               ("carta-xbar-s", cmd_carta_xbar_s, "Carta de control Xbar-S (subgrupos de 10 o más)")):
         s = nuevo(nombre, fn, ayuda)
         s.add_argument("--col", required=True)
         s.add_argument("--subgrupo", required=True, help="Columna que identifica el subgrupo, en orden de tiempo")
         s.add_argument("--grafica", help="Ruta PNG de salida")
+        s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
@@ -4394,6 +4771,8 @@ def main():
     s = nuevo("mann-whitney", cmd_mann_whitney, "Mann-Whitney (2 grupos independientes, no paramétrica)")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
     s = nuevo("kruskal", cmd_kruskal, "Kruskal-Wallis (3 o más grupos independientes, no paramétrica)")
+    s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("mood", cmd_mood, "Mediana de Mood (2 o más grupos independientes, no paramétrica)")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
     s = nuevo("wilcoxon", cmd_wilcoxon, "Wilcoxon de rangos con signo (pareada, no paramétrica)")
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
@@ -4441,19 +4820,24 @@ def main():
     s.add_argument("--defectuosos", required=True, help="Columna con el número de piezas defectuosas por muestra")
     s.add_argument("--tamano", required=True, help="Columna con el número de piezas inspeccionadas por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("carta-u", cmd_carta_u, "Carta de control u (defectos por unidad, tamaño variable)")
     s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
     s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
 
     # DOE 2^k
     s = nuevo("doe-diseno", cmd_doe_diseno, "Genera la hoja de corridas de un factorial 2^k", archivo=False)
     s.add_argument("--factores", nargs="+", required=True); s.add_argument("--salida", required=True)
     s.add_argument("--replicas", type=int, default=1); s.add_argument("--centros", type=int, default=0)
+    s.add_argument("--bloques", type=int, default=1,
+                   help="Número de bloques: cada uno lleva réplicas completas; agrega la columna Bloque")
     s.add_argument("--semilla", type=int); s.add_argument("--y", default="Y")
     s = nuevo("doe", cmd_doe, "Analiza un factorial 2^k: efectos, ANOVA, Lenth y gráficas")
     s.add_argument("--y", required=True); s.add_argument("--factores", nargs="+", required=True)
     s.add_argument("--orden", type=int, help="Orden máximo de interacción en el modelo (por defecto, todas)")
+    s.add_argument("--bloque", help="Columna del bloque: entra al modelo como término")
     s.add_argument("--graficas", help="Carpeta donde guardar las gráficas PNG")
 
     s = nuevo("tiempo-habil", cmd_tiempo_habil, "Horas y días hábiles entre dos fechas, con auditoría de los registros")
