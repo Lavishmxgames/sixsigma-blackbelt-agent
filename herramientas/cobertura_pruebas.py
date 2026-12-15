@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import math
 import re
@@ -43,9 +44,15 @@ def leer_csv(ruta: str) -> tuple[list[str], list[dict[str, str]]]:
         sys.exit(f"Error: '{ruta}' no está en UTF-8. Guárdalo como CSV UTF-8")
     if not texto.strip():
         sys.exit(f"Error: '{ruta}' está vacío")
-    lector = csv.DictReader(texto.splitlines())
+    lector = csv.DictReader(io.StringIO(texto, newline=""))
     columnas = [c.strip() for c in (lector.fieldnames or [])]
-    filas = [{(k or "").strip(): (v or "").strip() for k, v in fila.items()} for fila in lector]
+    filas = []
+    for fila in lector:
+        # A text with a comma and no quotes spills into extra fields, which DictReader stores under None
+        if None in fila:
+            sys.exit(f"Error: la fila que termina en la línea {lector.line_num} de '{ruta}' tiene más campos que el "
+                     "encabezado. Pon comillas al texto que lleve comas, por ejemplo \"Se rechaza H0, hay efecto\"")
+        filas.append({(k or "").strip(): (v or "").strip() for k, v in fila.items()})
     return columnas, filas
 
 
@@ -56,11 +63,14 @@ def exigir(columnas: list[str], necesarias: list[str], ruta: str) -> None:
 
 
 def valor_p_valido(texto: str) -> bool:
+    """A number from 0 to 1, or a bound such as <0.001 (a bound must be above 0)."""
+    texto = texto.strip()
+    cota = texto.startswith("<")
     try:
-        v = float(texto.replace(",", "."))
+        v = float(texto.lstrip("<").strip().replace(",", "."))
     except ValueError:
         return False
-    return math.isfinite(v) and 0 <= v <= 1
+    return math.isfinite(v) and ((0 < v <= 1) if cota else (0 <= v <= 1))
 
 
 def calcular(amef: str, registro: str, minimo: float) -> dict:

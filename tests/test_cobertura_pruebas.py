@@ -99,7 +99,7 @@ class Cobertura(Casos):
         self.assertEqual(r["pruebas_incompletas"], [{"prueba": "1", "causa": "A", "falta": "Acción en el AMEF"}])
 
     def test_a_p_value_that_is_not_a_probability_does_not_count(self):
-        for p in ("", "abc", "1.5", "-0.1", "nan", "inf"):
+        for p in ("", "abc", "1.5", "-0.1", "nan", "inf", "<0", "<", "<1.5", "<abc"):
             with self.subTest(p=p):
                 r = self.calcular(["A"], [prueba("A", p=p)])
                 self.assertEqual(r["causas_con_prueba"], 0)
@@ -108,6 +108,12 @@ class Cobertura(Casos):
     def test_p_values_in_scientific_notation_and_with_a_decimal_comma_count(self):
         r = self.calcular(["A", "B"], [prueba("A", p="4.065e-28"), prueba("B", p="0,0123", numero="2")])
         self.assertEqual(r["causas_con_prueba"], 2)
+
+    def test_a_bound_such_as_less_than_0_001_counts(self):
+        for p in ("<0.001", "< 0.001", "<0,001", "<1"):
+            with self.subTest(p=p):
+                r = self.calcular(["A"], [prueba("A", p=p)])
+                self.assertEqual(r["causas_con_prueba"], 1)
 
     def test_a_p_value_of_zero_or_one_counts(self):
         r = self.calcular(["A", "B"], [prueba("A", p="0"), prueba("B", p="1", numero="2")])
@@ -133,7 +139,47 @@ class Cobertura(Casos):
         self.assertTrue(self.calcular(["A", "B", "C", "D"], filas, 30.0)["veredicto"].startswith("NO CUMPLE"))
 
 
+ENC = ",".join(COLUMNAS) + "\n"
+
+
 class Errores(Casos):
+    def escribir(self, nombre, texto):
+        ruta = self.dir / nombre
+        ruta.write_text(texto, encoding="utf-8")
+        return str(ruta)
+
+    def test_an_unquoted_comma_in_a_text_names_the_row_and_gives_no_traceback(self):
+        registro = self.escribir("coma.csv", ENC + "1,A,Y,H0,H1,0.05,t,porque,cmd,10,ok,0.01,Se rechaza H0, hay efecto,Controlar\n")
+        with self.assertRaises(SystemExit) as e:
+            cob.calcular(self.amef(["A"]), registro, 50)
+        mensaje = str(e.exception)
+        self.assertIn("más campos que el encabezado", mensaje)
+        self.assertIn("línea 2", mensaje)
+        self.assertIn("comillas", mensaje)
+
+    def test_the_same_text_with_quotes_is_read_and_counts(self):
+        registro = self.escribir("comillas.csv", ENC + '1,A,Y,H0,H1,0.05,t,porque,cmd,10,ok,0.01,"Se rechaza H0, hay efecto",Controlar\n')
+        r = cob.calcular(self.amef(["A"]), registro, 50)
+        self.assertEqual(r["causas_con_prueba"], 1)
+
+    def test_a_quoted_text_with_a_line_break_is_one_row(self):
+        registro = self.escribir("salto.csv", ENC + '1,A,Y,H0,H1,0.05,t,"porque\nsegunda línea",cmd,10,ok,0.01,Se rechaza H0,Controlar\n')
+        r = cob.calcular(self.amef(["A"]), registro, 50)
+        self.assertEqual(r["causas_con_prueba"], 1)
+
+    def test_a_row_with_fewer_fields_than_the_header_is_incomplete_and_not_a_crash(self):
+        registro = self.escribir("corta.csv", ENC + "1,A,Y\n")
+        r = cob.calcular(self.amef(["A"]), registro, 50)
+        self.assertEqual(r["causas_con_prueba"], 0)
+
+    def test_the_command_line_shows_the_error_for_an_unquoted_comma_and_no_traceback(self):
+        registro = self.escribir("coma.csv", ENC + "1,A,Y,H0,H1,0.05,t,x,c,10,ok,0.01,a, b,c\n")
+        p = subprocess.run([sys.executable, "-I", str(SCRIPT), self.amef(["A"]), registro], capture_output=True,
+                           encoding="utf-8")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("más campos que el encabezado", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
     def test_an_amef_without_causes_gives_no_verdict(self):
         with self.assertRaises(SystemExit) as e:
             self.calcular([], [prueba("A")])
@@ -201,9 +247,20 @@ class Linea(Casos):
 
 class Plantilla(unittest.TestCase):
     def test_the_template_has_the_columns_the_script_reads(self):
-        with PLANTILLA.open(encoding="utf-8") as fh:
+        with PLANTILLA.open(encoding="utf-8-sig") as fh:
             columnas = next(csv.reader(fh))
         self.assertEqual(columnas, COLUMNAS)
+
+    def test_the_template_and_the_example_log_carry_the_bom_so_spanish_excel_shows_the_accents(self):
+        for ruta in (PLANTILLA, ENTREGABLES / "a2-registro-pruebas-hipotesis.csv"):
+            if ruta.is_file():
+                with self.subTest(archivo=ruta.name):
+                    self.assertTrue(ruta.read_bytes().startswith(b"\xef\xbb\xbf"))
+
+    def test_the_naming_table_lists_the_amef_and_the_log(self):
+        t = (RAIZ / "proyectos" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| `fmea.csv` | `a1-amef.csv` |", t)
+        self.assertIn("| `registro-pruebas-hipotesis.csv` | `a2-registro-pruebas-hipotesis.csv` |", t)
 
     def test_the_empty_template_gives_zero_coverage_with_an_example_amef(self):
         amef = ENTREGABLES / "a1-amef.csv"
