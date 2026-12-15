@@ -57,6 +57,15 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 * Una sesión por pull request a la vez. Avisa en un comentario del PR que empiezas una ronda de correcciones
 * Los commits usan el correo noreply del dueño, los haga quien los haga
 
+## La computadora de revisión
+
+* Una computadora, la más potente, es la computadora de revisión. La implementación corre en las otras
+* Ahí se corre `scripts/check-local.sh` y la revisión final de `reviewer-qa-security` de cada pull request
+* Escribe el dictamen como comentario del PR, primero en español y luego en inglés, y nombra el commit exacto que revisó
+* Un dictamen vale solo para ese commit. Un commit nuevo pide una revisión nueva
+* Empieza solo cuando el PR tiene la etiqueta `status: needs review`, y lo avisa en un comentario, como en la regla anterior
+* Nunca aprueba ni fusiona. Decide el dueño, ver abajo
+
 ## Decisiones solo del dueño
 
 * Cambios a `conocimiento/`, ADR, la licencia, los ajustes de GitHub y cada fusión
