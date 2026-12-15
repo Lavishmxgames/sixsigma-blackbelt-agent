@@ -57,7 +57,7 @@ $P carta-u      muestras.csv --defectos Defectos --unidades Unidades [--grafica 
 $P carta-imr    datos.csv --col Y [--grafica salida.png]
 $P carta-xbar-r datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 2 a 9
 $P carta-xbar-s datos.csv --col Y --subgrupo Lote [--grafica salida.png]   # subgrupos de 10 o más
-$P carta-imr    datos.csv --col Y --etapa Etapa [--fecha Fecha] [--grafica salida.png]   # antes y después: límites por etapa
+$P carta-imr    datos.csv --col Y --etapa Etapa [--fecha Fecha] [--grafica salida.png]   # antes y después: límites por etapa (no se combina con --grupo)
 $P gage-rr      msa.csv --parte Parte --operador Operador --medicion Medicion [--tolerancia 1.0]
 $P gage-sesgo   patron.csv --col Medicion --referencia 6.0 --tolerancia 1.0     # sesgo; o --variacion-proceso
 $P gage-linealidad patrones.csv --col Medicion --referencia Referencia --tolerancia 1.0 [--grafica linealidad.png]

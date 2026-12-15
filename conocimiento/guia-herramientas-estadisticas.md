@@ -34,6 +34,7 @@ Cuando los datos mezclan estratos con especificaciones o comportamientos distint
 * Con `--grafica`, cada grupo guarda su propia carta con el nombre del grupo al final (`carta_A.png`)
 * `capacidad` acepta `--grupo` también con `--transformacion box-cox` y `--percentiles`
 * Las filas con el grupo vacío se ignoran y se informan en `filas_ignoradas`
+* En las cartas, `--grupo` no se combina con `--etapa` ni con `--fecha`: el comando se detiene con un error. Usa uno solo, `--grupo` para un resultado por grupo o `--etapa` para límites por etapa
 * Se comprobó con valores calculados a mano. No se contrastó con Minitab
 
 ## Capacidad con datos no normales
