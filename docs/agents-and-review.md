@@ -59,12 +59,15 @@ How work on the repository runs. The binding rules are in [CONTRIBUTING.md](../C
 
 ## The review computer
 
-* One computer, the most powerful one, is the review computer. Implementation runs on the others
+* One computer is the review computer. The owner picks it, usually the most powerful one. Implementation runs on the others
 * It runs `scripts/check-local.sh` and the final review of `reviewer-qa-security` on each pull request
 * It writes the verdict as a PR comment, Spanish first, then English, and names the exact commit it reviewed
 * A verdict is valid only for that commit. A new commit needs a new review
-* It starts only when the PR has the label `status: needs review`, and it says so in a comment, as in the rule above
-* It never approves or merges. The owner decides, see below
+* It starts only when the PR has the label `status: needs review`, and it says so in a comment before it starts, like the rule "Say in a comment on the PR that you start a round of corrections"
+* Its verdict is either no blockers or blockers. It does not approve or merge on GitHub
+* A verdict with no blockers is the independent review that [CONTRIBUTING.md](../CONTRIBUTING.md) and [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.md) ask for. Only the owner can change this rule
+* GitHub CI still runs. The review computer adds to it and does not replace it
+* "It does not merge" describes this role only. ADR 0005 still lets an agent merge when the owner asks for that PR
 
 ## Decisions only for the owner
 

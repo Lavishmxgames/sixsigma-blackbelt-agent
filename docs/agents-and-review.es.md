@@ -59,12 +59,15 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 
 ## La computadora de revisión
 
-* Una computadora, la más potente, es la computadora de revisión. La implementación corre en las otras
+* Una computadora es la computadora de revisión. La elige el dueño, normalmente la más potente. La implementación corre en las otras
 * Ahí se corre `scripts/check-local.sh` y la revisión final de `reviewer-qa-security` de cada pull request
 * Escribe el dictamen como comentario del PR, primero en español y luego en inglés, y nombra el commit exacto que revisó
 * Un dictamen vale solo para ese commit. Un commit nuevo pide una revisión nueva
-* Empieza solo cuando el PR tiene la etiqueta `status: needs review`, y lo avisa en un comentario, como en la regla anterior
-* Nunca aprueba ni fusiona. Decide el dueño, ver abajo
+* Empieza solo cuando el PR tiene la etiqueta `status: needs review`, y lo avisa en un comentario antes de empezar, como la regla "Avisa en un comentario del PR que empiezas una ronda de correcciones"
+* Su dictamen es sin bloqueos o con bloqueos. No aprueba ni fusiona en GitHub
+* Un dictamen sin bloqueos es la revisión independiente que piden [CONTRIBUTING.es.md](../CONTRIBUTING.es.md) y el [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.es.md). Solo el dueño puede cambiar esta regla
+* La CI de GitHub sigue corriendo. La computadora de revisión se suma y no la reemplaza
+* "No fusiona" describe solo este rol. El ADR 0005 sigue permitiendo que un agente fusione cuando el dueño lo pide para ese PR
 
 ## Decisiones solo del dueño
 
