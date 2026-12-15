@@ -16,7 +16,7 @@ Caso inventado para práctica. Empresa, personas y datos son ficticios. Es el mi
 | Fin del reloj, si es un tiempo | No aplica |
 | Pausas del reloj | No aplica |
 | Umbral o especificación | LIE 11.60 g y LSE 12.40 g, igual para M1, M2 y M3 |
-| Exclusiones | Tapas de arranque de turno y de purga, que se descartan antes de pesar |
+| Exclusiones | Piezas de ajuste del molde, que se hacen antes de liberar el arranque y no se empacan |
 | Estratos | Máquina (M1, M2, M3) y turno (matutino, vespertino) |
 | Fuente de los datos | Registro de laboratorio de la línea 3 para el peso. Registro de scrap de la línea 3 para el rechazo, mantenido por Jorge Ibarra |
 | Periodo y frecuencia | Peso: 2 al 11 de febrero de 2026, una pieza cada 3 horas. Scrap: noviembre de 2025 a enero de 2026, conteo diario |
@@ -39,8 +39,9 @@ Caso inventado para práctica. Empresa, personas y datos son ficticios. Es el mi
 | Media del peso 12.1086 g | [d1-charter.md](d1-charter.md) | 12.1086 g | Sí | Ninguna |
 | Ppk del peso 0.5882 | [d1-charter.md](d1-charter.md) | 0.5882 | Sí | Ninguna |
 | Scrap por peso 4.0 % | [d1-charter.md](d1-charter.md) | 5 520 de 138 000 = 4.0 % | Sí | Ninguna |
-| Nivel sigma del scrap 3.25 | [d1-charter.md](d1-charter.md) | 3.25 | Sí | Ninguna |
+| DPMO del scrap 40 000 | [d1-charter.md](d1-charter.md) | 40 000 | Sí | Ninguna |
 
+* El nivel sigma del scrap (3.25) está en la sección 2 y no en el charter de este ejemplo, que solo trae el DPMO. Se compara el DPMO porque es la cifra que el charter sí tiene
 * En la versión 1 del charter, firmada en Define, la línea base decía "se medirá en la fase Measure". Esta tabla se llenó al inicio de Measure, con la versión 2
 
 ## 4. Reproducción

@@ -93,6 +93,18 @@ class Ejemplo(unittest.TestCase):
     def test_it_says_it_is_invented(self):
         self.assertIn("inventado", self.texto.lower())
 
+    def test_the_sigma_level_is_not_compared_with_a_charter_that_does_not_have_it(self):
+        self.assertNotIn("sigma", self.charter.lower())
+        s3 = self.texto.split("## 3.")[1].split("## 4.")[0]
+        self.assertNotIn("| Nivel sigma", s3)
+
+    def test_the_charter_template_and_the_example_charter_link_to_the_definition(self):
+        self.assertIn("](definicion-operacional.md)", leer(RAIZ / "plantillas" / "project-charter.md"))
+        self.assertIn("](d3-definicion-operacional.md)", self.charter)
+
+    def test_the_exclusion_is_not_the_cause_that_the_example_prioritizes(self):
+        self.assertNotIn("purga", self.texto.split("## 2.")[0].lower())
+
     def test_the_quoted_numbers_are_the_ones_the_script_gives(self):
         self.assertEqual(self.cap["n"], 50)
         self.assertIn(f"Media {self.cap['media']:.4f} g", self.texto)
@@ -101,7 +113,7 @@ class Ejemplo(unittest.TestCase):
         self.assertIn(f"nivel sigma {self.sigma['nivel_sigma_corto_plazo (Z+1.5)']:.2f}", self.texto)
 
     def test_every_figure_it_compares_is_also_in_the_charter(self):
-        for cifra in ("12.1086 g", "0.5882", "4.0 %"):
+        for cifra in ("12.1086 g", "0.5882", "4.0 %", "40 000"):
             with self.subTest(cifra=cifra):
                 self.assertIn(cifra, self.charter)
                 self.assertIn(cifra, self.texto)
