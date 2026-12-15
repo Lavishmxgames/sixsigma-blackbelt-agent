@@ -117,6 +117,46 @@ class Analisis(Base):
         self.assertTrue(Path(res["graficas"]["pareto"]).exists())
 
 
+class Curvatura(Base):
+    """Curvature with center points that are not spread in proportion between the blocks (review of PR 184).
+    The reference is independent: the curvature SS is the extra residual SS when the center indicator is
+    dropped from the model with the block, fitted by statsmodels."""
+
+    def datos(self, centros_bloque_1: list, centros_bloque_2: list) -> pd.DataFrame:
+        df = dos_a_la_dos()
+        extra = [(1, 0, 0, y) for y in centros_bloque_1] + [(2, 0, 0, y) for y in centros_bloque_2]
+        return pd.concat([df, pd.DataFrame(extra, columns=df.columns)], ignore_index=True)
+
+    def referencia(self, df: pd.DataFrame) -> float:
+        import statsmodels.formula.api as smf
+        d = df.assign(PC=((df["A"] == 0) & (df["B"] == 0)).astype(float))
+        completo = smf.ols("Y ~ C(Bloque) + A * B + PC", d).fit().ssr
+        reducido = smf.ols("Y ~ C(Bloque) + A * B", d).fit().ssr
+        return reducido - completo
+
+    def test_unbalanced_centers_are_adjusted_for_the_block(self):
+        # 3 centers in block 1 and 1 in block 2. The unadjusted formula gives a different SS.
+        df = self.datos([27, 28, 29], [40])
+        res = self.analizar(df, "--bloque", "Bloque")
+        esperado = self.referencia(df)
+        self.assertAlmostEqual(res["anova"]["curvatura"]["SS"], esperado, places=3)
+        ingenuo = 8 * 4 * (df.iloc[:8]["Y"].mean() - df.iloc[8:]["Y"].mean()) ** 2 / 12  # n_f n_c (yf - yc)^2 / (n_f + n_c)
+        self.assertGreater(abs(esperado - ingenuo), 0.5)  # the case is one where the two disagree
+
+    def test_all_centers_in_one_block(self):
+        df = self.datos([27, 28, 29, 30], [])
+        res = self.analizar(df, "--bloque", "Bloque")
+        self.assertAlmostEqual(res["anova"]["curvatura"]["SS"], self.referencia(df), places=3)
+
+    def test_balanced_centers_keep_the_same_value(self):
+        # 2 centers per block: both formulas agree, as the design of doe-diseno produces.
+        df = self.datos([27, 29], [38, 40])
+        res = self.analizar(df, "--bloque", "Bloque")
+        self.assertAlmostEqual(res["anova"]["curvatura"]["SS"], self.referencia(df), places=3)
+        sin = self.analizar(df)  # the plain formula gives the same SS when the centers are balanced
+        self.assertAlmostEqual(res["anova"]["curvatura"]["SS"], sin["anova"]["curvatura"]["SS"], places=3)
+
+
 class NoAnalizable(Base):
     def cubo_en_dos_bloques(self) -> pd.DataFrame:
         # 2^3, one replicate, block = sign of A*B*C (runs with ABC = +1 in block 2). Invented responses.

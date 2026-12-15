@@ -3605,9 +3605,9 @@ def cmd_doe(a):
                  "parámetros): sin réplicas no hay forma de estimar el error y no se da un veredicto. Agrega réplicas "
                  "(doe-diseno --replicas) o usa --orden menor.")
     if bloque and np.linalg.matrix_rank(X.to_numpy()) < p:
-        sys.exit("Error: el bloque y los puntos centrales no se pueden separar entre sí (por ejemplo, todos los "
-                 "puntos centrales en un solo bloque que no tiene más corridas). Reparte los puntos centrales entre "
-                 "los bloques.")
+        sys.exit("Error: el bloque y los puntos centrales no se pueden separar entre sí (por ejemplo, un bloque "
+                 "que solo tiene puntos centrales y ninguna corrida factorial). Reparte los puntos centrales entre "
+                 "los bloques y agrega corridas factoriales a cada uno.")
     ss_t = float(((y - y.mean()) ** 2).sum())
     # The response does not vary when its range is within a few units of the float resolution at its
     # magnitude. Comparing to the sum of y^2 would reject 1000.067 to 1000.090 mm (large mean, small spread).
@@ -3626,6 +3626,9 @@ def cmd_doe(a):
     if n_c:
         yf, yc = y.loc[factorial].mean(), y.loc[centro].mean()
         ss_curv = n_f * n_c * (yf - yc) ** 2 / (n_f + n_c)
+        if bloque:  # the centers are not spread in proportion to the runs of each block, so adjust for the block
+            i_pc = list(X.columns).index("PtCentral")
+            ss_curv = float(coef["PtCentral"]) ** 2 / float(inv[i_pc, i_pc])
     ss_e = float((modelo.resid ** 2).sum())
     ms_e = ss_e / gl_e if gl_e > 0 else None
 
