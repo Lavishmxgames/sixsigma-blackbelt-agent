@@ -50,8 +50,16 @@ class CartaDeFinanzas(unittest.TestCase):
     def test_it_asks_for_at_least_four_months_in_control(self):
         self.assertIn("por lo menos cuatro", leer(PLANTILLAS / "carta-finanzas.md"))
 
-    def test_it_does_not_name_a_person_of_the_program(self):
-        self.assertNotIn("Durán", leer(PLANTILLAS / "carta-finanzas.md"))
+    def test_the_letter_is_addressed_to_the_role_and_no_title_or_name_of_a_person_appears(self):
+        t = leer(PLANTILLAS / "carta-finanzas.md")
+        self.assertIn("Coordinador académico del programa en Lean Six Sigma, Instituto Tecnológico y de Estudios "
+                      "Superiores de Monterrey.", t)
+        self.assertIsNone(re.search(r"(M\. en C\.|Dr\.|Dra\.|Ing\.|Lic\.|Mtro\.|Mtra\.)", t))
+
+    def test_it_asks_for_how_the_benefit_was_calculated_and_which_figures_to_report(self):
+        t = leer(PLANTILLAS / "carta-finanzas.md")
+        self.assertIn("| Cómo se calculó el beneficio | Fórmula, periodo evaluado, supuestos y quién firmó el cálculo |", t)
+        self.assertIn("La carta pide Cp y Cpk (corto plazo", t)
 
 
 class ListaDeEntregables(unittest.TestCase):
@@ -131,6 +139,12 @@ class Ejemplo(unittest.TestCase):
         self.assertLess(91245, 250000)
         self.assertIn("[ ] El beneficio llega al mínimo del programa", self.carta)
         self.assertIn("[ ] Los meses bajo control son al menos cuatro", self.carta)
+
+    def test_the_letter_reports_short_term_figures_and_says_the_report_uses_long_term_ones(self):
+        self.assertIn("La carta usa Cp y Cpk de corto plazo", self.carta)
+        self.assertIn(f"Ppk de largo plazo ({self.inicial['largo_plazo']['Ppk']} antes y "
+                      f"{self.final['largo_plazo']['Ppk']} después)", self.carta)
+        self.assertIn("Cómo se calculó el beneficio | (4.0 % menos 0.05 %) × 550 000 piezas × 4.20 MXN", self.carta)
 
     def test_the_dates_match_the_charter(self):
         charter = leer(ENTREGABLES / "d1-charter.md")

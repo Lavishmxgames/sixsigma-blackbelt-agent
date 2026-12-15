@@ -10,6 +10,7 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 | Nombre del candidato | Laura Méndez | [d1-charter.md](d1-charter.md) |
 | Título del proyecto | Reducir el scrap por peso de la tapa TR-38 en la línea 3 de inyección | [d1-charter.md](d1-charter.md) |
 | Beneficio anualizado (pesos o dólares) | 91 245 MXN | Ahorro duro anual de [c2-calculo-ahorros.md](c2-calculo-ahorros.md) |
+| Cómo se calculó el beneficio | (4.0 % menos 0.05 %) × 550 000 piezas × 4.20 MXN, proyectado a 12 meses desde julio de 2026. Supuestos confirmados por Finanzas el 2026-08-10 | Secciones Ahorro duro, Supuestos y Firma de Finanzas de [c2-calculo-ahorros.md](c2-calculo-ahorros.md) |
 | Fecha de inicio y de término del proyecto | 2026-01-19 al 2026-08-14 | [d1-charter.md](d1-charter.md) y [c4-acta-cierre-entrega.md](c4-acta-cierre-entrega.md) |
 | Nivel sigma, Cp, Cpk y DPMO iniciales | Scrap: DPMO 40 000, nivel sigma 3.25. Peso: Cp 0.8035, Cpk 0.5853 | `sigma` y `capacidad` sobre `datos/linea-base.csv` |
 | Nivel sigma, Cp, Cpk y DPMO finales | Scrap: DPMO 500, nivel sigma 4.79. Peso: Cp 1.8631, Cpk 1.7768 | `sigma` y `capacidad` sobre `datos/control.csv` |
@@ -37,7 +38,7 @@ Firma del Contralor de Finanzas: M. Gil (firma de ejemplo)
 ## 3. Antes de pedir la firma
 * [x] El beneficio es igual al ahorro duro anual de [c2-calculo-ahorros.md](c2-calculo-ahorros.md), y Finanzas firmó ese cálculo el 2026-08-10
 * [ ] El beneficio llega al mínimo del programa: 91 245 MXN es menos que los $250,000 pesos anuales de un Green Belt
-* [x] Las cifras iniciales y finales salen de `herramientas/sixsigma_stats.py` y coinciden con el reporte final
+* [x] Las cifras iniciales y finales salen de `herramientas/sixsigma_stats.py` y coinciden con el reporte final. La carta usa Cp y Cpk de corto plazo (0.8035 y 0.5853 antes, 1.8631 y 1.7768 después). El [reporte final](c3-reporte-final.md) usa Ppk de largo plazo (0.5882 antes y 1.7038 después), y no se mezclan
 * [ ] Los meses bajo control son al menos cuatro: hay datos de un solo mes
 * [x] Va en papel membretado, con los datos de quien firma y la fecha de la firma (de ejemplo)
 * [x] El proyecto completo está en español

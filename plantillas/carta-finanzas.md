@@ -12,6 +12,7 @@ Esta plantilla sigue el formato oficial del programa. La carta final se imprime 
 | Nombre del candidato | | |
 | Título del proyecto | | Charter |
 | Beneficio anualizado (pesos o dólares) | | Ahorro duro anual de [calculo-ahorros.md](calculo-ahorros.md) |
+| Cómo se calculó el beneficio | Fórmula, periodo evaluado, supuestos y quién firmó el cálculo | Secciones Ahorro duro, Supuestos y Firma de Finanzas de [calculo-ahorros.md](calculo-ahorros.md) |
 | Fecha de inicio y de término del proyecto | | Charter y acta de cierre |
 | Nivel sigma, Cp, Cpk y DPMO iniciales | | Línea base, comando `capacidad` y `sigma` |
 | Nivel sigma, Cp, Cpk y DPMO finales | | Fase Control, mismos comandos |
@@ -43,7 +44,7 @@ Firma del Director o Contralor de Finanzas: ______
 ## 3. Antes de pedir la firma
 * [ ] El beneficio es igual al ahorro duro anual de [calculo-ahorros.md](calculo-ahorros.md), y Finanzas firmó ese cálculo
 * [ ] El beneficio llega al mínimo del programa
-* [ ] Las cifras iniciales y finales salen de `herramientas/sixsigma_stats.py` y coinciden con el reporte final
+* [ ] Las cifras iniciales y finales salen de `herramientas/sixsigma_stats.py` y coinciden con el reporte final. La carta pide Cp y Cpk (corto plazo, campo `corto_plazo` de `capacidad`). Si el reporte final trae Pp y Ppk (largo plazo), no las mezcles: anota cuál es cuál en la carta
 * [ ] Los meses bajo control son al menos cuatro, con la carta de control que lo muestra
 * [ ] Va en papel membretado, con los datos de quien firma y la fecha de la firma
 * [ ] El proyecto completo está en español
