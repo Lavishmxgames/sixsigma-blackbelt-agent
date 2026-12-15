@@ -220,6 +220,15 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Si las X separan los dos resultados sin error, no existen coeficientes finitos y el script se detiene
 * El modelo supone observaciones independientes y una relación lineal de la X con el logaritmo de los momios. Una relación no prueba causa
 
+## Tiempo hábil y auditoría de fechas
+
+* `tiempo-habil` calcula las horas y los días hábiles entre dos columnas de fecha. Cuenta solo el tiempo dentro de la jornada (`--hora-inicio` y `--hora-fin`, que el Green Belt debe indicar porque dependen de la empresa) en los días de `--dias` (1 a 5 por defecto) que no estén en `--festivos`. `--pausa COL` resta las horas de una columna (por ejemplo la espera del cliente)
+* Úsalo cuando la Y de un servicio es un tiempo de respuesta y la columna ya calculada no se ha auditado. Calcula el tiempo desde las fechas, no confíes en la columna ya hecha
+* Auditoría: los registros con fecha vacía o ilegible, con el fin antes del inicio, con más de 3 660 días entre las fechas o con una pausa negativa o mayor que el tiempo **no entran al resumen** y salen listados en `auditoria.excluidos_del_resumen` con su fila. El resumen dice cuántos se excluyeron. Corrígelos en el archivo y vuelve a correr: no los descartes sin decirlo
+* `--umbral` marca los registros con más horas hábiles que ese valor. Esos **sí entran** al resumen, porque pueden ser retrasos reales, y la salida trae también `resumen_sin_sobre_umbral` para comparar. Revisa uno por uno si son capturas erróneas
+* Las fechas con diagonales se leen día/mes/año. No resta la hora de comida: define la jornada con horas netas o usa `--pausa`. No soporta jornadas que cruzan la medianoche
+* `--salida archivo.csv` guarda el tiempo y la observación de cada registro
+
 ## Pruebas no paramétricas
 
 * `mann-whitney` (2 grupos independientes), `kruskal` (3 o más grupos) y `wilcoxon` (pareada) trabajan con rangos y no suponen normalidad

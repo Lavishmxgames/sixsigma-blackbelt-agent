@@ -2077,6 +2077,180 @@ def cmd_prueba_t(a):
     return res
 
 
+_FORMATOS_FECHA = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d",
+                   "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")  # with slashes the day goes first
+MAX_DIAS_INTERVALO = 3660  # more than 10 years between two dates is a typing error, not a process time
+
+
+def leer_fecha(v) -> datetime.datetime | None:
+    """A date read from a CSV text (ISO, or day first with slashes) or from an Excel date cell. None when it
+    cannot be read: the caller reports it, it is never guessed."""
+    if isinstance(v, (pd.Timestamp, datetime.datetime)):
+        return None if pd.isna(v) else pd.Timestamp(v).to_pydatetime()
+    if isinstance(v, datetime.date):
+        return datetime.datetime.combine(v, datetime.time())
+    if not isinstance(v, str):
+        return None
+    for f in _FORMATOS_FECHA:
+        try:
+            return datetime.datetime.strptime(v.strip(), f)
+        except ValueError:
+            continue
+    return None
+
+
+def _dias_de_jornada(texto: str) -> set:
+    """'1-5' or '1,2,3,4,6' (Monday = 1 ... Sunday = 7) as a set of weekday numbers 0-6."""
+    dias = set()
+    try:
+        for parte in texto.replace(" ", "").split(","):
+            if "-" in parte:
+                ini, fin = (int(x) for x in parte.split("-"))
+                dias.update(range(ini, fin + 1))
+            else:
+                dias.add(int(parte))
+    except ValueError:
+        dias = set()
+    if not dias or not all(1 <= d <= 7 for d in dias):
+        sys.exit(f"Error: --dias '{texto}' no es válido. Escribe los días con números del 1 (lunes) al 7 (domingo), "
+                 "por ejemplo 1-5 o 1,2,3,4,6.")
+    return {d - 1 for d in dias}
+
+
+def _hora(texto: str, nombre: str) -> datetime.time:
+    try:
+        return datetime.datetime.strptime(texto.strip(), "%H:%M").time()
+    except ValueError:
+        sys.exit(f"Error: {nombre} '{texto}' no es una hora válida. Usa el formato HH:MM, por ejemplo 09:00.")
+
+
+def _festivos(texto: str | None) -> set:
+    if not texto:
+        return set()
+    ruta = Path(texto)
+    partes = ruta.read_text(encoding="utf-8-sig").split() if ruta.is_file() else texto.split(",")
+    fechas = set()
+    for parte in partes:
+        f = leer_fecha(parte)
+        if f is None:
+            sys.exit(f"Error: el festivo '{parte}' no es una fecha legible. Usa AAAA-MM-DD o DD/MM/AAAA, separadas "
+                     "por comas, o un archivo con una fecha por línea.")
+        fechas.add(f.date())
+    return fechas
+
+
+def horas_habiles(inicio: datetime.datetime, fin: datetime.datetime, dias: set, apertura: datetime.time,
+                  cierre: datetime.time, festivos: set) -> float:
+    """Working hours between two timestamps: only the time inside the workday of a working day that is not a
+    holiday counts. fin must not be before inicio."""
+    total = 0.0
+    dia = inicio.date()
+    while dia <= fin.date():
+        if dia.weekday() in dias and dia not in festivos:
+            abre = max(inicio, datetime.datetime.combine(dia, apertura))
+            cierra = min(fin, datetime.datetime.combine(dia, cierre))
+            if cierra > abre:
+                total += (cierra - abre).total_seconds() / 3600
+        dia += datetime.timedelta(days=1)
+    return total
+
+
+def cmd_tiempo_habil(a):
+    df = leer(a.archivo)
+    for nombre in (a.inicio, a.fin) + ((a.pausa,) if a.pausa else ()):
+        if nombre not in df.columns:
+            sys.exit(f"Error: no existe la columna '{nombre}'. Columnas: {list(df.columns)}")
+    dias = _dias_de_jornada(a.dias)
+    apertura, cierre = _hora(a.hora_inicio, "--hora-inicio"), _hora(a.hora_fin, "--hora-fin")
+    if cierre <= apertura:
+        sys.exit("Error: --hora-fin debe ser posterior a --hora-inicio. Una jornada que cruza la medianoche no está soportada.")
+    h_jornada = (datetime.datetime.combine(datetime.date.today(), cierre)
+                 - datetime.datetime.combine(datetime.date.today(), apertura)).total_seconds() / 3600
+    festivos = _festivos(a.festivos)
+    pausas = numerico(df[a.pausa]) if a.pausa else None
+    _COLUMNAS_USADAS.update((a.inicio, a.fin))
+    registros, validos, sospechosos = [], [], []
+    for idx in df.index:
+        fila = int(idx) + 2  # row 1 of the file is the header
+        raw_i, raw_f = df.at[idx, a.inicio], df.at[idx, a.fin]
+        motivo, horas = None, None
+        ini, fi = leer_fecha(raw_i), leer_fecha(raw_f)
+        for col, raw, f in ((a.inicio, raw_i, ini), (a.fin, raw_f, fi)):
+            if f is None:
+                vacia = not isinstance(raw, (pd.Timestamp, datetime.date)) and pd.isna(raw)
+                _IGNORADAS[(col, fila)] = {"columna": col, "fila": fila, "valor": None if vacia else _recortar(str(raw))}
+                motivo = motivo or (f"fecha vacía en '{col}'" if vacia else f"fecha ilegible en '{col}': {_recortar(str(raw))!r}")
+        if motivo is None:
+            if fi < ini:
+                motivo = "el fin es anterior al inicio"
+            elif (fi - ini).days > MAX_DIAS_INTERVALO:
+                motivo = f"más de {MAX_DIAS_INTERVALO} días entre las dos fechas: probable error de captura"
+        if motivo is None:
+            horas = horas_habiles(ini, fi, dias, apertura, cierre, festivos)
+            if pausas is not None:
+                pausa = pausas.at[idx]
+                if pd.isna(pausa):
+                    motivo, horas = f"pausa vacía o ilegible en '{a.pausa}'", None
+                elif pausa < 0 or pausa > horas:
+                    motivo, horas = f"pausa de {r(pausa)} h fuera de rango (negativa o mayor que las {r(horas)} h hábiles)", None
+                else:
+                    horas -= pausa
+        largo = horas is not None and a.umbral is not None and horas > a.umbral
+        reg = {"fila": fila, "inicio": None if ini is None else ini.isoformat(sep=" "),
+               "fin": None if fi is None else fi.isoformat(sep=" "),
+               "horas_habiles": None if horas is None else r(horas),
+               "dias_habiles": None if horas is None else r(horas / h_jornada),
+               "observacion": motivo or (f"mayor que el umbral de {a.umbral} h hábiles" if largo else "")}
+        registros.append(reg)
+        if motivo:
+            sospechosos.append(reg)
+        else:
+            validos.append(horas)
+    if not validos:
+        sys.exit("Error: ningún registro tiene dos fechas legibles y en orden: no hay tiempo que resumir. "
+                 f"Revisa las columnas '{a.inicio}' y '{a.fin}'.{detalle_ignoradas()}")
+    v = np.array(validos)
+    def resumen(x):
+        return {"n": int(len(x)), "media_h": r(x.mean()), "mediana_h": r(np.median(x)),
+                "desv_est_h": r(x.std(ddof=1)) if len(x) > 1 else None, "minimo_h": r(x.min()),
+                "percentil_90_h": r(np.percentile(x, 90)), "maximo_h": r(x.max()),
+                "media_dias": r(x.mean() / h_jornada), "mediana_dias": r(np.median(x) / h_jornada)}
+    largos = [g for g in registros if g["observacion"].startswith("mayor que el umbral")]
+    res = {"tipo": "Tiempo hábil entre dos fechas",
+           "jornada": {"dias": a.dias, "hora_inicio": a.hora_inicio, "hora_fin": a.hora_fin,
+                       "horas_por_jornada": r(h_jornada), "festivos": sorted(f.isoformat() for f in festivos),
+                       "pausa": a.pausa or "sin pausas"},
+           "registros_leidos": len(registros), "registros_en_el_resumen": len(validos),
+           "registros_excluidos": len(sospechosos),
+           "resumen": resumen(v)}
+    if a.umbral is not None:
+        res["umbral_h"] = a.umbral
+        res["registros_sobre_el_umbral"] = len(largos)
+        sin = np.array([x for x in validos if x <= a.umbral])
+        res["nota_umbral"] = ("Los registros sobre el umbral SÍ entran al resumen, porque pueden ser retrasos reales. "
+                              "Revisa si son capturas erróneas y compara con resumen_sin_sobre_umbral")
+        res["resumen_sin_sobre_umbral"] = resumen(sin) if len(sin) else None
+    res["auditoria"] = {"excluidos_del_resumen": sospechosos[:MAX_DETALLE_IGNORADAS],
+                        "sobre_el_umbral": largos[:MAX_DETALLE_IGNORADAS],
+                        "nota": "Los registros excluidos no entran al resumen: corrígelos en el archivo y vuelve a correr. "
+                                "fila es el número de fila del archivo (la fila 1 es el encabezado)"}
+    if len(sospechosos) > MAX_DETALLE_IGNORADAS or len(largos) > MAX_DETALLE_IGNORADAS:
+        res["auditoria"]["detalle_truncado"] = f"se muestran los primeros {MAX_DETALLE_IGNORADAS} de cada lista; usa --salida para ver todos"
+    if sospechosos:
+        res["aviso"] = (f"{len(sospechosos)} de {len(registros)} registros se excluyeron del resumen "
+                        "(ver auditoria.excluidos_del_resumen): el resumen describe solo los demás")
+    res["supuestos"] = ("Cuenta solo el tiempo dentro de la jornada de los días hábiles que no son festivos. "
+                        "Las fechas con diagonales se leen día/mes/año. No resta comidas: si hay una, define la jornada "
+                        "con horas netas o usa --pausa")
+    if a.salida:
+        with open(a.salida, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(registros[0]))
+            w.writeheader()
+            w.writerows(registros)
+        res["archivo_de_salida"] = a.salida
+    return res
+
+
 def cmd_pareada(a):
     df = leer(a.archivo)
     exigir_columnas(df, a.antes, a.despues)
@@ -4101,6 +4275,16 @@ def main():
     s.add_argument("--ensayo", help="Columna con el número de ensayo de cada calificación (opcional)")
     s = nuevo("prueba-t", cmd_prueba_t, "Prueba t de 1 o 2 muestras")
     s.add_argument("--col", required=True); s.add_argument("--grupo"); s.add_argument("--objetivo", type=float)
+    s = nuevo("tiempo-habil", cmd_tiempo_habil, "Tiempo hábil entre dos fechas con auditoría de fechas")
+    s.add_argument("--inicio", required=True, help="Columna con la fecha de inicio")
+    s.add_argument("--fin", required=True, help="Columna con la fecha de fin")
+    s.add_argument("--hora-inicio", required=True, help="Inicio de la jornada, HH:MM")
+    s.add_argument("--hora-fin", required=True, help="Fin de la jornada, HH:MM")
+    s.add_argument("--dias", default="1-5", help="Días hábiles, 1 (lunes) a 7 (domingo). Por defecto 1-5")
+    s.add_argument("--festivos", help="Fechas separadas por comas, o un archivo con una por línea")
+    s.add_argument("--pausa", help="Columna con horas hábiles de pausa que se restan (por ejemplo espera del cliente)")
+    s.add_argument("--umbral", type=float, help="Horas hábiles sobre las cuales un registro se marca para revisión")
+    s.add_argument("--salida", help="CSV de salida con el tiempo de cada registro")
     s = nuevo("pareada", cmd_pareada, "Prueba t pareada (antes/después)")
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
     s = nuevo("anova", cmd_anova, "ANOVA de 1 factor")
