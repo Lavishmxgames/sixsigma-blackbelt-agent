@@ -518,5 +518,27 @@ class TestComandoEnLinea(Base):
                 self.assertIn("Última etapa 'B'", p.stdout)
 
 
+class TestGrupoConEtapa(unittest.TestCase):
+    """--grupo (one result per group, issue #177) and --etapa/--fecha are not combined: clear error, exit 1."""
+
+    def test_group_with_stage_or_date_is_rejected_in_every_chart(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "datos.csv"
+            pd.DataFrame({"G": ["a", "b"] * 10, "Etapa": ["A"] * 10 + ["B"] * 10, "Fecha": ["2026-01-01"] * 20,
+                          "Y": [10, 12] * 10, "Lote": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5] * 2, "Def": [1, 2] * 10,
+                          "N": [50] * 20}).to_csv(ruta, index=False)
+            casos = (("carta-imr", "--col", "Y"), ("carta-xbar-r", "--col", "Y", "--subgrupo", "Lote"),
+                     ("carta-xbar-s", "--col", "Y", "--subgrupo", "Lote"),
+                     ("carta-p", "--defectuosos", "Def", "--tamano", "N"),
+                     ("carta-u", "--defectos", "Def", "--unidades", "N"))
+            for comando, *args in casos:
+                for extra in (("--etapa", "Etapa"), ("--fecha", "Fecha")):
+                    with self.subTest(comando=comando, extra=extra[0]):
+                        p = subprocess.run([sys.executable, str(SCRIPT), comando, str(ruta), *args, "--grupo", "G",
+                                            *extra], capture_output=True, encoding="utf-8")
+                        self.assertEqual(p.returncode, 1)
+                        self.assertIn("--grupo no se puede combinar con --etapa ni con --fecha", p.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
