@@ -523,9 +523,18 @@ def _etiquetas_grupo(s: pd.Series) -> pd.Series:
     return s.astype("string").str.strip().replace("", pd.NA)
 
 
-def _archivo_del_grupo(ruta: str, grupo: str) -> str:
+def _archivo_del_grupo(ruta: str, grupo: str, usados: set) -> str:
+    """Chart file of a group. Different labels can give the same clean name ("a b", "a_b" and "a/b"), and "a"
+    and "A" are the same file on Windows: a taken name, compared in lowercase, gets a number so that one
+    group never overwrites the chart of another."""
     p = Path(ruta)
-    return str(p.with_name(f"{p.stem}_{re.sub(r'[^0-9A-Za-zÀ-ÿ.-]+', '_', grupo)}{p.suffix}"))
+    base = f"{p.stem}_{re.sub(r'[^0-9A-Za-zÀ-ÿ.-]+', '_', grupo)}"
+    nombre, k = f"{base}{p.suffix}", 1
+    while nombre.lower() in usados:
+        k += 1
+        nombre = f"{base}_{k}{p.suffix}"
+    usados.add(nombre.lower())
+    return str(p.with_name(nombre))
 
 
 def _limites_por_estrato(ruta: str, columna_grupo: str) -> dict[str, tuple]:
@@ -572,12 +581,13 @@ def estratificar(a, fn, comando: str, resumir, columna_n: str | None = None) -> 
                      "medias o especificaciones distintas daría un índice sin significado"]}
     if len(niveles) == 1:
         res["notas"].append(f"Solo hay 1 grupo ({niveles[0]}) en '{a.grupo}': revisa que sea la columna que estratifica")
+    archivos_usados: set = set()
     for g in niveles:
         sub = df.loc[etiquetas == g]
         ns = argparse.Namespace(**vars(a))
         ns.archivo, ns.grupo, ns.limites = sub, None, None
         if getattr(a, "grafica", None):
-            ns.grafica = _archivo_del_grupo(a.grafica, g)
+            ns.grafica = _archivo_del_grupo(a.grafica, g, archivos_usados)
         n = int(numerico(sub[columna_n], avisar=False).notna().sum()) if columna_n else len(sub)
         if n < minimo:
             res["no_calculados"][g] = (f"{n} dato(s); se necesitan al menos {minimo} para calcular {comando} "

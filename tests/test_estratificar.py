@@ -252,6 +252,19 @@ class Cartas(Base):
             self.assertEqual(res["grupos"][g]["grafica"], str(Path(self.dir.name) / f"carta_{g}.png"))
             self.assertTrue(Path(res["grupos"][g]["grafica"]).exists())
 
+    def test_groups_with_the_same_clean_name_get_different_files(self):
+        # "a b", "a_b" and "a/b" all clean to a_b; "a" and "A" are the same file on Windows (review of PR 185).
+        grafica = str(Path(self.dir.name) / "carta.png")
+        grupos = {"a b": self.ESTABLE, "a_b": self.ESTABLE, "a/b": self.ESTABLE, "a": self.ESTABLE, "A": self.ESTABLE}
+        res = self.correr("carta-imr", filas(**{}) + [f"{g},{v}" for g, vs in grupos.items() for v in vs],
+                          "--col", "T", "--grupo", "Tipo", "--grafica", grafica)
+        rutas = [g["grafica"] for g in res["grupos"].values()]
+        self.assertEqual(len(rutas), 5)
+        self.assertEqual(len({r.lower() for r in rutas}), 5)  # no two groups share a file, even ignoring case
+        for ruta in rutas:
+            self.assertTrue(Path(ruta).exists(), ruta)
+            self.assertEqual(Path(ruta).parent, Path(self.dir.name))  # nothing written outside the folder
+
     def test_group_with_few_points_gets_no_chart(self):
         res = self.correr("carta-imr", filas(X=self.ESTABLE, Z=[1, 2, 3]), "--col", "T", "--grupo", "Tipo")
         self.assertIn("Z", res["no_calculados"])

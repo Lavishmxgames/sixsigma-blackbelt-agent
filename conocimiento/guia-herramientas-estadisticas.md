@@ -26,7 +26,7 @@ Cuando los datos mezclan estratos con especificaciones o comportamientos distint
 | `resumen`, `capacidad`, `carta-imr`, `carta-xbar-r`, `carta-xbar-s`, `carta-p`, `carta-u` | `--grupo COL` |
 | `sigma` | `sigma datos.csv --grupo COL --defectos ColDefectos --unidades ColUnidades`: suma las filas de cada grupo |
 | `capacidad` con límites distintos por grupo | `--grupo COL --limites limites.csv`, un CSV con las columnas COL, `LIE` y `LSE` (una celda vacía es que ese lado no tiene límite) |
-| `prueba-t`, `anova`, `varianzas`, `mann-whitney`, `kruskal`, `mood`, `prueba-proporciones` | Ya comparan grupos con `--grupo`: no hace falta estratificar |
+| `prueba-t`, `anova`, `varianzas`, `mann-whitney`, `kruskal`, `prueba-proporciones` | Ya comparan grupos con `--grupo`: no hace falta estratificar |
 
 * El resultado trae un bloque por grupo en `grupos`, un `comparativo` con una fila por grupo y `no_calculados` con el motivo de cada grupo que se quedó sin cálculo. No hay un índice global: un Cpk de estratos con especificaciones distintas no significa nada
 * Con `--limites`, los grupos que no están en el archivo usan `--lie` y `--lse` si se dieron; si no, quedan en `no_calculados`
