@@ -17,6 +17,25 @@
 | Improve | Lluvia de soluciones, Pugh, DOE, FMEA de la solución, piloto + antes/después |
 | Control | Plan de control, cartas de control (I-MR, Xbar-R, p, u), poka-yoke, procedimientos |
 
+## Estratificar con --grupo
+
+Cuando los datos mezclan estratos con especificaciones o comportamientos distintos (un tiempo límite según la complejidad del caso, dos líneas, dos turnos), corre el comando por grupo en vez de partir el archivo a mano.
+
+| Comando | Cómo estratificar |
+|---|---|
+| `resumen`, `capacidad`, `carta-imr`, `carta-xbar-r`, `carta-xbar-s`, `carta-p`, `carta-u` | `--grupo COL` |
+| `sigma` | `sigma datos.csv --grupo COL --defectos ColDefectos --unidades ColUnidades`: suma las filas de cada grupo |
+| `capacidad` con límites distintos por grupo | `--grupo COL --limites limites.csv`, un CSV con las columnas COL, `LIE` y `LSE` (una celda vacía es que ese lado no tiene límite) |
+| `prueba-t`, `anova`, `varianzas`, `mann-whitney`, `kruskal`, `prueba-proporciones` | Ya comparan grupos con `--grupo`: no hace falta estratificar |
+
+* El resultado trae un bloque por grupo en `grupos`, un `comparativo` con una fila por grupo y `no_calculados` con el motivo de cada grupo que se quedó sin cálculo. No hay un índice global: un Cpk de estratos con especificaciones distintas no significa nada
+* Con `--limites`, los grupos que no están en el archivo usan `--lie` y `--lse` si se dieron; si no, quedan en `no_calculados`
+* Un grupo con pocos datos no recibe índice: `capacidad` y las cartas piden al menos 10 datos por grupo, y `sigma` al menos 10 unidades. Entre 10 y 29 datos, `capacidad` calcula pero avisa que el índice es poco preciso
+* Con `--grafica`, cada grupo guarda su propia carta con el nombre del grupo al final (`carta_A.png`)
+* `capacidad` acepta `--grupo` también con `--transformacion box-cox` y `--percentiles`
+* Las filas con el grupo vacío se ignoran y se informan en `filas_ignoradas`
+* Se comprobó con valores calculados a mano. No se contrastó con Minitab
+
 ## Capacidad con datos no normales
 
 Si la normalidad no está verificada, el Cpk y el Ppk de la normal pueden estar muy lejos de la realidad, sobre todo en las colas. Es común en tiempos, planitud, rugosidad y otras Y que no pueden bajar de 0.
