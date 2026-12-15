@@ -4022,22 +4022,32 @@ def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
 # A pause is a number of working hours that is subtracted from the record.
 DIAS_SEMANA = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"]  # numpy weekmask order: Monday first
 FORMATOS_FECHA = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d",
-                  "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")  # the slash form is day first
+                  "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
+                  # fractions of a second, as databases export them (%f takes 1 to 6 digits); they are kept
+                  "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S.%f", "%d/%m/%Y %H:%M:%S.%f")  # the slash form is day first
+NOMBRES_DIA = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sabado": 5, "domingo": 6}
 
 
 def _dia_de_semana(texto: str) -> int:
-    t = "".join(c for c in unicodedata.normalize("NFD", texto.strip().lower()) if not unicodedata.combining(c))[:3]
-    if t not in DIAS_SEMANA:
-        sys.exit(f"Error: '{texto}' no es un día de la semana. Usa lun, mar, mie, jue, vie, sab o dom "
-                 "(o un rango como lun-vie).")
-    return DIAS_SEMANA.index(t)
+    # Only the 3 letter short form or the full name: a prefix like "marzo" must not be read as "mar"
+    t = "".join(c for c in unicodedata.normalize("NFD", texto.strip().lower()) if not unicodedata.combining(c))
+    if t in DIAS_SEMANA:
+        return DIAS_SEMANA.index(t)
+    if t in NOMBRES_DIA:
+        return NOMBRES_DIA[t]
+    sys.exit(f"Error: '{texto}' no es un día de la semana. Usa lun, mar, mie, jue, vie, sab o dom "
+             "(o el nombre completo) o un rango como lun-vie.")
 
 
 def _dias_laborales(valores) -> list[int]:
     dias: set[int] = set()
     for v in valores:
         if "-" in v:
-            ini, fin = (_dia_de_semana(p) for p in v.split("-", 1))
+            partes = v.split("-")
+            if len(partes) != 2:
+                sys.exit(f"Error: '{v}' no es un rango válido. Un rango lleva solo dos días, como lun-vie; para "
+                         "más días sepáralos con espacios, por ejemplo: --dias lun-mar mie.")
+            ini, fin = (_dia_de_semana(p) for p in partes)
             dias.update((ini + k) % 7 for k in range((fin - ini) % 7 + 1))
         else:
             dias.add(_dia_de_semana(v))
@@ -4144,7 +4154,7 @@ def cmd_tiempo_habil(a):
         _COLUMNAS_USADAS.add(c)
     ps = {c: numerico(df[c], avisar=False) for c in pausas}
 
-    registros, vacias, ilegibles, antes, pausas_malas, sobre = [], [], [], [], [], []
+    registros, vacias, ilegibles, antes, pausas_malas, sobre, sin_hora_reg = [], [], [], [], [], [], []
     pausas_en_blanco = {c: 0 for c in pausas}
     sin_hora = {a.inicio: True, a.fin: True}
     hubo_fecha = {a.inicio: False, a.fin: False}
@@ -4163,6 +4173,9 @@ def cmd_tiempo_habil(a):
                 fechas[c] = d
                 hubo_fecha[c] = True
                 sin_hora[c] = sin_hora[c] and d.time() == datetime.time()
+                # A date at exactly 00:00 with no hour typed (text with ":" did type it) is a doubtful time
+                if d.time() == datetime.time() and not (isinstance(crudo, str) and ":" in crudo):
+                    sin_hora_reg.append({"fila": fila, "columna": c, "valor": _recortar(str(crudo))})
         pausa, motivo_pausa = 0.0, None
         for c in pausas:
             v = ps[c][idx]
@@ -4208,7 +4221,9 @@ def cmd_tiempo_habil(a):
         sys.exit(f"Error: ningún registro tiene un tiempo que se pueda calcular: {len(vacias)} fechas vacías, "
                  f"{len(ilegibles)} ilegibles, {len(antes)} con fin antes del inicio, {len(pausas_malas)} con pausa "
                  f"inválida, de {len(registros)} registros. Revisa las columnas '{a.inicio}' y '{a.fin}' y el "
-                 f"formato de las fechas (AAAA-MM-DD HH:MM o DD/MM/AAAA HH:MM).{detalle_ignoradas()}")
+                 f"formato de las fechas (AAAA-MM-DD HH:MM o DD/MM/AAAA HH:MM)"
+                 + (f" y las columnas de pausa ({', '.join(repr(c) for c in pausas)}): deben ser números de horas "
+                    "hábiles." if pausas_malas else ".") + detalle_ignoradas())
     avisos = []
     if por_defecto:
         avisos.append("No se indicó la jornada: se usó lunes a viernes de 09:00 a 17:00. Confirma la jornada real "
@@ -4217,6 +4232,14 @@ def cmd_tiempo_habil(a):
         avisos.append("No se indicaron festivos con --festivos: si el proceso no trabaja en festivos, el tiempo hábil "
                       "sale inflado.")
     for c in (a.inicio, a.fin):
+        propios = [x for x in sin_hora_reg if x["columna"] == c]
+        if hubo_fecha[c] and propios and not sin_hora[c]:
+            filas = ", ".join(str(x["fila"]) for x in propios[:MAX_DETALLE_IGNORADAS])
+            avisos.append(f"{len(propios)} fechas de '{c}' no traen hora (a las 00:00 exactas), filas {filas}"
+                          + (" y más" if len(propios) > MAX_DETALLE_IGNORADAS else "") + ". Un inicio a las 00:00 "
+                          f"cuenta desde las {a.hora_inicio or '09:00'} de ese día y un fin a las 00:00 no cuenta "
+                          "ese día: esos registros SÍ están en el resumen pero su tiempo es dudoso. Pide la hora "
+                          "o confirma que son las 00:00 reales.")
         if hubo_fecha[c] and sin_hora[c]:
             avisos.append(f"Las fechas de '{c}' no traen hora (todas a las 00:00). Un inicio a las 00:00 cuenta desde "
                           f"las {a.hora_inicio or '09:00'} de ese día y un fin a las 00:00 no cuenta ese día: "
@@ -4242,12 +4265,13 @@ def cmd_tiempo_habil(a):
                          "fin_antes_inicio": _categoria_tiempo(antes),
                          "fechas_vacias": _categoria_tiempo(vacias),
                          "fechas_ilegibles": _categoria_tiempo(ilegibles),
+                         "fechas_sin_hora": _categoria_tiempo(sin_hora_reg),
                          "pausas_invalidas": _categoria_tiempo(pausas_malas),
                          "sobre_umbral": {"umbral_horas_habiles": a.umbral_horas, **_categoria_tiempo(sobre)},
                          "nota": "Un registro puede estar en más de una lista. fila es la fila del archivo (la fila 1 es "
                                  "el encabezado). Los registros de fin_antes_inicio, fechas_vacias, fechas_ilegibles y "
-                                 "pausas_invalidas no tienen tiempo y quedan fuera del resumen. Los sobre_umbral sí "
-                                 "están en el resumen."
+                                 "pausas_invalidas no tienen tiempo y quedan fuera del resumen. Los sobre_umbral y "
+                                 "las fechas_sin_hora (00:00 exactas sin hora capturada) sí están en el resumen."
                                  + ("" if a.umbral_horas is not None else " No se indicó --umbral-horas: no se revisaron tiempos largos.")},
            "resumen_horas_habiles": _resumen_tiempo(horas_ok),
            "resumen_dias_habiles": _resumen_tiempo(horas_ok / horas_dia)}

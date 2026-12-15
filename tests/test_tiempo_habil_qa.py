@@ -103,7 +103,7 @@ class DatosSucios(Base):
         self.assertEqual([x["horas_habiles"] for x in res["registros"]], [2.5, 3.5])
 
     def test_text_formats_that_are_not_read_are_listed_and_never_guessed(self):
-        # ISO with T and seconds are read. A time zone, AM/PM, a dash day first, a month 13, a fraction of a second
+        # ISO with T and seconds are read. A time zone, AM/PM, a dash day first, a month 13
         # and an Excel serial number as text are unreadable: out of the summary and listed
         texto = ("ini,fin\n"
                  "2026-01-05T09:00:30,2026-01-05T10:00\n"                # row 2 read
@@ -111,11 +111,11 @@ class DatosSucios(Base):
                  "2026-01-05 09:00 AM,2026-01-05 10:00\n"                # row 4
                  "05-01-2026 09:00,2026-01-05 10:00\n"                   # row 5
                  "2026-13-05 09:00,2026-01-05 10:00\n"                   # row 6
-                 "2026-01-05 09:00:00.000,2026-01-05 10:00\n"            # row 7
+                 "2026-01-05 09:00:00.000,2026-01-05 10:00\n"            # row 7 (fraction of a second: read)
                  "46027.5,2026-01-05 10:00\n")                           # row 8
         res = self.correr(texto)
-        self.assertEqual(res["auditoria"]["registros_en_el_resumen"], 1)
-        self.assertEqual([d["fila"] for d in res["auditoria"]["fechas_ilegibles"]["detalle"]], [3, 4, 5, 6, 7, 8])
+        self.assertEqual(res["auditoria"]["registros_en_el_resumen"], 2)
+        self.assertEqual([d["fila"] for d in res["auditoria"]["fechas_ilegibles"]["detalle"]], [3, 4, 5, 6, 8])
         self.assertTrue(any("NO están en el resumen" in a for a in res["avisos"]))
 
     def test_slash_date_is_day_first(self):
@@ -197,23 +197,68 @@ class ExcelMezclado(Base):
         self.assertEqual(sum("no traen hora" in a for a in res["avisos"]), 2)
 
 
-class HuecosConocidos(Base):
-    """Defects found by QA. They are marked as expected failures so the suite stays green. When principal-dev
-    fixes one, the test turns into an unexpected success: remove the decorator."""
+class HuecosCorregidos(Base):
+    """Defects found by QA, now fixed: dates without hour in a mixed column, strict day names, fractions of a
+    second and the error when every pause is unreadable. Each test failed against the code before the fix."""
 
-    @unittest.expectedFailure
     def test_a_column_with_some_dates_without_time_warns(self):
         # Row 3 start has no time: it counts from 09:00 of Monday (8 h) and the record gives 11 h, with no warning
         res = self.correr("ini,fin\n2026-01-05 10:00,2026-01-05 12:00\n2026-01-05,2026-01-06 12:00\n")
         self.assertTrue(any("hora" in a and "'ini'" in a for a in res["avisos"]), res["avisos"])
 
-    @unittest.expectedFailure
     def test_a_day_range_with_two_dashes_is_rejected(self):
         # "lun-mar-mie" is read as lun-mar and the word after the second dash is dropped
         ruta = Path(self.dir.name) / "d.csv"
         ruta.write_text("ini,fin\n2026-01-05 10:00,2026-01-05 12:00\n", encoding="utf-8")
         p = self.ejecutar_archivo(ruta, "--dias", "lun-mar-mie")
         self.assertNotEqual(p.returncode, 0)
+
+    def test_mixed_column_names_how_many_and_which_rows(self):
+        # Rows 3 and 5 have no hour in the start, row 4 has a typed 00:00 (the hour was captured: not flagged)
+        res = self.correr("ini,fin\n2026-01-05 10:00,2026-01-05 12:00\n2026-01-05,2026-01-06 12:00\n"
+                          "2026-01-06 00:00,2026-01-06 12:00\n07/01/2026,2026-01-07 12:00\n")
+        aviso = [a for a in res["avisos"] if "'ini'" in a and "no traen hora" in a]
+        self.assertEqual(len(aviso), 1, res["avisos"])
+        self.assertIn("2 fechas", aviso[0])
+        self.assertIn("filas 3, 5", aviso[0])
+        det = res["auditoria"]["fechas_sin_hora"]
+        self.assertEqual(det["cantidad"], 2)
+        self.assertEqual([(d["fila"], d["columna"]) for d in det["detalle"]], [(3, "ini"), (5, "ini")])
+
+    def test_a_midnight_end_without_hour_also_warns(self):
+        res = self.correr("ini,fin\n2026-01-05 10:00,2026-01-05 12:00\n2026-01-05 10:00,2026-01-06\n")
+        self.assertTrue(any("'fin'" in a and "filas 3" in a for a in res["avisos"]), res["avisos"])
+
+    def test_dates_with_hours_have_no_sin_hora_warning(self):
+        res = self.correr("ini,fin\n2026-01-05 10:00,2026-01-05 12:00\n2026-01-05 11:30,2026-01-06 12:00\n")
+        self.assertEqual(res["auditoria"]["fechas_sin_hora"]["cantidad"], 0)
+        self.assertFalse(any("no traen hora" in a for a in res["avisos"]), res["avisos"])
+
+    def test_milliseconds_are_read(self):
+        res = self.correr("ini,fin\n2026-01-05 10:00:00.000,2026-01-05 12:30:00.500\n"
+                          "2026-01-05T09:00:00.25,05/01/2026 11:00:00.000\n")
+        self.assertEqual(res["auditoria"]["fechas_ilegibles"]["cantidad"], 0)
+        self.assertAlmostEqual(res["registros"][0]["horas_habiles"], 2.5 + 0.5 / 3600, places=4)
+        self.assertAlmostEqual(res["registros"][1]["horas_habiles"], 2 - 0.25 / 3600, places=4)
+
+    def test_day_names_are_strict(self):
+        ruta = Path(self.dir.name) / "d.csv"
+        ruta.write_text("ini,fin\n2026-01-05 10:00,2026-01-05 12:00\n", encoding="utf-8")
+        for malo in ("marzo", "lun-mar-mie", "lunxx", "lun-"):
+            p = self.ejecutar_archivo(ruta, "--dias", malo)
+            self.assertNotEqual(p.returncode, 0, malo)
+            self.assertIn("Error", p.stderr, malo)
+        for bueno in ("lunes-viernes", "Miércoles", "sab", "vie-lun"):
+            self.assertEqual(self.ejecutar_archivo(ruta, "--dias", bueno).returncode, 0, bueno)
+
+    def test_all_pauses_unreadable_error_mentions_the_pauses(self):
+        ruta = Path(self.dir.name) / "p.csv"
+        ruta.write_text("ini,fin,espera\n2026-01-05 10:00,2026-01-05 12:00,abc\n"
+                        "2026-01-05 10:00,2026-01-05 13:00,xyz\n", encoding="utf-8")
+        p = self.ejecutar_archivo(ruta, "--pausas", "espera")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("pausa", p.stderr)
+        self.assertIn("columnas de pausa ('espera')", p.stderr)
 
 
 if __name__ == "__main__":
