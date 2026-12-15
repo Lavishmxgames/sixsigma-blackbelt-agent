@@ -31,6 +31,7 @@ El curso se imparte con Minitab. El agente calcula con `herramientas/sixsigma_st
 | `varianzas` | Estadísticas > Estadísticas básicas > Prueba de varianzas iguales (verificar) | `--col`, `--grupo` | Valor p de Levene y de Bartlett |
 | `mann-whitney` | Estadísticas > No paramétricos > Mann-Whitney | `--col`, `--grupo` | Valor p y diferencia de medianas |
 | `kruskal` | Estadísticas > No paramétricos > Kruskal-Wallis | `--col`, `--grupo` | Estadístico H y valor p |
+| `mood` | Estadísticas > No paramétricos > Prueba de la mediana de Mood (verificar) | `--col`, `--grupo` | Estadístico chi cuadrada y valor p, con la mediana global y la tabla de conteos |
 | `wilcoxon` | Estadísticas > No paramétricos > Wilcoxon de 1 muestra | `--antes`, `--despues` | Valor p de las diferencias |
 | `tamano-muestra` | Estadísticas > Potencia y tamaño de la muestra | `--prueba`, `--diferencia`, `--sigma`, `--potencia` | Tamaño de muestra por grupo y potencia |
 | `chi2` | Estadísticas > Tablas > Prueba chi-cuadrada | `--fila`, `--columna` | Estadístico chi-cuadrada y valor p |
@@ -41,6 +42,7 @@ El curso se imparte con Minitab. El agente calcula con `herramientas/sixsigma_st
 | `doe-diseno` | Estadísticas > DOE > Factorial > Crear diseño factorial (verificar) | `--factores`, `--replicas`, `--centros`, `--semilla` | Matriz de corridas |
 | `doe` | Estadísticas > DOE > Factorial > Analizar diseño factorial (verificar) | `--y`, `--factores` | Efectos, interacciones y valores p |
 | `pareto` | Estadísticas > Herramientas de calidad > Diagrama de Pareto (verificar) | `--categoria`, `--cantidad` | Porcentaje acumulado |
+| `tiempo-habil` | Sin equivalente directo (verificar). En Minitab se calcula una columna de tiempo con la calculadora (Calc > Calculadora) y no descuenta fines de semana, festivos ni pausas | `--inicio`, `--fin`, `--dias`, `--hora-inicio`, `--hora-fin`, `--festivos`, `--pausas`, `--umbral-horas` | No se compara con Minitab: se valida contra un conteo minuto a minuto de las pruebas del script |
 
 ## Cómo se leen las salidas que cambian de nombre
 Los números de esta sección salen del script, corrido sobre los datos inventados de `proyectos/ejemplo-dmaic/datos/`.
