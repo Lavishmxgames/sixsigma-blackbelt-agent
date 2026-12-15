@@ -9,6 +9,7 @@ Qué estorbó, qué faltó y qué se repite al encadenar las plantillas nuevas c
 * El cálculo de ahorros ([c2-calculo-ahorros.md](entregables/c2-calculo-ahorros.md)) y el reporte final ([c3-reporte-final.md](entregables/c3-reporte-final.md)) cierran la cadena. El reporte enlaza a los cinco anteriores
 * Lo que ya existía en `ejemplo-dmaic` (SIPOC, Ishikawa, FMEA, selección de soluciones) se enlaza desde ahí, sin copiarlo
 * El acta de cierre y entrega ([c4-acta-cierre-entrega.md](entregables/c4-acta-cierre-entrega.md)) se agregó después (#132) y entrega el proceso al dueño
+* La carta de Finanzas ([c5-carta-finanzas.md](entregables/c5-carta-finanzas.md)) y la lista de entregables ([c6-lista-entregables.md](entregables/c6-lista-entregables.md)) se agregaron después (#170). Este caso no llega a los mínimos del programa (beneficio de $250,000 pesos al año y cuatro meses bajo control), y los dos archivos lo dicen
 
 ## Lo que funcionó
 * Los números coinciden entre plantillas: el Ppk, el scrap y el ahorro son los mismos en el piloto, el plan de control, los ahorros y el reporte
