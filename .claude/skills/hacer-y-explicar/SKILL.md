@@ -18,7 +18,7 @@ El objetivo es doble: que el entregable quede bien hecho y que el Green Belt **e
    * **Cómo se lee:** cómo interpretar el resultado, con los números del proyecto
    * **Error común:** lo que suele salir mal en ese paso
 5. **Calcula con el script.** Todo número sale del skill `analisis-estadistico`. Muestra el comando que corriste para que el Green Belt pueda repetirlo.
-6. **Guarda el entregable** en `proyectos/<proyecto>/entregables/` a partir de la plantilla de `plantillas/` cuando exista. Deja los supuestos visibles en el archivo.
+6. **Guarda el entregable** en `proyectos/<proyecto>/entregables/` a partir de la plantilla de `plantillas/` cuando exista. Deja los supuestos visibles en el archivo. Para los mapas de proceso por niveles (N1 a N3) usa `plantillas/mapa-de-proceso.md` y pide los tiempos al Green Belt: nunca los inventes.
 7. **Registra** el entregable en la tabla "Entregables hechos por el agente" de `estado.md`, con la fecha y los supuestos pendientes de confirmar.
 8. **Cierra con aprendizaje:**
    * Un resumen de 3 líneas de lo que significa el resultado para el proyecto
