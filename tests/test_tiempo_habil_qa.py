@@ -162,6 +162,13 @@ class DatosSucios(Base):
                           "--pausas", "p")
         self.assertTrue(any("están vacías" in a for a in res["avisos"]))
 
+    def test_non_round_hours_by_hand(self):
+        # Mon 09:20 to 17:00 = 7 h 40 min = 7.666667 h; Tue 09:00 to 10:45 = 1.75 h; total 9.416667 h
+        # days = 9.416667 / 8 = 1.177083
+        res = self.correr("ini,fin\n2026-01-05 09:20,2026-01-06 10:45\n")
+        self.assertAlmostEqual(res["registros"][0]["horas_habiles"], 9.416667, places=4)
+        self.assertAlmostEqual(res["registros"][0]["dias_habiles"], 1.177083, places=4)
+
     def test_duplicate_holidays_and_holidays_far_from_the_data_change_nothing(self):
         res = self.correr("ini,fin\n2026-01-09 16:00,2026-01-13 10:00\n", "--festivos", "2026-01-12", "2026-01-12",
                           "2030-01-01", "1999-12-31")
