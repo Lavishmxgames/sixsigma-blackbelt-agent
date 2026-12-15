@@ -36,7 +36,7 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 
 * Cada hallazgo se marca como bloqueante, sugerencia o pregunta
 * Bloqueante significa que el PR no se fusiona hasta corregirlo
-* El revisor aprueba solo con CI en verde y sin hallazgos bloqueantes abiertos
+* El revisor da un dictamen sin bloqueos solo con CI en verde y sin hallazgos bloqueantes abiertos
 
 ## Corregir el pull request de una Green Belt
 
@@ -65,9 +65,12 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 * Un dictamen vale solo para ese commit. Un commit nuevo pide una revisión nueva
 * Empieza solo cuando el PR tiene la etiqueta `status: needs review`, y lo avisa en un comentario antes de empezar, como la regla "Avisa en un comentario del PR que empiezas una ronda de correcciones"
 * Su dictamen es sin bloqueos o con bloqueos. No aprueba ni fusiona en GitHub
-* Un dictamen sin bloqueos es la revisión independiente que piden [CONTRIBUTING.es.md](../CONTRIBUTING.es.md) y el [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.es.md). Solo el dueño puede cambiar esta regla
+* Un dictamen sin bloqueos es la revisión independiente que piden [CONTRIBUTING.es.md](../CONTRIBUTING.es.md) y el [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.es.md). con CI en verde o como dice la sección de facturación de CONTRIBUTING.es.md. Solo el dueño puede cambiar esta regla
 * La CI de GitHub sigue corriendo. La computadora de revisión se suma y no la reemplaza
 * "No fusiona" describe solo este rol. El ADR 0005 sigue permitiendo que un agente fusione cuando el dueño lo pide para ese PR
+* La computadora de revisión no decide una fusión. La decide el dueño y la dice para cada PR, por ejemplo "fusiona el #182"
+* Una computadora a la vez ejecuta las fusiones, de preferencia la de revisión, porque tiene el dictamen y el commit exacto. Comprueba que no haya llegado un commit después del dictamen
+* Se fusiona un PR y luego se rebasa el siguiente sobre `main`. Los PRs que tocan `herramientas/sixsigma_stats.py` van uno por uno
 
 ## Decisiones solo del dueño
 

@@ -36,7 +36,7 @@ How work on the repository runs. The binding rules are in [CONTRIBUTING.md](../C
 
 * Each finding is labeled blocking, suggestion or question
 * Blocking means the PR cannot be merged until it is fixed
-* The reviewer approves only with CI green and no blocking finding open
+* The reviewer gives a verdict with no blockers only with CI green and no blocking finding open
 
 ## Fixing a Green Belt's pull request
 
@@ -65,9 +65,12 @@ How work on the repository runs. The binding rules are in [CONTRIBUTING.md](../C
 * A verdict is valid only for that commit. A new commit needs a new review
 * It starts only when the PR has the label `status: needs review`, and it says so in a comment before it starts, like the rule "Say in a comment on the PR that you start a round of corrections"
 * Its verdict is either no blockers or blockers. It does not approve or merge on GitHub
-* A verdict with no blockers is the independent review that [CONTRIBUTING.md](../CONTRIBUTING.md) and [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.md) ask for. Only the owner can change this rule
+* A verdict with no blockers is the independent review that [CONTRIBUTING.md](../CONTRIBUTING.md) and [ADR 0005](adr/0005-agents-merge-when-the-owner-asks.md) ask for, with CI green or as the billing section of CONTRIBUTING.md says. Only the owner can change this rule
 * GitHub CI still runs. The review computer adds to it and does not replace it
 * "It does not merge" describes this role only. ADR 0005 still lets an agent merge when the owner asks for that PR
+* The review computer does not decide a merge. The owner does, and says it for each PR, for example "merge #182"
+* One computer runs merges at a time, preferably the review computer, because it has the verdict and the exact commit. It checks that no commit came after the verdict
+* Merge one PR, then rebase the next on `main`. PRs that touch `herramientas/sixsigma_stats.py` go one by one
 
 ## Decisions only for the owner
 
