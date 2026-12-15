@@ -133,6 +133,11 @@ Comandos `doe-diseno` y `doe` de `herramientas/sixsigma_stats.py`.
 * Factores en -1 (bajo) y +1 (alto); 0 para puntos centrales. Si la hoja trae valores reales (150 y 200 °C), el script los codifica solo.
 * Con réplicas o puntos centrales hay ANOVA con valores p. Sin réplicas y con el modelo completo no hay error; el script usa el método de Lenth.
 * Puntos centrales (3 a 5) prueban la curvatura sin repetir todo el diseño. Solo sirven si todos los factores son numéricos. Los factores de texto (proveedor A y B) todavía no se admiten: codifícalos como -1 y +1.
+* Bloques: cuando hay una variable de ruido que no es un factor (complejidad del caso, ubicación, turno), córrela como bloque. `doe-diseno --replicas 2 --bloques 2` da a cada bloque réplicas completas del diseño, agrega la columna `Bloque`, corre un bloque tras otro y aleatoriza el orden dentro de cada bloque. `--replicas` y `--centros` deben ser múltiplos de `--bloques`
+* `doe --bloque Bloque` mete el bloque al modelo como un término más: los efectos no cambian, pero la variación entre bloques sale del error y la ANOVA trae su propia fila `bloques` con valor p. Sin `--bloque`, esa variación se queda en el error y los valores p salen más débiles
+* No se analiza, y el script lo dice sin dar veredicto, cuando el bloque está confundido con un efecto (por ejemplo, un archivo de 2^3 de una sola réplica partido en 2 bloques: el bloque es A*B*C) o cuando, con el bloque como término, no quedan grados de libertad para el error. Con un efecto confundido, quítalo con `--orden` o repite el experimento con réplicas completas por bloque
+* El resultado trae `pareto_efectos`: los efectos estandarizados de mayor a menor con su línea de referencia, y con `--graficas` el mismo Pareto en PNG
+* Se comprobó con totales y sumas de cuadrados calculados a mano (2^2 con 2 bloques). No se contrastó con Minitab
 * Quita los términos de orden alto que no aporten con `--orden 2` y vuelve a correr: ganan gl de error.
 * El diseño debe estar completo y balanceado. Si falta una corrida, se repite; el script no estima con huecos.
 * Más de 7 factores o pocas corridas posibles: diseño fraccionado, que este script todavía no genera.
