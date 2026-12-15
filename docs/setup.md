@@ -48,6 +48,14 @@ git config core.hooksPath .githooks
 
 * Claude Code can run these steps for you: ask it "Prepara mi entorno según docs/setup.md"
 
+## Run the tests
+
+* `scripts/check-local.sh` checks the document pairs and runs every test file in parallel with `scripts/run_tests_parallel.py`
+* The runner uses only the standard library: one `unittest discover -s tests -p FILE` process per file, as many as cores. It fails if any file fails or runs no test
+* On 8 cores the suite went from about 11 minutes to about 3 minutes
+* CI keeps `python -m unittest discover -s tests -v`. Both ways run the same tests. The tests that need isolation still start `python -I herramientas/sixsigma_stats.py` themselves
+* Run one file: `.venv/bin/python scripts/run_tests_parallel.py -p "test_mood.py"`. Use `-j N` to change the number of processes
+
 ## After updating the repository
 
 * Run the `pip install -r` line of your system again: the minimum versions in `herramientas/requirements.txt` can go up
