@@ -111,6 +111,19 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 * Prioriza categorías (defectos, quejas, causas) por conteo o por una cantidad, como piezas o costo: comando `pareto`.
 * El script lista las categorías hasta alcanzar el 80 % acumulado. Es una guía para priorizar, no prueba una causa raíz.
 
+## Tiempo hábil (servicios)
+
+* En servicios la Y suele ser un tiempo de respuesta entre dos fechas capturadas a mano. `tiempo-habil` lo calcula en horas hábiles y días hábiles por registro, con un resumen y una auditoría de los registros
+* La definición es de la herramienta, no de un estándar: solo cuentan las horas dentro de la jornada, en días laborales que no son festivos. Días hábiles = horas hábiles / horas de la jornada (da fracciones). La salida repite la jornada usada
+* `--dias` acepta la abreviatura de 3 letras o el nombre completo, y rangos de dos días como `lun-vie`; otra cosa (`marzo`, `lun-mar-mie`) da error en vez de leerse como otro día
+* Define con el dueño del proceso la jornada (`--dias`, `--hora-inicio`, `--hora-fin`) y los festivos (`--festivos`). Cada valor que no das se completa por defecto (lunes a viernes, 09:00, 17:00, sin festivos) y el script avisa por cada uno: esa jornada puede no ser la real. Los festivos se escriben solo como `AAAA-MM-DD`; otro formato da error
+* `--pausas` toma columnas con horas hábiles de pausa (por ejemplo espera del cliente) que se restan a cada registro. Una pausa vacía se toma como 0 y se avisa; una pausa ilegible, negativa o mayor que el tiempo hábil deja el registro fuera
+* Fechas en texto: `AAAA-MM-DD HH:MM` o `DD/MM/AAAA HH:MM` (el día va primero). Otro formato, un número o una zona horaria se marcan como ilegibles y no se adivinan. También se leen los segundos con fracción (`HH:MM:SS.fff`). Una fecha sin hora cuenta como las 00:00: el script avisa por registro (cuántos y en qué filas, también en una columna donde solo algunas fechas no traen hora) y la lista `fechas_sin_hora` de la auditoría los trae. Esos registros sí entran al resumen, pero su tiempo es dudoso hasta aclarar la hora
+* La auditoría cuenta y lista, con la fila del archivo, los registros con fin antes del inicio, fechas vacías o ilegibles, pausas inválidas y tiempos sobre `--umbral-horas` (horas hábiles; sin umbral no se revisan los tiempos largos). Nada se descarta en silencio
+* Qué entra al resumen: los registros sin tiempo calculable (fechas vacías o ilegibles, fin antes del inicio, pausa inválida) quedan fuera y la salida dice cuántos. Los que pasan del umbral sí entran, y `resumen_sin_sobre_umbral` da el mismo resumen sin ellos. Reporta los dos y pregunta si son casos reales o errores de captura
+* `--salida` guarda todos los registros con su estado en un CSV que no sobrescribe. Con él puedes correr `resumen`, `normalidad` o `carta-imr` sobre `horas_habiles`. Los tiempos casi siempre son asimétricos: revisa la normalidad antes de capacidad o pruebas paramétricas
+* Verificado con fechas inventadas y valores calculados a mano (fines de semana, festivos y cambio de día). No se comparó con otra herramienta
+
 ## Recordatorios
 
 * Primero estabilidad, luego capacidad.
