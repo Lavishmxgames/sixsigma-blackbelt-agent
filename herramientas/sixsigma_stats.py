@@ -3375,7 +3375,7 @@ def _doe_nombre(factores: list[str], termino: tuple[int, ...]) -> str:
     return "*".join(factores[i] for i in termino)
 
 
-DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida")
+DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida", "Bloque")
 
 
 def _doe_sig(x, cifras: int = 4) -> float | None:
@@ -3410,11 +3410,18 @@ def _doe_validar_k(k: int) -> None:
 
 
 def cmd_doe_diseno(a):
+    bloques = getattr(a, "bloques", 1)
     factores = a.factores
     _doe_validar_k(len(factores))
     _doe_validar_nombres(factores, a.y)
     if a.replicas < 1 or a.centros < 0:
         sys.exit("Error: --replicas debe ser ≥ 1 y --centros ≥ 0.")
+    if bloques < 1:
+        sys.exit("Error: --bloques debe ser ≥ 1.")
+    if bloques > 1 and (a.replicas % bloques or a.centros % bloques):
+        sys.exit(f"Error: con --bloques {bloques} cada bloque lleva réplicas completas del diseño: --replicas "
+                 f"({a.replicas}) y --centros ({a.centros}) deben ser múltiplos de --bloques. Con 1 réplica por "
+                 "bloque faltante el bloque quedaría confundido con una interacción y no se podría separar.")
     salida_csv = Path(a.salida)
     if salida_csv.suffix.lower() not in (".csv", ".xlsx"):
         sys.exit(f"Error: --salida debe terminar en .csv o .xlsx, no en '{salida_csv.suffix}'.")
@@ -3423,13 +3430,21 @@ def cmd_doe_diseno(a):
     k = len(factores)
     # Standard (Yates) order: the first factor alternates fastest.
     base = [[1 if (i >> j) & 1 else -1 for j in range(k)] for i in range(2 ** k)]
-    filas = [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
+    # With blocks, each block holds whole replicates (and its share of the center points): the block is then
+    # orthogonal to every effect. Blocks run one after the other and the order is random inside each block.
+    por_bloque = [fila for _ in range(a.replicas // bloques) for fila in base] + [[0] * k] * (a.centros // bloques)
+    filas = por_bloque * bloques if bloques > 1 else [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
     df = pd.DataFrame(filas, columns=factores)
     df.insert(0, "OrdenEstandar", np.arange(1, len(df) + 1))
     # Without --semilla a seed is drawn and reported, so the random order can be reproduced.
     semilla = a.semilla if a.semilla is not None else int(np.random.SeedSequence().entropy % 2 ** 32)
     rng = np.random.default_rng(semilla)
-    df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
+    if bloques > 1:
+        m = len(por_bloque)
+        df.insert(1, "OrdenCorrida", np.concatenate([rng.permutation(m) + 1 + i * m for i in range(bloques)]))
+        df.insert(2, "Bloque", np.repeat(np.arange(1, bloques + 1), m))
+    else:
+        df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
     df[a.y] = np.nan
     df = df.sort_values("OrdenCorrida")
     salida_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -3437,10 +3452,16 @@ def cmd_doe_diseno(a):
         df.to_excel(salida_csv, index=False)  # openpyxl; leer() reads it back
     else:
         df.to_csv(salida_csv, index=False)
-    return {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
-            "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
-            "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
-                             "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+    res = {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
+           "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
+           "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
+                            "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+    if bloques > 1:
+        res["bloques"] = bloques
+        res["instrucciones"] += (f" La columna 'Bloque' marca los {bloques} bloques: se corren uno tras otro, cada uno "
+                                 f"con {a.replicas // bloques} réplica(s) completa(s), y el orden es aleatorio dentro de "
+                                 "cada bloque. Al analizar usa --bloque Bloque.")
+    return res
 
 
 def _doe_codificar(df: pd.DataFrame, factores: list[str]) -> tuple[pd.DataFrame, dict]:
@@ -3478,16 +3499,53 @@ def _doe_lenth(efectos: np.ndarray, alfa: float) -> dict:
     return {"PSE": pse, "ME": me, "SME": sme, "gl": d}
 
 
+def _doe_bloque(df: pd.DataFrame, nombre: str) -> tuple[pd.Series, pd.DataFrame]:
+    """Block labels of each run and their sum-to-zero columns (the last level gets -1 in every column). The
+    columns are orthogonal to the effects when every block holds whole replicates of the design."""
+    b = df[nombre]
+    if pd.api.types.is_float_dtype(b) and (b.dropna() % 1 == 0).all():
+        b = b.astype("Int64")  # a blank turns integer codes into decimals (1 becomes 1.0)
+    b = b.astype("string").str.strip().replace("", pd.NA)
+    if b.isna().any():
+        filas = [int(i) + 2 for i in df.index[b.isna()]][:5]
+        sys.exit(f"Error: el bloque '{nombre}' tiene celdas vacías (filas {filas} del archivo). Cada corrida debe "
+                 "tener su bloque.")
+    niveles = sorted(b.unique(), key=lambda v: (0, float(v)) if v.replace(".", "", 1).lstrip("-").isdigit() else (1, v))
+    if len(niveles) < 2:
+        sys.exit(f"Error: el bloque '{nombre}' tiene un solo nivel ({niveles[0]}); un bloque necesita 2 o más.")
+    ultimo = niveles[-1]
+    cols = {f"{nombre}[{n}]": ((b == n).astype(float) - (b == ultimo).astype(float)) for n in niveles[:-1]}
+    return b, pd.DataFrame(cols, index=df.index)
+
+
+def _doe_confundidos(X: pd.DataFrame, nombres: list[str], Xb: pd.DataFrame) -> list[str]:
+    """Effect terms that lie in the span of the constant and the block columns: they cannot be told apart."""
+    Z = np.column_stack([np.ones(len(X)), Xb.to_numpy()])
+    fuera = []
+    for nm in nombres:
+        v = X[nm].to_numpy()
+        resto = v - Z @ np.linalg.lstsq(Z, v, rcond=None)[0]
+        if np.linalg.norm(resto) <= 1e-8 * max(1.0, np.linalg.norm(v)):
+            fuera.append(nm)
+    return fuera
+
+
 def cmd_doe(a):
+    bloque = getattr(a, "bloque", None)
     import statsmodels.api as sm
     factores = a.factores
     k = len(factores)
     _doe_validar_k(k)
     _doe_validar_nombres(factores, a.y)
     df = leer(a.archivo)
-    for c in [*factores, a.y]:
+    for c in [*factores, a.y, *([bloque] if bloque else [])]:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    if bloque and (bloque in factores or bloque == a.y):
+        sys.exit(f"Error: el bloque '{bloque}' no puede ser también un factor o la respuesta.")
+    if not bloque and "Bloque" in df.columns:
+        print("Aviso: el archivo tiene una columna 'Bloque' y no se usó --bloque: se analiza sin bloques, y la "
+              "variación entre bloques queda en el error.", file=sys.stderr)
     y = numerico(df[a.y], avisar=False)  # "inf" is dropped like a blank, with the warning below
     faltantes = int(y.isna().sum())
     if faltantes:
@@ -3530,9 +3588,26 @@ def cmd_doe(a):
                      index=x.index)
     if n_c:
         X["PtCentral"] = centro.astype(float)
+    bl = Xb = None
+    if bloque:
+        bl, Xb = _doe_bloque(df, bloque)
+        conf = _doe_confundidos(X, nombres, Xb)
+        if conf:
+            sys.exit(f"Error: el bloque '{bloque}' está confundido con {', '.join(conf)}: sus efectos no se pueden "
+                     "separar y no se da un resultado. Si el diseño lo permite, quita esos términos con --orden; si no, "
+                     "repite el experimento con bloques de réplicas completas (doe-diseno --bloques).")
+        X = pd.concat([X, Xb], axis=1)
     X.insert(0, "Constante", 1.0)
     n, p = len(y), X.shape[1]
     gl_e = n - p
+    if bloque and gl_e <= 0:
+        sys.exit(f"Error: con el bloque como término quedan {gl_e} grados de libertad de error ({n} corridas y {p} "
+                 "parámetros): sin réplicas no hay forma de estimar el error y no se da un veredicto. Agrega réplicas "
+                 "(doe-diseno --replicas) o usa --orden menor.")
+    if bloque and np.linalg.matrix_rank(X.to_numpy()) < p:
+        sys.exit("Error: el bloque y los puntos centrales no se pueden separar entre sí (por ejemplo, todos los "
+                 "puntos centrales en un solo bloque que no tiene más corridas). Reparte los puntos centrales entre "
+                 "los bloques.")
     ss_t = float(((y - y.mean()) ** 2).sum())
     # The response does not vary when its range is within a few units of the float resolution at its
     # magnitude. Comparing to the sum of y^2 would reject 1000.067 to 1000.090 mm (large mean, small spread).
@@ -3543,6 +3618,10 @@ def cmd_doe(a):
     coef = modelo.params
     efectos = {nm: 2 * float(coef[nm]) for nm in nombres}
     ss = {nm: n_f * float(coef[nm]) ** 2 for nm in nombres}  # orthogonal columns, Montgomery eq. 6.23
+    if bloque:  # same value when the design is balanced; it also holds when a block column is not orthogonal
+        inv = np.linalg.inv(X.to_numpy().T @ X.to_numpy())
+        fv = {nm: float(inv[list(X.columns).index(nm), list(X.columns).index(nm)]) for nm in nombres}
+        ss = {nm: float(coef[nm]) ** 2 / fv[nm] for nm in nombres}
     ss_curv = None
     if n_c:
         yf, yc = y.loc[factorial].mean(), y.loc[centro].mean()
@@ -3553,6 +3632,8 @@ def cmd_doe(a):
     res = {"tipo": f"DOE factorial completo 2^{k}", "respuesta": a.y,
            "diseno": {"factores": factores, "replicas": replicas, "corridas_factoriales": n_f,
                       "puntos_centrales": n_c, "orden_maximo_del_modelo": orden}}
+    if bloque:
+        res["diseno"]["bloque"] = {"columna": bloque, "corridas_por_bloque": {k_: int(v) for k_, v in bl.value_counts().sort_index().items()}}
     if conversion:
         res["codificacion"] = conversion
     tabla = []
@@ -3561,13 +3642,20 @@ def cmd_doe(a):
         tabla.append(fila)
 
     if ms_e is not None and ms_e > DOE_TOL * ss_t:
-        se = math.sqrt(ms_e / n_f)  # standard error of a coefficient
+        def se(nm):  # standard error of a coefficient
+            return math.sqrt(ms_e * fv[nm]) if bloque else math.sqrt(ms_e / n_f)
         for fila, nm in zip(tabla, nombres):
             f_val = ss[nm] / ms_e
             pv = float(stats.f.sf(f_val, 1, gl_e))
-            fila.update({"t": _doe_sig(coef[nm] / se), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
+            fila.update({"t": _doe_sig(coef[nm] / se(nm)), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
         anova = {"error": {"gl": gl_e, "SS": _doe_sig(ss_e), "MS": _doe_sig(ms_e)},
                  "total": {"gl": n - 1, "SS": _doe_sig(ss_t)}}
+        if bloque:
+            ss_b = float((sm.OLS(y, X.drop(columns=list(Xb.columns))).fit().resid ** 2).sum()) - ss_e
+            gl_b = Xb.shape[1]
+            anova["bloques"] = {"gl": gl_b, "SS": _doe_sig(ss_b), "F": _doe_sig(ss_b / gl_b / ms_e),
+                                "p": r_p(float(stats.f.sf(ss_b / gl_b / ms_e, gl_b, gl_e))),
+                                "medias": {k_: _doe_sig(v) for k_, v in y.groupby(bl).mean().items()}}
         if ss_curv is not None:
             p_curv = float(stats.f.sf(ss_curv / ms_e, 1, gl_e))
             anova["curvatura"] = {"gl": 1, "SS": _doe_sig(ss_curv), "F": _doe_sig(ss_curv / ms_e), "p": r_p(p_curv),
@@ -3575,7 +3663,7 @@ def cmd_doe(a):
                                                 "una superficie de respuesta" if p_curv < ALFA
                                   else "Sin evidencia de curvatura en el centro del diseño"}
         # Pure error: replicated design points (factorial cells and the center group).
-        grupos = y.groupby([x[f] for f in factores])
+        grupos = y.groupby([x[f] for f in factores] + ([bl] if bloque else []))
         ss_pe = float(sum(((g - g.mean()) ** 2).sum() for _, g in grupos))
         gl_pe = int(sum(len(g) - 1 for _, g in grupos))
         gl_lof = gl_e - gl_pe
@@ -3592,7 +3680,7 @@ def cmd_doe(a):
         res["normalidad_residuos"] = (prueba_normalidad(modelo.resid.values)["conclusion"] if gl_e >= 3
                                       else "Pocos grados de libertad de error para evaluar normalidad")
         umbral, etiqueta = stats.t.ppf(1 - ALFA / 2, gl_e), "t crítico"
-        estandarizados = {nm: coef[nm] / se for nm in nombres}
+        estandarizados = {nm: coef[nm] / se(nm) for nm in nombres}
     else:
         if ms_e is not None:
             print("Aviso: el modelo ajusta los datos sin error (residuos en cero); se usa el método de Lenth.",
@@ -3616,6 +3704,9 @@ def cmd_doe(a):
         umbral, etiqueta = lenth["ME"] / lenth["PSE"], "ME de Lenth / PSE"
         estandarizados = {nm: efectos[nm] / lenth["PSE"] for nm in nombres}
 
+    res["pareto_efectos"] = {"referencia": f"{etiqueta} = {umbral:.4g}", "umbral": _doe_sig(umbral),
+                             "terminos": [{"termino": nm, "efecto_estandarizado": _doe_sig(abs(estandarizados[nm]))}
+                                          for nm in sorted(nombres, key=lambda t: -abs(estandarizados[t]))]}
     res["efectos"] = tabla
     significativos = [f["termino"] for f in tabla if f["significativo"]]
     res["terminos_significativos"] = significativos or "ninguno"
@@ -4167,10 +4258,13 @@ def main():
     s = nuevo("doe-diseno", cmd_doe_diseno, "Genera la hoja de corridas de un factorial 2^k", archivo=False)
     s.add_argument("--factores", nargs="+", required=True); s.add_argument("--salida", required=True)
     s.add_argument("--replicas", type=int, default=1); s.add_argument("--centros", type=int, default=0)
+    s.add_argument("--bloques", type=int, default=1,
+                   help="Número de bloques: cada uno lleva réplicas completas; agrega la columna Bloque")
     s.add_argument("--semilla", type=int); s.add_argument("--y", default="Y")
     s = nuevo("doe", cmd_doe, "Analiza un factorial 2^k: efectos, ANOVA, Lenth y gráficas")
     s.add_argument("--y", required=True); s.add_argument("--factores", nargs="+", required=True)
     s.add_argument("--orden", type=int, help="Orden máximo de interacción en el modelo (por defecto, todas)")
+    s.add_argument("--bloque", help="Columna del bloque: entra al modelo como término")
     s.add_argument("--graficas", help="Carpeta donde guardar las gráficas PNG")
 
     s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
