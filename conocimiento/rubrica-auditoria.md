@@ -8,7 +8,7 @@ Cada dimensión se califica de 0 a 4 y se multiplica por su peso.
 | 1. Definición del problema y alcance | 3 | Problema medible, Y bien definida, meta SMART, alcance manejable |
 | 2. Caso de negocio y beneficios | 3 | Cálculo explícito, supuestos razonables, validado |
 | 3. Sistema de medición | 3 | MSA adecuado al tipo de dato y aceptable |
-| 4. Línea base y capacidad | 2 | Datos suficientes, estabilidad, normalidad, capacidad correcta |
+| 4. Línea base y capacidad | 2 | Datos suficientes, estabilidad, normalidad o método para datos no normales (M5), capacidad correcta |
 | 5. Análisis de causa raíz | 4 | Causas verificadas con datos y pruebas adecuadas |
 | 6. Soluciones y piloto | 4 | Soluciones ligadas a causas, piloto con evidencia estadística |
 | 7. Control y sostenibilidad | 3 | Plan de control, carta en uso, documentación, entrega |
