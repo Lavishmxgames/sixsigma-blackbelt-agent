@@ -15,6 +15,8 @@ Caso inventado para práctica. Empresa, personas y fechas son ficticias, y las f
 | Plan de control: [c1-plan-de-control.md](c1-plan-de-control.md) | `entregables/` | 2026-07-24 |
 | Reporte final: [c3-reporte-final.md](c3-reporte-final.md) | `entregables/` | 2026-08-14 |
 | Cálculo de ahorros: [c2-calculo-ahorros.md](c2-calculo-ahorros.md) | `entregables/` | 2026-08-10 |
+| Carta de Finanzas: [c5-carta-finanzas.md](c5-carta-finanzas.md) | `entregables/` | 2026-08-14 |
+| Lista de entregables: [c6-lista-entregables.md](c6-lista-entregables.md) | `entregables/` | 2026-08-14 |
 | Procedimientos e instrucciones actualizados | hoja HA-L3-07 rev. C e instrucción IT-L3-12 | como en la sección 9 del reporte |
 | Programa de mantenimiento preventivo (calibración trimestral de los termorreguladores) | mantenimiento, a cargo de Paola Núñez | como en el plan de control |
 
