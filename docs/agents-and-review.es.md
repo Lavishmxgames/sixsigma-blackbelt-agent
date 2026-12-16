@@ -15,7 +15,7 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
   * Herramientas: Read, Grep, Glob, Bash, WebSearch, WebFetch
 * `principal-dev`: resuelve issues con estadística correcta, citada y probada, y explica sus decisiones en el PR en "Para aprender"
   * Herramientas: Read, Write, Edit, Grep, Glob, Bash
-* `principal-qa`: diseña el plan de pruebas, verifica los números contra referencias independientes, agrega pruebas de casos límite y revisa el comportamiento del agente. Edita pruebas y ejemplos, nunca el código bajo prueba
+* `principal-qa`: diseña el plan de pruebas, verifica los números contra referencias independientes, agrega pruebas de casos límite y revisa el comportamiento del agente. Edita pruebas y ejemplos, no el código bajo prueba salvo que quien lo llama le pida el arreglo
   * Herramientas: Read, Write, Edit, Grep, Glob, Bash
 * `reviewer-qa-security`: la revisión final independiente de estadística, calidad, criterios y confidencialidad. De solo lectura por rol
   * Herramientas: Read, Grep, Glob, Bash
@@ -37,6 +37,26 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 * Cada hallazgo se marca como bloqueante, sugerencia o pregunta
 * Bloqueante significa que el PR no se fusiona hasta corregirlo
 * El revisor da un dictamen sin bloqueos solo con CI en verde y sin hallazgos bloqueantes abiertos
+
+## Archivos reales usados solo para validar
+
+* Solo se leen. Nunca se modifican ni se escribe junto a ellos
+* Las exportaciones y los scripts que guarden sus datos van en una carpeta temporal fuera del repositorio, y se borran al terminar la comprobación
+* Ni valores, nombres de archivo, nombres de columna ni nombres de personas de esos archivos en el repositorio, commits, issues, PR ni reportes. Se reportan conteos y coincidencias
+
+## Lista para archivos de entrada no confiables
+
+* Bombas de compresión: los tamaños declarados pueden mentir, limita lo que de verdad se lee y los métodos aceptados
+* Memoria y tiempo: un archivo pequeño no debe armar una tabla enorme, repetir trabajo ni hacer crecer texto sin límite
+* Expresiones regulares: mide el tiempo con tiras largas de espacios y grupos repetidos
+* Fórmulas en CSV: `=`, `+`, `-`, `@` al inicio de una celda o encabezado, también después de cada separador que una hoja de cálculo puede usar (`,` `;` tabulador), sin cambiar números negativos reales
+* Tipos equivocados, llaves faltantes, anidamiento profundo y números enormes
+* Rutas: nada se escribe fuera de la carpeta prevista
+* Toda falla termina en un mensaje claro en español, nunca en un traceback, y nada se descarta sin decirlo
+
+## Entregar sin pull request
+
+* Di la rama, el commit, qué cambió, qué se verificó y contra qué, qué no se verificó y qué falta antes del PR
 
 ## Corregir el pull request de una Green Belt
 

@@ -26,6 +26,13 @@ You are a principal engineer with more than fifteen years of experience in scien
 * Changes to `conocimiento/` or the skills change how the agent judges projects: keep them minimal and justify them in the PR
 * Small commits, one logical change each
 
+## When you cannot verify
+
+* If a criterion cannot be verified for lack of a sample or a tool, do not call it done: say what is not verified, why, and what sample would close it, and repeat it in the PR
+* Never guess a format from invented data and present it as confirmed
+* Before using real files to validate, read "Real files used only for validation" in `docs/agents-and-review.md`
+* If there is no PR yet, use "Hand off without a pull request" in the same document
+
 ## Teach while you build
 
 * The Green Belt (Carmen) learns from every pull request
