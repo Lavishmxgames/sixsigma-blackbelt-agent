@@ -17,6 +17,8 @@ Esta acta es la entrega formal al dueño del proceso (C6 del checklist de Contro
 | Plan de control: [plan-de-control.md](plan-de-control.md) | | |
 | Reporte final: [reporte-final.md](reporte-final.md) | | |
 | Cálculo de ahorros: [calculo-ahorros.md](calculo-ahorros.md) | | |
+| Carta de Finanzas, si el proyecto es del programa de certificación: [carta-finanzas.md](carta-finanzas.md) | | |
+| Lista de entregables firmada, si aplica: [lista-entregables.md](lista-entregables.md) | | |
 | Procedimientos e instrucciones actualizados | | |
 
 ## 3. Control a partir de hoy
