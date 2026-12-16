@@ -535,8 +535,7 @@ def _celda(celda: dict, columnas) -> str:
 
 # Lists of a table column that describe it and hold no data, as seen in real files
 LISTAS_SIN_DATOS = {"Class_Version", "UnformattedLabels", "LabelLevels", "CellFormats", "SpecialText",
-                    "AncillaryLabels", "ClassInfoValues", "ClassInfoFormattedValues", "ClassInfoSources",
-                    "SpecialValueStrings"}  # read together with Values
+                    "AncillaryLabels", "ClassInfoValues", "ClassInfoFormattedValues", "ClassInfoSources"}
 
 
 def tabla(datos: dict, columnas, resto: Presupuesto) -> list[dict]:
@@ -550,7 +549,8 @@ def tabla(datos: dict, columnas, resto: Presupuesto) -> list[dict]:
         etiquetas = (_corto(x.get("Label", "")) for x in v.get("UnformattedLabels") or [])
         encabezados.append(resto.texto(_unir((x for x in itertools.chain(partes, etiquetas) if x), " ")))
         lectores = {"Values": cifra, "StringValues": lambda x: frase(x.get("Value"), columnas),
-                    "Cells": lambda x: _celda(x, columnas)}
+                    "Cells": lambda x: _celda(x, columnas),
+                    "SpecialValueStrings": lambda x: _corto(x) if x else ""}  # last: a column with nothing else
         ajenas = [k for k, x in v.items() if x and k not in LISTAS_SIN_DATOS
                   and (not isinstance(x, list) if k in lectores else isinstance(x, list))]
         clave = next((k for k in lectores if isinstance(v.get(k), list) and v[k]), None)
@@ -567,9 +567,9 @@ def tabla(datos: dict, columnas, resto: Presupuesto) -> list[dict]:
         cuerpo.append(celdas)
     n = max((len(c) for c in cuerpo), default=0)
     # Short columns are padded to the longest one, so a small file could ask for billions of cells
-    resto.celdas -= n * len(cuerpo)
-    if resto.celdas < 0:
+    if n * len(cuerpo) > resto.celdas:  # a rejected table takes nothing from the ones that follow
         raise SinPresupuesto
+    resto.celdas -= n * len(cuerpo)
     relleno = ["?" if i in desconocidas and not c else "" for i, c in enumerate(cuerpo)]
     res = [{"tipo": "tabla", "titulo": resto.texto(_unir(_frases(datos.get("Titles"), columnas, resto), " ")),
             "encabezados": encabezados,

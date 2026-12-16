@@ -467,6 +467,21 @@ class RevisionDeSeguridad(Base):
         self.assertEqual([b["tipo"] for b in res["analisis"][0]["bloques"]], ["tabla"])
         self.assertEqual(res["analisis"][0]["bloques"][0]["filas"], [["19"], ["\u2014"]])
 
+    def test_a_column_with_only_special_strings_is_shown(self):
+        tabla = {"Data": {"TableCol": [{"Value": {"UnformattedLabels": [{"Label": "GL"}],
+                                                   "SpecialValueStrings": ["\u2014", ""]}}]}}
+        res = self.json("salidas", self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], [tabla])))
+        self.assertEqual(res["analisis"][0]["bloques"][0]["filas"], [["\u2014"], [""]])
+
+    def test_an_oversized_table_does_not_reject_the_next_ones(self):
+        larga = {"Value": {"Values": [1.0] * 1000}}
+        grande = {"Data": {"TableCol": [larga] + [{"Value": {}}] * 1000}}  # 1000 x 1001 cells
+        chica = {"Data": {"TableCol": [{"Value": {"Values": [2.0]}}]}}
+        res = self.json("salidas", self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], [grande, chica])))
+        bloques = res["analisis"][0]["bloques"]
+        self.assertEqual([b["tipo"] for b in bloques], ["no leído", "tabla"])
+        self.assertEqual(bloques[1]["filas"], [["2"]])
+
     def test_the_uncompressed_limit_is_50_mb(self):
         self.assertEqual(leer_mpx.MAX_DESCOMPRIMIDO, 50 * 1024 * 1024)
 
