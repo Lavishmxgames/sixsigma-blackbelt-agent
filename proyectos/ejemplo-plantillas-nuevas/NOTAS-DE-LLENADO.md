@@ -14,6 +14,7 @@ Qué estorbó, qué faltó y qué se repite al encadenar las plantillas nuevas c
 * El AMEF ([a1-amef.csv](entregables/a1-amef.csv)) y el registro de pruebas de hipótesis ([a2-registro-pruebas-hipotesis.csv](entregables/a2-registro-pruebas-hipotesis.csv)) se agregaron después (#173). Cubren 2 de las 4 causas del AMEF, el 50 % justo, y `herramientas/cobertura_pruebas.py` lo comprueba. El AMEF es nuevo porque `ejemplo-dmaic` solo trae el AMEF de la solución (`i2-fmea-solucion.csv`) y la matriz de causas, no el AMEF del proceso con las causas que dejó el Pareto. Sus cuatro causas son las de la matriz y las del reporte final, con severidades, personas y fechas inventadas
 * La carta de Finanzas ([c5-carta-finanzas.md](entregables/c5-carta-finanzas.md)) y la lista de entregables ([c6-lista-entregables.md](entregables/c6-lista-entregables.md)) se agregaron después (#170). Este caso no llega a los mínimos del programa (beneficio de $250,000 pesos al año y cuatro meses bajo control), y los dos archivos lo dicen
 * El VSM ([m2-vsm.md](entregables/m2-vsm.md)) se agregó después (#179), con los pasos y los tiempos de ese mapa. Su VSM futuro es una propuesta y no se probó
+* La hoja de trabajo estándar ([i2-trabajo-estandar.md](entregables/i2-trabajo-estandar.md)) y la auditoría 5S ([i3-auditoria-5s.md](entregables/i3-auditoria-5s.md)) se agregaron después (#179). Sus tiempos y calificaciones son inventados
 
 ## Lo que funcionó
 * Los números coinciden entre plantillas: el Ppk, el scrap y el ahorro son los mismos en el piloto, el plan de control, los ahorros y el reporte
