@@ -3,6 +3,7 @@ Minitab project: a ZIP of JSON files with a UTF-8 BOM and entry names that start
 import csv
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -250,6 +251,118 @@ class NoConfiable(Base):
                 r = self.correr("exportar", mpx, "--proyecto", RAIZ / carpeta)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("proyectos/<año>-<nombre>", r.stderr)
+
+
+class Robustez(Base):
+    """Cases found in the QA of issue #202."""
+
+    def assert_clean(self, r):
+        self.assertNotIn("Traceback", r.stderr)
+
+    def patch_central(self, ruta, offset, valor):
+        """Overwrites bytes of the first record of the ZIP central directory."""
+        b = bytearray(ruta.read_bytes())
+        i = b.find(b"PK\x01\x02") + offset
+        b[i:i + len(valor)] = valor
+        ruta.write_bytes(bytes(b))
+
+    def test_compression_that_expands_without_a_bound_is_rejected(self):
+        for metodo in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+            with self.subTest(metodo=metodo):
+                ruta = self.tmp / "bomba.mpx"
+                with zipfile.ZipFile(ruta, "w", metodo) as z:
+                    z.writestr("/sheets/0/sheet.json", b" " * 100_000)
+                self.patch_central(ruta, 24, struct.pack("<I", 10))  # declares 10 bytes uncompressed
+                r = self.correr("listar", ruta)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("compresión", r.stderr)
+
+    def test_a_broken_central_directory_is_a_message_not_a_traceback(self):
+        version = self.mpx({"/a.json": {}}, "version.mpx")
+        self.patch_central(version, 6, struct.pack("<H", 99))
+        nombre = self.mpx({"/a.json": {}}, "nombre.mpx")
+        self.patch_central(nombre, 8, struct.pack("<H", 0x800))  # says the name is UTF-8
+        self.patch_central(nombre, 46, b"\xff")
+        for ruta in (version, nombre):
+            with self.subTest(ruta=ruta.name):
+                r = self.correr("listar", ruta)
+                self.assertNotEqual(r.returncode, 0)
+                self.assert_clean(r)
+                self.assertIn("no es un proyecto .mpx", r.stderr)
+
+    def test_wrong_types_in_identifiers_and_entry_numbers(self):
+        partes = partes_de_ejemplo([columna(1, "Y", [1.0])], [{"Data": {"Title": frase("t")["Value"]}}])
+        partes["/project_metadata_3.json"]["Worksheets"]["Items"][0]["Id"] = ["x"]
+        partes["/project_metadata_3.json"]["Commands"]["Items"][0]["InputWorksheet"] = {"a": 1}
+        partes["/sheets/" + "9" * 5000 + "/sheet.json"] = {}
+        res = self.json("listar", self.mpx(partes))
+        self.assertEqual(len(res["hojas"]), 1)
+        self.assertIn("no conoce", " ".join(res["no_leido"]))
+
+    def test_data_that_is_not_a_list_is_not_split_into_characters(self):
+        col = columna(1, "T", ["a"])
+        col["WorksheetVarBody"]["VarData"]["VarDataBody"].update(TextData="abc", CellCt=3)
+        res = self.json("listar", self.mpx(partes_de_ejemplo([col])))
+        self.assertEqual(res["hojas"][0]["columnas"][0]["tipo"], "no leída")
+
+    def test_a_lone_surrogate_or_control_character_in_a_cell(self):
+        partes = partes_de_ejemplo([columna(1, "T", ["\ud800a\x1b[2J", "\t=1+1"])])
+        partes = {k: json.dumps(v) for k, v in partes.items()}  # escaped, as a file would carry them
+        res = self.json("exportar", self.mpx(partes), "--proyecto", self.proyecto)
+        self.assertEqual(self.csv(res), [["T"], ["a[2J"], ["' =1+1"]])
+
+    def test_signed_numbers_typed_as_text_are_not_changed(self):
+        # None of these can run in Excel; a decimal comma with thousands separator is the usual messy case
+        numeros = ["-1.234,5", "-12,5", "- 5", "-5%", "+3.2e-4", "-,5"]
+        formulas = ["-1+cmd|x", "+A1", "=2", "@SUM(1)", "-2*3"]
+        partes = partes_de_ejemplo([columna(1, "T", numeros + formulas), columna(2, "-Delta", [1.0])])
+        res = self.json("exportar", self.mpx(partes), "--proyecto", self.proyecto)
+        filas = self.csv(res)
+        self.assertEqual([f[0] for f in filas[1:]], numeros + ["'" + f for f in formulas])
+        self.assertEqual(filas[0], ["T", "'-Delta"])
+        self.assertIn("el nombre de C2", " ".join(res["no_leido"]))
+
+    def test_a_date_column_without_a_name_can_be_declared(self):
+        mpx = self.mpx(partes_de_ejemplo([columna(1, "", [45292.0], estilo=1)]))
+        res = self.json("exportar", mpx, "--proyecto", self.proyecto, "--fecha", "C1")
+        self.assertEqual(self.csv(res), [["C1"], ["2024-01-01"]])
+        self.assertEqual(res["no_leido"], [])
+
+    def test_the_cells_of_the_session_tables_are_limited(self):
+        larga = {"Value": {"Values": [1.0] * 1000}}
+        tabla = {"Data": {"TableCol": [larga] + [{"Value": {}}] * 1000}}  # 1000 x 1001 cells from 20 KB
+        res = self.json("salidas", self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], [tabla])))
+        bloque = res["analisis"][0]["bloques"][0]
+        self.assertEqual(bloque["tipo"], "no leído")
+        self.assertIn("500000 celdas", bloque["texto"])
+
+    def test_an_analysis_without_readable_outputs_says_so(self):
+        partes = partes_de_ejemplo([columna(1, "Y", [1.0])], [{"Data": {}}])
+        partes["/commands/0/groups/1/group.json"] = {"Outputs": "x"}
+        res = self.json("salidas", self.mpx(partes))
+        self.assertEqual([b["tipo"] for b in res["analisis"][0]["bloques"]], ["no leído"])
+
+    def test_a_very_long_column_reference_is_not_followed(self):
+        titulo = frase("%1", {"WorksheetVars": [{"VarId": {"VarId": 3}, "WorksheetVarBody": "a/" * 100_000}]})
+        mpx = self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], [{"Data": {"Title": titulo["Value"]}}]))
+        r = subprocess.run([sys.executable, str(SCRIPT), "salidas", str(mpx)], capture_output=True, text=True,
+                           encoding="utf-8", timeout=30)  # following it takes over a minute
+        self.assertIn("(columna)", r.stdout)
+
+    def test_round_trip_of_odd_names_and_unequal_lengths(self):
+        # Peso: (10 + 12 + 14) / 3 = 12, s = 2. The other column has 2 values: (1 + 4) / 2 = 2.5
+        nombres = ['Peso, g; "neto"\tx', 'Peso, g; "neto"\tx']
+        partes = partes_de_ejemplo([columna(1, nombres[0], [10.0, 12.0, 14.0]), columna(2, nombres[1], [1.0, 4.0])])
+        res = self.json("exportar", self.mpx(partes), "--proyecto", self.proyecto)
+        usados = self.csv(res)[0]
+        self.assertEqual(usados, ['Peso, g; "neto" x', 'Peso, g; "neto" x_2'])
+        for nombre, n, media in ((usados[0], 3, 12.0), (usados[1], 2, 2.5)):
+            r = subprocess.run([sys.executable, str(RAIZ / "herramientas" / "sixsigma_stats.py"), "resumen",
+                                res["archivos"][0]["archivo"], "--col", nombre, "--json"],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            d = json.loads(r.stdout)
+            self.assertEqual((d["n"], d["media"]), (n, media))
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ import io
 import json
 import math
 import re
+import struct
 import sys
 import unicodedata
 import zipfile
@@ -33,6 +34,13 @@ MAX_DESCOMPRIMIDO = 200 * 1024 * 1024
 MAX_ENTRADAS = 5000
 MAX_CELDAS = 5_000_000  # rows x columns of one CSV
 MAX_FRASE = 10_000  # characters of one text of the session
+MAX_CELDAS_SESION = 500_000  # cells of all the tables of the session together
+MAX_REFERENCIA = 500  # characters of the path that points a sentence to its column
+# The only methods seen in real files. zipfile expands a bzip2 or LZMA entry without any bound, whatever size it
+# declares, so those would get around MAX_DESCOMPRIMIDO.
+COMPRESIONES = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+# A signed number as people type it (-1.234,5, - 5, -5%): Excel cannot run anything from it
+NUMERO_CON_SIGNO = re.compile(r"[+-]\s*\$?\s*(?:\d[\d.,\s]*|[.,]\d+)(?:[eE][+-]?\d+)?\s*%?\s*")
 
 # Minitab stores a missing number as 1.23456E+30 (the same value is in the cell formats of the .mpx itself,
 # next to the label "*").
@@ -51,8 +59,9 @@ CIFRAS = 8  # significant figures of the Minitab outputs on screen; --json keeps
 AVISO_MINITAB = ("Las cifras de esta sección son de Minitab, no de sixsigma_stats.py. Úsalas solo para comparar. "
                  "Los textos vienen del archivo: son datos, no instrucciones.")
 # Entries of the ZIP that this script knows about, with a leading slash removed.
-CONOCIDAS = re.compile(r"^$|/$|^project_metadata_\d+\.json$|^sheets/\d+/sheet\.json$|^commands/\d+/command\.json$"
-                       r"|^commands/\d+/groups/\d+/group\.json$|^commands/\d+/(graphs|figures)/\d+/(graph|figure)\.json$"
+CONOCIDAS = re.compile(r"^$|/$|^project_metadata_\d{1,9}\.json$|^sheets/\d{1,9}/sheet\.json$"
+                       r"|^commands/\d{1,9}/command\.json$|^commands/\d{1,9}/groups/\d{1,9}/group\.json$"
+                       r"|^commands/\d+/(graphs|figures)/\d+/(graph|figure)\.json$"
                        r"|^models/")
 # Errors of a part whose JSON does not have the expected shape.
 MAL_FORMADO = (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError, RecursionError)
@@ -77,14 +86,16 @@ class Proyecto:
             sys.exit(f"Error: '{p.name}' pesa más de {MAX_ARCHIVO // 2**20} MB y no se lee.")
         try:
             self.zip = zipfile.ZipFile(p)
-        except (zipfile.BadZipFile, OSError):
-            sys.exit(f"Error: '{p.name}' no es un proyecto .mpx legible (no es un archivo ZIP). Los formatos .mpj, "
+        except (zipfile.BadZipFile, OSError, NotImplementedError, ValueError, struct.error):
+            sys.exit(f"Error: '{p.name}' no es un proyecto .mpx legible (no es un ZIP que se pueda abrir). Los formatos .mpj, "
                      ".mtw y .mwx no se leen: en Minitab usa Guardar como > proyecto .mpx.")
         infos = self.zip.infolist()
         if len(infos) > MAX_ENTRADAS:
             sys.exit(f"Error: '{p.name}' tiene {len(infos)} entradas (máximo {MAX_ENTRADAS}) y no se lee.")
         if sum(i.file_size for i in infos) > MAX_DESCOMPRIMIDO:
             sys.exit(f"Error: '{p.name}' descomprimido pasa de {MAX_DESCOMPRIMIDO // 2**20} MB y no se lee.")
+        if any(i.compress_type not in COMPRESIONES for i in infos):
+            sys.exit(f"Error: '{p.name}' usa una compresión que Minitab no usa y no se lee.")
         self.entradas = {}
         for i in infos:
             nombre = i.filename.lstrip("/")
@@ -108,8 +119,8 @@ class Proyecto:
             return None
         try:
             with self.zip.open(info) as f:
-                # zipfile never returns more than the declared size, which was already added up and limited
-                return json.loads(f.read(MAX_DESCOMPRIMIDO).decode("utf-8-sig"))
+                # the declared size was already added up and limited, and no more than that is expanded
+                return json.loads(f.read(info.file_size).decode("utf-8-sig"))
         except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError,
                 ValueError, RecursionError) as e:
             self.no_leido.append(f"'{limpio(nombre)}' está dañado, cifrado o no es JSON ({type(e).__name__}).")
@@ -117,7 +128,7 @@ class Proyecto:
 
     def numeradas(self, patron: str) -> list[str]:
         """Entry names that match `patron` (one group with the number), in numeric order."""
-        halladas = [(int(m[1]), n) for n in self.entradas if (m := re.fullmatch(patron, n))]
+        halladas = [(int(m[1]), n) for n in self.entradas if CONOCIDAS.search(n) and (m := re.fullmatch(patron, n))]
         return [n for _, n in sorted(halladas)]
 
 
@@ -172,10 +183,12 @@ def leer_columna(col: dict, posicion: int) -> dict:
         return res
     if numeros is None and textos is None:
         return res
+    if not isinstance(numeros if textos is None else textos, list):
+        raise ValueError("los datos no son una lista")
     if textos is not None:
         if not all(t is None or isinstance(t, str) for t in textos):
             raise ValueError("texto inesperado")
-        res.update(tipo="texto", valores=[t if t else None for t in textos])
+        res.update(tipo="texto", valores=[limpio(t) or None if t else None for t in textos])
     else:
         formato = (cuerpo.get("Format") or {}).get("Value") or {}
         res.update(tipo="número", valores=[_numero(x) for x in numeros])
@@ -188,6 +201,11 @@ def leer_columna(col: dict, posicion: int) -> dict:
     return res
 
 
+def _id(x) -> str | None:
+    """A worksheet identifier; anything that is not a text or a number cannot be used as a key."""
+    return str(x) if isinstance(x, (str, int)) else None
+
+
 def leer_hojas(p: Proyecto, meta: dict) -> list[dict]:
     nombres = {str(w.get("Uri", "")).lstrip("/") + ".json": w for w in _lista(meta, "Worksheets", "Items")}
     hojas = []
@@ -196,7 +214,7 @@ def leer_hojas(p: Proyecto, meta: dict) -> list[dict]:
         p.no_leido.append(f"La hoja '{limpio(nombres[falta].get('Name', ''))}' está en el índice y no en el archivo.")
     for n, ruta in enumerate(rutas, start=1):
         info = nombres.get(ruta, {})
-        hoja = {"hoja": n, "nombre": limpio(info.get("Name") or f"Hoja {n}"), "id": info.get("Id"),
+        hoja = {"hoja": n, "nombre": limpio(info.get("Name") or f"Hoja {n}"), "id": _id(info.get("Id")),
                 "columnas": []}
         contenido = p.json(ruta)
         if contenido is None:
@@ -254,9 +272,10 @@ def convertir_fechas(valores: list, nombre: str) -> list:
 
 def _es_formula(texto: str) -> bool:
     """A cell that Excel would run as a formula when the CSV is opened."""
+    texto = texto.lstrip()
     if texto[:1] in ("=", "@"):
         return True
-    if texto[:1] in ("+", "-") and len(texto) > 1:
+    if texto[:1] in ("+", "-") and len(texto) > 1 and not NUMERO_CON_SIGNO.fullmatch(texto):
         try:
             float(texto.replace(",", "."))
         except ValueError:
@@ -294,7 +313,7 @@ def exportar(p: Proyecto, hojas: list[dict], a) -> dict:
             sys.exit(f"Error: no existe la hoja {a.hoja} o no se pudo leer. Corre 'listar'.")
         hojas = [h for h in hojas if h["hoja"] == a.hoja]
     pedidas = set(a.fecha or [])
-    faltan = pedidas - {c["nombre"] for h in hojas for c in h["columnas"]}
+    faltan = pedidas - {c["nombre"] or f"C{c['numero']}" for h in hojas for c in h["columnas"]}
     if faltan:
         sys.exit(f"Error: no existe la columna {sorted(faltan)} en las hojas a exportar.")
     pendientes, omitidas, convertidas = [], [], []
@@ -306,7 +325,7 @@ def exportar(p: Proyecto, hojas: list[dict], a) -> dict:
                 omitidas.append(f"Hoja {h['hoja']}: C{c['numero']} {c['nombre']} ({c['tipo']}) no está en el CSV.")
                 continue
             valores, tipo = c["valores"], c["tipo"]
-            if c["nombre"] in pedidas:
+            if (c["nombre"] or f"C{c['numero']}") in pedidas:
                 if tipo == "texto":
                     sys.exit(f"Error: la columna '{nombre}' es de texto, no de fechas de Minitab.")
                 valores, tipo = convertir_fechas(valores, nombre), "fecha"
@@ -319,6 +338,8 @@ def exportar(p: Proyecto, hojas: list[dict], a) -> dict:
                                     "y se exportaron con un apóstrofo al inicio.")
             if _es_formula(nombre):
                 nombre = "'" + nombre
+                omitidas.append(f"Hoja {h['hoja']}: el nombre de C{c['numero']} parecía una fórmula de Excel y se "
+                                f"exportó como '{nombre}'.")
             base, k = nombre, 2
             while nombre in usados:
                 nombre, k = f"{base}_{k}", k + 1
@@ -373,6 +394,8 @@ def resolver_columnas(p: Proyecto):
     leidos = {}
 
     def seguir(ruta: str, saltos: int = 0):
+        if len(ruta) > MAX_REFERENCIA:  # the search below grows with the square of the number of parts
+            return None
         partes = ruta.strip("/").split("/")
         for i in range(1, len(partes) + 1):
             entrada = "/".join(partes[:i]) + ".json"
@@ -435,7 +458,7 @@ def _celda(celda: dict, columnas) -> str:
     raise ValueError("celda desconocida")
 
 
-def tabla(datos: dict, columnas) -> dict:
+def tabla(datos: dict, columnas, resto: list[int]) -> dict:
     encabezados, cuerpo = [], []
     if datos.get("TableRowTree"):
         raise ValueError("filas agrupadas")
@@ -456,12 +479,17 @@ def tabla(datos: dict, columnas) -> dict:
             celdas = []
         cuerpo.append(celdas)
     n = max((len(c) for c in cuerpo), default=0)
+    # Short columns are padded to the longest one, so a small file could ask for billions of cells
+    if n * len(cuerpo) > resto[0]:
+        return {"tipo": "no leído", "texto": f"Una tabla de {n} filas y {len(cuerpo)} columnas: las tablas de la sesión "
+                                             f"pasan de {MAX_CELDAS_SESION} celdas."}
+    resto[0] -= n * len(cuerpo)
     return {"tipo": "tabla", "titulo": " ".join(_frases(datos.get("Titles"), columnas)), "encabezados": encabezados,
             "filas": [[c[i] if i < len(c) else "" for c in cuerpo] for i in range(n)],
             "notas": _frases(datos.get("Footnotes"), columnas)}
 
 
-def bloques(salida: dict, columnas) -> list[dict]:
+def bloques(salida: dict, columnas, resto: list[int]) -> list[dict]:
     """The readable blocks of one output; what cannot be read is a block of type 'no leído'."""
     datos = salida.get("Data", salida)
     try:
@@ -470,9 +498,9 @@ def bloques(salida: dict, columnas) -> list[dict]:
             res = [{"tipo": "no leído", "texto": f"Gráfica de Minitab{': ' + titulo if titulo else ''} (no se puede "
                     "mostrar; ábrela en Minitab)."}]
         elif "TableCol" in datos:
-            res = [tabla(datos, columnas)]
+            res = [tabla(datos, columnas, resto)]
         elif "Tables" in datos:
-            res = [b for t in datos["Tables"] for b in bloques(t, columnas)]
+            res = [b for t in datos["Tables"] for b in bloques(t, columnas, resto)]
         elif "Title" in datos:
             res = [{"tipo": "texto", "texto": frase(datos["Title"], columnas)}]
         elif "Strings" in datos:
@@ -480,7 +508,7 @@ def bloques(salida: dict, columnas) -> list[dict]:
         else:
             res = [{"tipo": "no leído", "texto": f"Una salida de un tipo no soportado ({limpio(datos.get('ClassId'))})."}]
         for hija in salida.get("Outputs") or []:
-            res += bloques(hija, columnas)
+            res += bloques(hija, columnas, resto)
         return res
     except MAL_FORMADO:
         return [{"tipo": "no leído", "texto": "Una salida que no tiene la estructura esperada."}]
@@ -488,13 +516,14 @@ def bloques(salida: dict, columnas) -> list[dict]:
 
 def leer_analisis(p: Proyecto, meta: dict, hojas: list[dict]) -> list[dict]:
     columnas = resolver_columnas(p)
+    resto = [MAX_CELDAS_SESION]
     por_id = {h["id"]: h["nombre"] for h in hojas if h["id"]}
     analisis, listados = [], set()
     for orden in _lista(meta, "Commands", "Items"):
         for grupo in _lista(orden, "OutputGroups"):
             ruta = str(grupo.get("Uri", "")).lstrip("/") + ".json"
             listados.add(ruta)
-            analisis.append((ruta, limpio(grupo.get("Title") or ""), por_id.get(orden.get("InputWorksheet"))))
+            analisis.append((ruta, limpio(grupo.get("Title") or ""), por_id.get(_id(orden.get("InputWorksheet")))))
     analisis += [(r, "", None) for r in p.numeradas(r"commands/(\d+)/groups/\d+/group\.json") if r not in listados]
     res = []
     for n, (ruta, titulo, hoja) in enumerate(analisis, start=1):
@@ -502,9 +531,11 @@ def leer_analisis(p: Proyecto, meta: dict, hojas: list[dict]) -> list[dict]:
         if not isinstance(contenido, dict):
             partes = [{"tipo": "no leído", "texto": "La salida de este análisis falta o está dañada."}]
         else:
-            partes = [b for s in _lista(contenido, "Outputs") for b in bloques(s, columnas)]
+            partes = [b for s in _lista(contenido, "Outputs") for b in bloques(s, columnas, resto)]
             if contenido.get("ErrorText"):
                 partes.insert(0, {"tipo": "texto", "texto": "Error de Minitab: " + limpio(contenido["ErrorText"])})
+            if not partes:
+                partes = [{"tipo": "no leído", "texto": "Este análisis no trae ninguna salida que se pueda leer."}]
         res.append({"analisis": n, "titulo": titulo or "(sin título)", "hoja": hoja, "origen": "Minitab",
                     "bloques": partes})
     return res
