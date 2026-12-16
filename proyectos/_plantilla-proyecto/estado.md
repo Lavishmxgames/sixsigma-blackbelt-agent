@@ -21,7 +21,7 @@
 | Control | |
 
 ## Entregables por fase
-<!-- Estado: Pendiente, En curso, Listo o No aplica. Fecha: cuando cambió el estado. -->
+<!-- Estado: Pendiente, En curso, Listo o No aplica. Fecha: cuando cambió el estado. La fase se escribe en cada fila, igual que en el Cronograma. En DMADV cambia también estas filas. -->
 | Fase | Entregable | Estado | Fecha | Notas |
 |---|---|---|---|---|
 | Define | Project Charter | Pendiente | | |

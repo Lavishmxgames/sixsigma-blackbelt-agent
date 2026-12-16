@@ -76,7 +76,8 @@ class QueSigue(unittest.TestCase):
     def test_the_tollgate_comes_when_nothing_is_open(self):
         r = pasos_en_json(EJEMPLO, "2026-08-14")
         self.assertEqual(r["fase_actual"], "Control")
-        self.assertEqual(r["dias_para_la_meta"], 17)
+        self.assertEqual(r["dias_para_la_meta"], -14)
+        self.assertTrue(r["cronograma_vencido"])
         self.assertEqual(r["siguientes_pasos"], ["Tollgate de Control"])
         self.assertEqual(r["secciones_que_faltan"], [])
 
@@ -104,6 +105,44 @@ class QueSigue(unittest.TestCase):
                 self.assertNotIn("Traceback", p.stderr)
         p = correr_pasos(RAIZ / "no-existe.md")
         self.assertIn("no existe", p.stderr)
+
+
+class ArchivosEditadosAMano(unittest.TestCase):
+    def test_phase_names_ignore_case_and_bold(self):
+        texto = INVENTADO.replace("| Fase actual | Measure |", "| Fase actual | **measure** |")
+        texto = texto.replace("| Measure | MSA |", "| **measure** | MSA |")
+        self.assertIn("Measure: MSA (Pendiente)", pasos_en_json(texto, "2026-03-22")["siguientes_pasos"])
+
+    def test_nothing_is_dropped_in_silence(self):
+        casos = (("| Measure | MSA |", "| Medición | MSA |", "no está en el Cronograma"),
+                 ("| Measure | MSA |", "|  | MSA |", "no está en el Cronograma"),
+                 ("| Measure | MSA |", "Measure | MSA |", "no empieza con"),
+                 ("| Fase | Entregable |", "| Etapa | Entregable |", "faltan las columnas: Fase"),
+                 ("|---|---|---|---|---|", "", "debajo del encabezado"),
+                 ("| Measure | MSA |", "| Measure | MSA | a |", "celdas"))
+        for antes, despues, frase in casos:
+            with self.subTest(despues=despues):
+                p = correr_pasos(INVENTADO.replace(antes, despues, 1), "--hoy", "2026-03-22")
+                self.assertEqual(p.returncode, 1)
+                self.assertIn(frase, p.stderr)
+                self.assertNotIn("Traceback", p.stderr)
+
+    def test_headings_ignore_case_and_no_tollgate_without_deliverables(self):
+        texto = INVENTADO.replace("## Entregables por fase", "## Entregables por Fase")
+        self.assertEqual(pasos_en_json(texto, "2026-03-22")["secciones_que_faltan"], [])
+        r = pasos_en_json(INVENTADO.replace("## Entregables por fase", "## Otra cosa"), "2026-03-22")
+        self.assertEqual(r["siguientes_pasos"], [])
+
+    def test_other_bullets_count_as_alerts(self):
+        texto = INVENTADO + "- [ ] con guion\n* sin casilla\n* [] casilla vacia\n- [X] cerrada\n"
+        self.assertEqual(pasos_en_json(texto, "2026-03-22")["alertas"],
+                         ["Falta la firma del Champion", "con guion", "sin casilla", "casilla vacia"])
+
+    def test_a_missing_earlier_date_gives_no_calendar_phase(self):
+        r = pasos_en_json(INVENTADO.replace("| Define | 2026-03-01 |", "| Define | |"), "2026-03-22")
+        self.assertIsNone(r["fase_segun_calendario"])
+        self.assertEqual(r["fases_sin_fecha"], ["Define"])
+        self.assertFalse(r["cronograma_vencido"])
 
 
 class Skills(unittest.TestCase):

@@ -19,7 +19,7 @@ Proyecto de ejemplo con datos inventados.
 | Measure | 2026-02-27 |
 | Analyze | 2026-04-10 |
 | Improve | 2026-06-05 |
-| Control | 2026-08-31 |
+| Control | 2026-07-31 |
 
 ## Tollgates
 | Fase | Fecha | Dictamen | Reporte |
@@ -42,7 +42,7 @@ Proyecto de ejemplo con datos inventados.
 | Analyze | Pruebas de hipótesis y regresión | Listo | 2026-04-10 | `entregables/a2-analisis-analyze.md` |
 | Improve | Soluciones, selección y piloto | Listo | 2026-06-05 | `entregables/i1-analisis-improve.md` |
 | Improve | FMEA de la solución | Listo | 2026-06-05 | `entregables/i2-fmea-solucion.csv` |
-| Control | Plan de control | Listo | 2026-08-10 | `entregables/c1-plan-de-control.md` |
+| Control | Plan de control | Listo | 2026-07-24 | `entregables/c1-plan-de-control.md` |
 | Control | Cartas, capacidad, scrap y beneficio | Listo | 2026-08-10 | `entregables/c2-analisis-control.md` |
 
 ## Alertas abiertas
