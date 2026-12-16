@@ -11,7 +11,7 @@ description: Auditar un proyecto Six Sigma completo (todas las fases hasta la ac
 2. **Trazabilidad de punta a punta.** Verifica que haya un hilo lógico:
    problema (Y) → línea base medida → MSA válido → causas raíz (X) verificadas con datos → soluciones que atacan esas X → mejora demostrada estadísticamente → controles que la sostienen → beneficio validado.
    Cada eslabón roto es un hallazgo.
-3. **Recalcula** con el skill `analisis-estadistico`: línea base, capacidad antes/después, MSA, pruebas de hipótesis y la mejora. Anota diferencias.
+3. **Verifica los datos y las cifras** con el skill `verificacion-datos` y **recalcula** con el skill `analisis-estadistico`: línea base, capacidad antes/después, MSA, pruebas de hipótesis y la mejora. Anota diferencias.
 4. **Revisa los beneficios.** ¿El ahorro tiene cálculo explícito, supuestos razonables y validación de Finanzas? Distingue ahorro duro (en el estado de resultados) de suave (evitado, capacidad liberada).
 5. **Revisa las revisiones de tollgate previas** en `revisiones/`: ¿se cerraron las condiciones?
 6. **Puntúa** con `conocimiento/rubrica-auditoria.md`.
@@ -35,6 +35,6 @@ Fecha: · Auditor: Agente Black Belt · Green Belt: · Metodología: · Fase:
 
 ## Severidad de hallazgos
 
-* **Crítico:** invalida la conclusión del proyecto (MSA no aceptable, causa raíz sin evidencia, mejora no significativa, ahorro sin sustento).
+* **Crítico:** invalida la conclusión del proyecto (MSA no aceptable, causa raíz sin evidencia, mejora no significativa, ahorro sin sustento, línea base, resultado o dato del ahorro que no se reproduce, línea base `No verificable`, dos definiciones de la Y).
 * **Mayor:** debilita la conclusión pero se puede corregir (muestra pequeña, falta de plan de reacción).
 * **Menor:** forma, documentación, claridad.

@@ -14,3 +14,6 @@ Español: [README.es.md](README.es.md)
   * [0002](adr/0002-agent-content-in-spanish.md): the agent's content is in Spanish
   * [0003](adr/0003-real-projects-out-of-the-repository.md): real projects stay out of the repository
   * [0004](adr/0004-board-follows-the-labels.md): the board follows the labels
+  * [0005](adr/0005-agents-merge-when-the-owner-asks.md): agents merge when the owner asks
+  * [0006](adr/0006-mit-license.md): the project uses the MIT license
+  * [0007](adr/0007-data-check-as-a-skill.md): the data check is a skill

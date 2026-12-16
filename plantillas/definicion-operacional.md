@@ -44,6 +44,7 @@ Proyecto: ____________  Versión: ______  Fecha: ______
 * Coincide cuando la definición de la sección 1, aplicada a los datos crudos, da la cifra del charter con el mismo redondeo
 * Si no coincide, no se avanza con esa cifra: se encuentra de qué reporte o filtro salió, o se reemplaza por la recalculada y se corrige el charter
 * Si el charter no trae cifra, se escribe "por medir" y se recalcula en Measure
+* Si cambia la definición, sube la versión y vuelve a calcular todas las cifras del proyecto que la usan
 * Anota qué definiciones probaste cuando una cifra no se pudo reproducir, para que no se repita la búsqueda
 
 ## 4. Reproducción
