@@ -82,7 +82,7 @@ Español: [CONTRIBUTING.es.md](CONTRIBUTING.es.md)
 
 ## Python and dependencies
 
-* Supported Python: 3.11 or later. CI tests 3.11 and 3.13
+* Supported Python: 3.11 or later. CI tests 3.13, and 3.11 with the minimum versions
 * CI also runs the tests on 3.11 with exactly each floor of `herramientas/requirements.txt`
 * `herramientas/requirements.txt` holds floors (`>=`), not pins. pip installs the newest version that each Python allows
 * A floor is raised only when the code needs a newer feature or a fix, and never above what Python 3.11 can install
