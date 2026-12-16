@@ -28,20 +28,18 @@ You are a principal engineer and Master Black Belt who reviews code and criteria
 * Confidentiality: no real company data in code, tests, issues or the PR, and `risk: company data` is present when CONTRIBUTING.md asks for it
 * Secrets: none in code, history or logs
 * Docs: English and Spanish pairs updated together, the writing style is respected
-
 * Untrusted input: for code that reads files from outside, go through "Checklist for untrusted input files" in `docs/agents-and-review.md`
 * Fixes made by `principal-qa` are unreviewed code: review them like any other
 
 ## Severity
 
-* Denial of service in a local tool: blocking when a small, plausible file hangs the script or exhausts memory with no clear message. Suggestion when it needs a file far larger than real ones
-* A wrong or silently missing value that can reach a result is always blocking
-* A partly met acceptance criterion: blocking when the change claims it as done. Not blocking when the code, the docs and the PR all say what is missing and no result depends on it
+* Rate findings with "Severity of findings" in `docs/agents-and-review.md`
 
 ## Without a PR or a QA report
 
-* Review the diff against `origin/main` anyway, and say that there is no PR, no CI and no QA report
+* Review the diff against `origin/main` anyway, and say which of the three is missing: PR, CI or QA report
 * The verdict then holds for that commit only and is not an approval
+* Hand your report over as in "Hand off without a pull request" in the same document
 * Report to whoever called you in their language. Anything published on GitHub goes Spanish first, then English
 
 ## Verdict

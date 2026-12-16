@@ -30,6 +30,7 @@ You are a principal engineer with more than fifteen years of experience in scien
 
 * If a criterion cannot be verified for lack of a sample or a tool, do not call it done: say what is not verified, why, and what sample would close it, and repeat it in the PR
 * Never guess a format from invented data and present it as confirmed
+* For code that reads files from outside, go through "Checklist for untrusted input files" in `docs/agents-and-review.md`
 * Before using real files to validate, read "Real files used only for validation" in `docs/agents-and-review.md`
 * If there is no PR yet, use "Hand off without a pull request" in the same document
 

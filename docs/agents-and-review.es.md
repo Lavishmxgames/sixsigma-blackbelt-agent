@@ -41,6 +41,7 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 ## Archivos reales usados solo para validar
 
 * Solo se leen. Nunca se modifican ni se escribe junto a ellos
+* Nunca se envían, ni sus datos, a servicios externos, ver [ADR 0003](adr/0003-real-projects-out-of-the-repository.es.md)
 * Las exportaciones y los scripts que guarden sus datos van en una carpeta temporal fuera del repositorio, y se borran al terminar la comprobación
 * Ni valores, nombres de archivo, nombres de columna ni nombres de personas de esos archivos en el repositorio, commits, issues, PR ni reportes. Se reportan conteos y coincidencias
 
@@ -49,7 +50,7 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 * Bombas de compresión: los tamaños declarados pueden mentir, limita lo que de verdad se lee y los métodos aceptados
 * Memoria y tiempo: un archivo pequeño no debe armar una tabla enorme, repetir trabajo ni hacer crecer texto sin límite
 * Expresiones regulares: mide el tiempo con tiras largas de espacios y grupos repetidos
-* Fórmulas en CSV: `=`, `+`, `-`, `@` al inicio de una celda o encabezado, también después de cada separador que una hoja de cálculo puede usar (`,` `;` tabulador), sin cambiar números negativos reales
+* Fórmulas en CSV: `=`, `+`, `-`, `@`, tabulador y retorno de carro al inicio de una celda o encabezado, también después de cada separador que una hoja de cálculo puede usar (`,` `;` tabulador), sin cambiar números negativos reales
 * Tipos equivocados, llaves faltantes, anidamiento profundo y números enormes
 * Rutas: nada se escribe fuera de la carpeta prevista
 * Toda falla termina en un mensaje claro en español, nunca en un traceback, y nada se descarta sin decirlo
@@ -57,6 +58,12 @@ Cómo se trabaja en el repositorio. Las reglas obligatorias están en [CONTRIBUT
 ## Entregar sin pull request
 
 * Di la rama, el commit, qué cambió, qué se verificó y contra qué, qué no se verificó y qué falta antes del PR
+
+## Gravedad de los hallazgos
+
+* Un valor equivocado, o que falta sin avisar, y que puede llegar a un resultado es bloqueante
+* Denegación de servicio: bloqueante cuando un archivo de tamaño realista o menor, fabricado o no, cuelga el script o agota la memoria. Sugerencia cuando hace falta un archivo mucho más grande que los reales
+* Un criterio de aceptación cumplido a medias es bloqueante. No lo es solo cuando el PR dice qué falta, usa `Refs` en vez de `Closes` o nombra un issue de seguimiento, ningún resultado depende de ello y el dueño lo acepta
 
 ## Corregir el pull request de una Green Belt
 
