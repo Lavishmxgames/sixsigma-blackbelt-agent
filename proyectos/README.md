@@ -32,6 +32,8 @@ Las plantillas de `plantillas/` se enlazan entre sí con su nombre corto. Al cop
 | `acta-cierre-entrega.md` | `c4-acta-cierre-entrega.md` |
 | `fmea.csv` | `a1-amef.csv` |
 | `registro-pruebas-hipotesis.csv` | `a2-registro-pruebas-hipotesis.csv` |
+| `carta-finanzas.md` | `c5-carta-finanzas.md` |
+| `lista-entregables.md` | `c6-lista-entregables.md` |
 
 Ejemplo: en `reporte-final.md` el enlace `[plan-de-control.md](plan-de-control.md)` pasa a `[c1-plan-de-control.md](c1-plan-de-control.md)`.
 

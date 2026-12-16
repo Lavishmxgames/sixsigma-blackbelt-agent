@@ -29,6 +29,8 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 | Control | Cálculo de ahorros | `entregables/c2-calculo-ahorros.md` |
 | Control | Reporte final | `entregables/c3-reporte-final.md` |
 | Control | Acta de cierre y entrega | `entregables/c4-acta-cierre-entrega.md` |
+| Control | Carta de Finanzas | `entregables/c5-carta-finanzas.md` |
+| Control | Lista de entregables | `entregables/c6-lista-entregables.md` |
 
 ## Entregables hechos por el agente
 | Entregable | Fecha | Supuestos pendientes de confirmar |

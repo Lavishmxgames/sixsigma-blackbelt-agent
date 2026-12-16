@@ -26,7 +26,9 @@ ALFA = 0.05
 
 
 # ---------------------------------------------------------------- utilidades
-def leer(ruta: str) -> pd.DataFrame:
+def leer(ruta) -> pd.DataFrame:
+    if isinstance(ruta, pd.DataFrame):  # a stratum that estratificar() already split from the file
+        return ruta
     p = Path(ruta)
     if p.suffix.lower() in (".xlsx", ".xls"):
         try:
@@ -504,8 +506,209 @@ def normalidad_residuos(residuos, y, grupos: bool = False) -> dict:
     return normalidad_supuesto(residuos)
 
 
+# ------------------------------------------------------------- estratificar por grupo
+# --grupo COL runs the command once per level of COL and adds a comparative table. Each stratum has its own
+# mean, sigma, specification limits and control limits: strata are never pooled into one index, because a
+# Cpk of values with different specifications means nothing. A stratum with too few data is listed with its
+# reason and gets no index (issue #177).
+N_MIN_ESTRATO = {"resumen": 1, "capacidad": 10, "carta-imr": 10, "carta-xbar-r": 10, "carta-xbar-s": 10,
+                 "carta-p": 10, "carta-u": 10, "sigma": 10}
+N_AVISO_CAPACIDAD_ESTRATO = 30  # below this the index is computed but flagged as imprecise
+
+
+def _etiquetas_grupo(s: pd.Series) -> pd.Series:
+    """Text label of each row's group. A blank turns integer codes into decimals (1 becomes 1.0): restored."""
+    if pd.api.types.is_float_dtype(s) and (s.dropna() % 1 == 0).all():
+        s = s.astype("Int64")
+    return s.astype("string").str.strip().replace("", pd.NA)
+
+
+def _archivo_del_grupo(ruta: str, grupo: str, usados: set) -> str:
+    """Chart file of a group. Different labels can give the same clean name ("a b", "a_b" and "a/b"), and "a"
+    and "A" are the same file on Windows: a taken name, compared in lowercase, gets a number so that one
+    group never overwrites the chart of another."""
+    p = Path(ruta)
+    base = f"{p.stem}_{re.sub(r'[^0-9A-Za-zÀ-ÿ.-]+', '_', grupo)}"
+    nombre, k = f"{base}{p.suffix}", 1
+    while nombre.lower() in usados:
+        k += 1
+        nombre = f"{base}_{k}{p.suffix}"
+    usados.add(nombre.lower())
+    return str(p.with_name(nombre))
+
+
+def _limites_por_estrato(ruta: str, columna_grupo: str) -> dict[str, tuple]:
+    """Reads the small file of group, LIE and LSE. A blank limit means that side has no limit."""
+    df = leer(ruta)
+    faltan = [c for c in (columna_grupo, "LIE", "LSE") if c not in df.columns]
+    if faltan:
+        sys.exit(f"Error: el archivo de límites necesita las columnas '{columna_grupo}', 'LIE' y 'LSE'; "
+                 f"faltan {faltan}. Columnas: {list(df.columns)}")
+    et = _etiquetas_grupo(df[columna_grupo])
+    lie, lse = numerico(df["LIE"], avisar=False), numerico(df["LSE"], avisar=False)
+    limites = {}
+    for i in df.index[et.notna()]:
+        g = str(et[i])
+        if g in limites:
+            sys.exit(f"Error: el grupo '{g}' aparece más de una vez en el archivo de límites. Cada grupo lleva una "
+                     "sola fila.")
+        if pd.isna(lie[i]) and pd.isna(lse[i]):
+            sys.exit(f"Error: el grupo '{g}' no tiene ni LIE ni LSE en el archivo de límites.")
+        limites[g] = (None if pd.isna(lie[i]) else float(lie[i]), None if pd.isna(lse[i]) else float(lse[i]))
+    return limites
+
+
+def estratificar(a, fn, comando: str, resumir, columna_n: str | None = None) -> dict:
+    """Runs fn(a) on each level of a.grupo. `resumir(resultado)` gives the row of that group in the
+    comparative table; `columna_n` is the column whose numbers are counted against the minimum."""
+    df = leer(a.archivo)
+    exigir_columnas(df, a.grupo)
+    if columna_n:
+        exigir_columnas(df, columna_n)
+    registrar_vacias(df, [a.grupo])
+    etiquetas = _etiquetas_grupo(df[a.grupo])
+    limites = None
+    if getattr(a, "limites", None):
+        limites = _limites_por_estrato(a.limites, a.grupo)
+    if comando == "capacidad" and limites is None and a.lie is None and a.lse is None:
+        sys.exit("Error: indica al menos --lie o --lse, o un archivo con los límites de cada grupo en --limites")
+    niveles = sorted(etiquetas.dropna().unique())
+    if not niveles:
+        sys.exit(f"Error: la columna '{a.grupo}' no tiene ningún valor.")
+    minimo = N_MIN_ESTRATO[comando]
+    res = {"estratificado_por": a.grupo, "grupos": {}, "no_calculados": {}, "comparativo": [],
+           "notas": ["Cada grupo se calcula por separado: no hay un resultado global, porque mezclar grupos con "
+                     "medias o especificaciones distintas daría un índice sin significado"]}
+    if len(niveles) == 1:
+        res["notas"].append(f"Solo hay 1 grupo ({niveles[0]}) en '{a.grupo}': revisa que sea la columna que estratifica")
+    archivos_usados: set = set()
+    for g in niveles:
+        sub = df.loc[etiquetas == g]
+        ns = argparse.Namespace(**vars(a))
+        ns.archivo, ns.grupo, ns.limites = sub, None, None
+        if getattr(a, "grafica", None):
+            ns.grafica = _archivo_del_grupo(a.grafica, g, archivos_usados)
+        n = int(numerico(sub[columna_n], avisar=False).notna().sum()) if columna_n else len(sub)
+        if n < minimo:
+            res["no_calculados"][g] = (f"{n} dato(s); se necesitan al menos {minimo} para calcular {comando} "
+                                       "de un grupo")
+            continue
+        if comando == "capacidad":
+            if limites is not None and g in limites:
+                ns.lie, ns.lse = limites[g]
+            elif a.lie is None and a.lse is None:
+                res["no_calculados"][g] = "sin límites de especificación: no está en --limites y no hay --lie ni --lse"
+                continue
+            if ns.lie is not None and ns.lse is not None and ns.lie >= ns.lse:
+                res["no_calculados"][g] = f"LIE ({ns.lie:g}) debe ser menor que LSE ({ns.lse:g})"
+                continue
+        try:
+            r_g = fn(ns)
+        except SystemExit as e:
+            res["no_calculados"][g] = str(e.code).removeprefix("Error: ")
+            continue
+        if comando == "capacidad":
+            r_g["LIE"], r_g["LSE"] = ns.lie, ns.lse
+            if n < N_AVISO_CAPACIDAD_ESTRATO:
+                r_g["aviso_tamano_estrato"] = (f"Solo hay {n} datos en este grupo: el índice es poco preciso; se "
+                                               f"recomiendan al menos {N_AVISO_CAPACIDAD_ESTRATO}")
+        res["grupos"][g] = r_g
+        res["comparativo"].append({"grupo": g, "n": n, **resumir(r_g)})
+    if limites is not None:
+        sin_datos = sorted(set(limites) - set(niveles))
+        if sin_datos:
+            res["notas"].append(f"El archivo de límites trae grupos que no están en los datos: {sin_datos}")
+    if not res["grupos"]:
+        res["notas"].append("Ningún grupo tiene datos suficientes: no se calculó nada")
+    return res
+
+
+def _fila_resumen(r_g: dict) -> dict:
+    return {k: r_g[k] for k in ("media", "desv_est", "mediana", "minimo", "maximo")}
+
+
+def _fila_capacidad(r_g: dict) -> dict:
+    corto, largo = r_g.get("corto_plazo", {}), r_g.get("largo_plazo", {})
+    fila = {"LIE": r_g.get("LIE"), "LSE": r_g.get("LSE"), "media": r_g.get("media"),
+            "Cp": corto.get("Cp"), "Cpk": corto.get("Cpk"), "Pp": largo.get("Pp"), "Ppk": largo.get("Ppk"),
+            "evaluacion_Ppk": largo.get("evaluacion")}
+    if "normalidad" in r_g:
+        fila["normalidad"] = r_g["normalidad"].get("veredicto")
+    return fila
+
+
+def exigir_sin_grupo_con_etapa(a) -> None:
+    """--grupo (one result per group) and --etapa/--fecha (limits per stage) are not combined: each one
+    splits the rows in its own way and a combined result would be hard to read. Exits with a clear message."""
+    if getattr(a, "grupo", None) and (getattr(a, "etapa", None) or getattr(a, "fecha", None)):
+        sys.exit("Error: --grupo no se puede combinar con --etapa ni con --fecha. Usa uno solo: --grupo da un "
+                 "resultado por grupo y --etapa da límites por etapa")
+
+
+def _fila_carta(clave: str, n_clave: str):
+    def fila(r_g: dict) -> dict:
+        return {n_clave: r_g.get(n_clave), "LC": r_g[clave].get("LC"), "LCS": r_g[clave].get("LCS"),
+                "LCI": r_g[clave].get("LCI"), "estable": str(r_g["conclusion"]).startswith("Proceso estable")}
+    return fila
+
+
+def _entero_o_columna(v: str):
+    """--defectos and --unidades are whole numbers, or column names when sigma reads a file with --grupo."""
+    try:
+        return int(v)
+    except ValueError:
+        try:
+            float(v)
+        except ValueError:
+            return v
+        raise argparse.ArgumentTypeError(f"invalid int value: '{v}'")
+
+
+def sigma_estratificado(a) -> dict:
+    if not getattr(a, "archivo", None) or not getattr(a, "grupo", None):
+        sys.exit("Error: para estratificar, indica el archivo y --grupo, y en --defectos y --unidades los nombres "
+                 "de las columnas. Sin archivo, --defectos y --unidades son números.")
+    if not isinstance(a.defectos, str) or not isinstance(a.unidades, str):
+        sys.exit("Error: con archivo, --defectos y --unidades son los nombres de las columnas, no números.")
+    df = leer(a.archivo)
+    exigir_columnas(df, a.grupo, a.defectos, a.unidades)
+    registrar_vacias(df, [a.grupo])
+    etiquetas = _etiquetas_grupo(df[a.grupo])
+    d, u = numerico(df[a.defectos], avisar=False), numerico(df[a.unidades], avisar=False)
+    validas = etiquetas.notna() & d.notna() & u.notna()
+    if not validas.any():
+        sys.exit("Error: no hay filas con grupo, defectos y unidades. Revisa los nombres de las columnas.")
+    res = {"estratificado_por": a.grupo, "grupos": {}, "no_calculados": {}, "comparativo": [],
+           "notas": ["Cada grupo se calcula por separado, sumando sus filas: no hay un resultado global"]}
+    for g in sorted(etiquetas[validas].unique()):
+        mask = validas & (etiquetas == g)
+        defectos, unidades = float(d[mask].sum()), float(u[mask].sum())
+        if not (defectos.is_integer() and unidades.is_integer()):
+            sys.exit(f"Error: en el grupo '{g}' los defectos o las unidades suman un valor que no es entero "
+                     f"({defectos:g} y {unidades:g}). Son conteos.")
+        if unidades < N_MIN_ESTRATO["sigma"]:
+            res["no_calculados"][g] = (f"{unidades:g} unidad(es); se necesitan al menos {N_MIN_ESTRATO['sigma']} "
+                                       "para calcular el nivel sigma de un grupo")
+            continue
+        try:
+            r_g = cmd_sigma(argparse.Namespace(defectos=int(defectos), unidades=int(unidades),
+                                               oportunidades=a.oportunidades, archivo=None, grupo=None))
+        except SystemExit as e:
+            res["no_calculados"][g] = str(e.code).removeprefix("Error: ")
+            continue
+        res["grupos"][g] = r_g
+        res["comparativo"].append({"grupo": g, **{k: r_g[k] for k in ("defectos", "unidades", "DPU", "DPMO",
+                                                                    "rendimiento_pct",
+                                                                    "nivel_sigma_corto_plazo (Z+1.5)")}})
+    if not res["grupos"]:
+        res["notas"].append("Ningún grupo tiene datos suficientes: no se calculó nada")
+    return res
+
+
 # ------------------------------------------------------------------ comandos
 def cmd_resumen(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_resumen, "resumen", _fila_resumen, a.col)
     x = columna(leer(a.archivo), a.col, minimo=1)  # describing one value is not a conclusion
     q1, q3 = np.percentile(x, [25, 75])
     return {"n": int(len(x)), "media": r(x.mean()), "desv_est": r(x.std(ddof=1)),
@@ -554,6 +757,10 @@ def nivel_capacidad(c: float | None) -> str | None:
 
 
 def cmd_capacidad(a):
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_capacidad, "capacidad", _fila_capacidad, a.col)
+    if getattr(a, "limites", None):
+        sys.exit("Error: --limites se usa junto con --grupo")
     # Non-normal methods, see the block "capacidad para datos no normales" below.
     if getattr(a, "transformacion", None) == "box-cox":
         return capacidad_box_cox(a)
@@ -1011,6 +1218,9 @@ def capacidad_percentiles(a):
 
 
 def cmd_sigma(a):
+    if (getattr(a, "archivo", None) or getattr(a, "grupo", None)
+            or isinstance(a.defectos, str) or isinstance(a.unidades, str)):
+        return sigma_estratificado(a)
     if a.unidades < 1 or a.oportunidades < 1:
         sys.exit("Error: --unidades y --oportunidades deben ser 1 o más.")
     oportunidades = a.unidades * a.oportunidades
@@ -1027,21 +1237,33 @@ def cmd_sigma(a):
 
 ETIQUETA_REGLA1 = "Regla 1: fuera de los límites de control"
 ETIQUETA_REGLA2 = "Regla 2: 9 seguidos del mismo lado (se marca el punto que completa los 9)"
+ETIQUETA_CAMBIO = "Cambio de etapa"
 
 
-def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -> None:
+def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=(), cortes=(), etapas=()) -> None:
     """Draw one control chart on `ax`, the same way for every chart.
 
     `lc`, `lcs` and `lci` are a number or one value per point (limits that change with the subgroup
     size); `lci` may be None. `fuera` and `corridas` are 0 based positions of the points that break
     rule 1 and rule 2. Rule 1 points get a red X, rule 2 points an orange diamond, and the legend
-    says what each mark means. A point that breaks both rules gets both marks."""
+    says what each mark means. A point that breaks both rules gets both marks.
+
+    `cortes` are the x positions where a new stage starts (each one gets a dotted vertical line) and
+    `etapas` the name of each stage, one more than `cortes`. With cuts the limits are drawn as one flat
+    segment per stage, so a limit changes exactly on the line."""
     x, valores = np.asarray(x), np.asarray(valores, dtype=float)
+    bordes = [-math.inf, *cortes, math.inf]
 
     def linea(y, **estilo):
         if np.ndim(y) == 0:
             return ax.axhline(float(y), **estilo)
-        return ax.plot(x, y, drawstyle="steps-mid", **estilo)[0]
+        if not len(cortes):
+            return ax.plot(x, y, drawstyle="steps-mid", **estilo)[0]
+        y = np.asarray(y, dtype=float)
+        for k in range(len(bordes) - 1):
+            dentro = (x >= bordes[k]) & (x < bordes[k + 1])
+            if dentro.any():
+                ax.plot(x[dentro], y[dentro], **{**estilo, "label": estilo.get("label") if k == 0 else "_nolegend_"})
 
     ax.plot(x, valores, "o-", ms=3, c="C0", label="Dato")
     linea(lc, c="g", label="Línea central")
@@ -1053,27 +1275,281 @@ def dibujar_carta(ax, x, valores, lc, lcs, lci, titulo, fuera=(), corridas=()) -
                                (list(fuera), dict(marker="X", ms=9, c="red", label=ETIQUETA_REGLA1))):
         if posiciones:
             ax.plot(x[posiciones], valores[posiciones], ls="none", **estilo)
+    for k, corte in enumerate(cortes):
+        ax.axvline(corte, ls=":", c="gray", label=ETIQUETA_CAMBIO if k == 0 else "_nolegend_")
+    for nombre, inicio in zip(etapas, [x.min(), *cortes]):
+        ax.annotate(str(nombre), xy=(inicio, 0.0), xycoords=("data", "axes fraction"), xytext=(3, 3),
+                    textcoords="offset points", ha="left", va="bottom", fontsize=8, color="dimgray")
     ax.set_title(titulo)
     ax.legend(fontsize=8, loc="best")
 
 
-def cmd_carta_imr(a):
-    x = columna(leer(a.archivo), a.col).values
+# ------------------------------------------------------ cartas por etapas
+# --etapa COL gives each stage its own limits, computed only from the points of that stage, with the same
+# formulas and rules as the chart without stages. A stage is a block of consecutive rows with the same label,
+# in file order (the order of time), as a subgroup is in subgrupos_de. The limits of a stage are not carried
+# to the next one: a rule 2 run or a moving range never crosses the change line.
+# Minimum for a verdict: rule 2 needs 9 points on one side to fire, so a stage with fewer than 9 points cannot
+# show the chart is "in control" (the same threshold as gage-estabilidad). From 9 to 19 points there is a
+# verdict, marked as provisional, because the charts recommend 20 to 25 points to fix limits.
+# A "month in control" is a calendar month (year and month of the date column) where the last stage has at
+# least 1 point and no point with a signal: rule 1 and rule 2 of the main chart and the same rule on the
+# range, standard deviation or moving range chart. A signal belongs to the month of the point that shows it
+# (rule 2: the point that completes the 9). Months in control are counted backwards from the latest month
+# of the last stage and the count stops at the first month with a signal or with no data. Consecutive months
+# is a plain count of calendar months, not a statistical method.
+MIN_PUNTOS_VEREDICTO = 9
+PUNTOS_RECOMENDADOS = 20
+MESES_EN_CONTROL = 4
+
+
+def etapas_de(df: pd.DataFrame, etapa: str) -> list[tuple[str, pd.DataFrame]]:
+    """Stages as consecutive runs of the same label in the column `etapa`, in file order. A label that comes
+    back after another one is an error, as with subgroups: joining it would mix two moments in one set of
+    limits. Rows with no stage are left out of every stage and reported as ignored cells."""
+    exigir_columnas(df, etapa)
+    registrar_vacias(df, [etapa])
+    sin_etapa = int(df[etapa].isna().sum())
+    if sin_etapa:
+        print(f"Aviso: {sin_etapa} filas sin etapa en '{etapa}' se ignoraron.", file=sys.stderr)
+    con = df[df[etapa].notna()]
+    bloque = (con[etapa] != con[etapa].shift()).cumsum()
+    fila = pd.Series(con.index + 2, index=con.index)
+    bloques = fila.groupby(bloque, sort=False).agg(["min", "max"]).assign(g=con[etapa].groupby(bloque, sort=False).first())
+    repetidas = bloques[bloques["g"].duplicated(keep=False)]
+    if not repetidas.empty:
+        detalle = []
+        for g, b in list(repetidas.groupby("g", sort=False))[:3]:
+            tramos = [f"{d}" if d == h else f"{d} a {h}" for d, h in zip(b["min"], b["max"])]
+            detalle.append(f"'{etiqueta_subgrupo(g)}' (filas {' y '.join(tramos[:3])})")
+        sys.exit("Error: cada etapa debe ser un bloque de filas seguidas con la misma etiqueta, en orden de "
+                 f"tiempo, y estas etiquetas reaparecen después de otras: {', '.join(detalle)}. "
+                 "Juntarlas mezclaría momentos distintos en un solo juego de límites. Usa una etiqueta distinta "
+                 "para cada etapa, por ejemplo 'Antes' y 'Después'.")
+    if con.empty:
+        sys.exit(f"Error: la columna '{etapa}' no tiene ninguna etapa.{detalle_ignoradas()}")
+    return [(etiqueta_subgrupo(c[etapa].iloc[0]), df.loc[c.index]) for _, c in con.groupby(bloque, sort=False)]
+
+
+def leer_fechas(df: pd.DataFrame, columna_fecha: str) -> pd.Series:
+    """Dates of a column, same index as `df`. Excel dates are read as they come. In a CSV only the ISO form is
+    accepted (2026-03-15, optionally with a time), because 03/04/2026 is the 3rd of April or the 4th of March
+    depending on who typed it. A blank cell is NaT; text that is not a date stops the command."""
+    exigir_columnas(df, columna_fecha)
+    s = df[columna_fecha]
+    if pd.api.types.is_datetime64_any_dtype(s):
+        return s
+    if pd.api.types.is_numeric_dtype(s):
+        sys.exit(f"Error: la columna '{columna_fecha}' tiene números, no fechas. Escribe las fechas como "
+                 "AAAA-MM-DD o usa celdas de fecha de Excel.")
+    texto = s.astype("object").where(s.notna(), None)
+    fechas = pd.to_datetime(texto.map(lambda v: v.strip() if isinstance(v, str) else v), format="ISO8601",
+                            errors="coerce")
+    malas = [(int(i) + 2, str(v)) for i, v, f in zip(s.index, texto, fechas) if pd.isna(f) and v is not None
+             and str(v).strip() != ""]
+    if malas:
+        vistas = "; ".join(f"fila {f} = {_recortar(v)!r}" for f, v in malas[:5])
+        sys.exit(f"Error: {len(malas)} valores de '{columna_fecha}' no son fechas AAAA-MM-DD ({vistas}"
+                 f"{f'; y {len(malas) - 5} más' if len(malas) > 5 else ''}). Escribe las fechas como AAAA-MM-DD "
+                 "o usa celdas de fecha de Excel.")
+    return fechas
+
+
+def meses_en_control(fechas, senal, requeridos: int = MESES_EN_CONTROL) -> dict:
+    """Consecutive calendar months in control at the end of a series, see the definition above.
+    `fechas` are the dates of the points in time order and `senal` is True where a point shows a signal."""
+    mes = pd.DatetimeIndex(pd.to_datetime(list(fechas))).to_period("M")
+    tabla = (pd.DataFrame({"mes": mes, "senal": np.asarray(senal, dtype=bool)})
+             .groupby("mes").agg(puntos=("senal", "size"), senales=("senal", "sum")))
+    consecutivos, esperado, corte = 0, tabla.index[-1], None
+    for m in reversed(tabla.index):
+        if m != esperado:
+            corte = f"no hay datos en {esperado}"
+            break
+        if tabla.loc[m, "senales"] > 0:
+            corte = f"el mes {m} tiene {int(tabla.loc[m, 'senales'])} punto(s) con señal"
+            break
+        consecutivos += 1
+        esperado = m - 1
+    return {"meses": [{"mes": str(m), "puntos": int(t.puntos), "puntos_con_senal": int(t.senales),
+                       "en_control": bool(t.senales == 0)} for m, t in tabla.iterrows()],
+            "meses_consecutivos_en_control": consecutivos,
+            "meses_requeridos": requeridos,
+            "alcanza_los_meses_requeridos": consecutivos >= requeridos,
+            "se_detuvo_porque": corte or "se llegó al primer mes de la etapa"}
+
+
+def veredicto_de_etapa(puntos: int, estable: bool) -> tuple[bool | None, str]:
+    """(stable or None, text). None when the stage has too few points for a verdict."""
+    if puntos < MIN_PUNTOS_VEREDICTO:
+        return None, (f"Sin veredicto: la etapa tiene {puntos} puntos y se necesitan al menos "
+                      f"{MIN_PUNTOS_VEREDICTO} (con menos, la regla 2 no puede dispararse y los límites no son "
+                      "confiables). Las señales que se listan son solo observaciones.")
+    provisional = (f" Provisional: con {puntos} puntos; se recomiendan {PUNTOS_RECOMENDADOS} a 25 o más."
+                   if puntos < PUNTOS_RECOMENDADOS else "")
+    if estable:
+        return True, "En control (sin señales de causas especiales)." + provisional
+    return False, "FUERA DE CONTROL: hay señales de causas especiales; investígalas." + provisional
+
+
+def unir_paneles(infos: list[dict]) -> tuple[list[dict], list[float]]:
+    """Panels of every stage joined into one per chart, and the x position of each change line (half way
+    between the last point of a stage and the first of the next one in the main chart)."""
+    unidos = []
+    for k in range(len(infos[0]["paneles"])):
+        trozos = [i["paneles"][k] for i in infos]
+        junto = {"titulo": trozos[0]["titulo"], "x": [], "valores": [], "lc": [], "lcs": [],
+                 "lci": None if trozos[0]["lci"] is None else [], "fuera": [], "corridas": []}
+        for t in trozos:
+            n = len(t["x"])
+            base = len(junto["x"])
+            for clave in ("x", "valores"):
+                junto[clave] += [float(v) for v in t[clave]]
+            for clave in ("lc", "lcs", "lci"):
+                if junto[clave] is not None:
+                    junto[clave] += [float(v) for v in np.broadcast_to(np.asarray(t[clave], dtype=float), n)]
+            junto["fuera"] += [base + i for i in t["fuera"]]
+            junto["corridas"] += [base + i for i in t["corridas"]]
+        unidos.append(junto)
+    x = [list(i["paneles"][0]["x"]) for i in infos]
+    return unidos, [(a[-1] + b[0]) / 2 for a, b in zip(x[:-1], x[1:])]
+
+
+def guardar_cartas(paneles: list[dict], ruta: str, xlabel: str | None = None, enteros: bool = False,
+                   cortes=(), etapas=()) -> None:
+    """One figure with a panel per chart, drawn by dibujar_carta."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
+    varios = len(paneles) > 1
+    fig, ejes = plt.subplots(len(paneles), 1, figsize=(10, 6 if varios else 4), sharex=varios, squeeze=False)
+    for ax, p in zip(ejes[:, 0], paneles):
+        if enteros:
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        dibujar_carta(ax, p["x"], p["valores"], p["lc"], p["lcs"], p["lci"], p["titulo"], fuera=p["fuera"],
+                      corridas=p["corridas"], cortes=cortes, etapas=etapas)
+    if xlabel:
+        ejes[-1, 0].set_xlabel(xlabel)
+    fig.tight_layout(); fig.savefig(ruta, dpi=120)
+    plt.close(fig)
+
+
+def _en_etapa(nombre, mensaje) -> str:
+    """The message of an error raised while computing one stage, saying which stage it was."""
+    texto = str(mensaje)
+    texto = texto[len("Error: "):] if texto.startswith("Error: ") else texto
+    return f"Error: en la etapa '{nombre}': {texto}"
+
+
+def exigir_subgrupos_en_una_etapa(df: pd.DataFrame, subgrupo: str, etapa: str) -> None:
+    """A subgroup cannot straddle two stages: each stage would use half of it."""
+    if subgrupo not in df.columns or etapa not in df.columns:
+        return  # the commands report the missing column with the list of columns
+    mezcla = df.dropna(subset=[subgrupo, etapa]).groupby(subgrupo)[etapa].nunique()
+    if (mezcla > 1).any():
+        sys.exit(f"Error: el subgrupo '{etiqueta_subgrupo(mezcla.index[mezcla > 1][0])}' tiene filas de más de una "
+                 f"etapa en '{etapa}'. Un subgrupo debe quedar entero dentro de una etapa.")
+
+
+def carta_por_etapas(a, calcular, tipo: str, xlabel: str | None = None, enteros: bool = False,
+                     validar=None) -> dict:
+    """Runs a chart once per stage (`--etapa`) and builds the summary, the months in control (`--fecha`) and
+    the chart with one change line per stage. `calcular(df, desde, fechas)` computes one stage and returns
+    (result, info) as the calculo_* functions do. Without --etapa the whole file is one stage."""
+    df = leer(a.archivo)
+    fechas = leer_fechas(df, a.fecha) if getattr(a, "fecha", None) else None
+    etapas = etapas_de(df, a.etapa) if getattr(a, "etapa", None) else [("todo el archivo", df)]
+    if validar:
+        validar(df)
+    resultados, desde = [], 1
+    for nombre, sub in etapas:
+        try:
+            res, info = calcular(sub, desde, fechas)
+        except SystemExit as error:
+            sys.exit(_en_etapa(nombre, error.code))
+        if fechas is not None:
+            sin = [f for f, d in zip(info["filas"], info["fechas"]) if pd.isna(d)]
+            if sin:
+                sys.exit(f"Error: en la etapa '{nombre}': faltan fechas en '{a.fecha}' en las filas {sin[:5]}"
+                         f"{' y más' if len(sin) > 5 else ''}. Sin fecha no se puede asignar el punto a un mes.")
+        info["nombre"] = nombre
+        resultados.append((res, info))
+        desde += len(info["etiquetas"])
+    infos = [i for _, i in resultados]
+    avisos = []
+    if len(etapas) == 1 and getattr(a, "etapa", None):
+        avisos.append(f"La columna '{a.etapa}' tiene una sola etapa: es el mismo cálculo que sin --etapa.")
+    if fechas is not None:
+        todas = [(f, fila) for i in infos for f, fila in zip(i["fechas"], i["filas"])]
+        for (f0, r0), (f1, r1) in zip(todas[:-1], todas[1:]):
+            if f1 < f0:
+                sys.exit(f"Error: las fechas de '{a.fecha}' no van en orden: la fila {r1} ({f1.date().isoformat()}) "
+                         f"es anterior a la fila {r0} ({f0.date().isoformat()}). Las cartas toman el orden del "
+                         "archivo como el orden del tiempo: ordena el archivo por fecha.")
+    entradas = []
+    for res, info in resultados:
+        n = len(info["etiquetas"])
+        ok, texto = veredicto_de_etapa(n, not info["senal"].any())
+        if fechas is not None:
+            periodo = {"desde": etiqueta_subgrupo(min(info["fechas"])), "hasta": etiqueta_subgrupo(max(info["fechas"]))}
+        else:
+            periodo = {"desde": info["etiquetas"][0], "hasta": info["etiquetas"][-1]}
+        cuerpo = {k: v for k, v in res.items() if k != "conclusion"}
+        entradas.append({"etapa": info["nombre"], "puntos": n, "periodo": periodo, **cuerpo,
+                         "estable": ok, "veredicto": texto})
+    ultima, info = entradas[-1], infos[-1]
+    out = {"tipo": tipo}
+    if getattr(a, "etapa", None):
+        out["columna_etapa"] = a.etapa
+    out["etapas"] = entradas
+    conclusion = f"Última etapa '{ultima['etapa']}': {ultima['veredicto']}"
+    if fechas is not None:
+        meses = meses_en_control(info["fechas"], info["senal"])
+        meses["nota"] = (f"Los meses van de {ultima['periodo']['desde']} a {ultima['periodo']['hasta']} (última "
+                         f"etapa). Un mes cuenta si tiene al menos 1 punto y ninguno con señal. El primer y el "
+                         f"último mes pueden estar incompletos: confirma que el periodo cubre "
+                         f"{MESES_EN_CONTROL} meses completos.")
+        if ultima["estable"] is None:
+            for m in meses["meses"]:
+                del m["en_control"]
+            meses.update({"meses_consecutivos_en_control": None, "alcanza_los_meses_requeridos": False,
+                          "motivo": "la última etapa no tiene veredicto por tener pocos puntos"})
+            del meses["se_detuvo_porque"]
+            conclusion += f" No se pueden contar meses en control."
+        else:
+            conclusion += (f" Meses consecutivos en control: {meses['meses_consecutivos_en_control']} de "
+                           f"{MESES_EN_CONTROL}"
+                           + (" (llega)." if meses["alcanza_los_meses_requeridos"] else " (no llega)."))
+        out["meses_en_control_ultima_etapa"] = meses
+    if avisos:
+        out["avisos"] = avisos
+    out["conclusion"] = conclusion
+    if a.grafica:
+        paneles, cortes = unir_paneles(infos)
+        guardar_cartas(paneles, a.grafica, xlabel, enteros, cortes,
+                       [i["nombre"] for i in infos] if getattr(a, "etapa", None) else ())
+        out["grafica"] = a.grafica
+    return out
+
+
+def calculo_imr(df: pd.DataFrame, a, desde: int = 1, fechas=None) -> tuple[dict, dict]:
+    """I-MR chart of the rows of `df`. Points are numbered from `desde` (a stage goes on counting where the
+    one before ended). Returns the result and the data that the stage summary and the chart need."""
+    serie = columna(df, a.col)
+    x = serie.values
     exigir_variacion([x], f"en '{a.col}'")
     mr = np.abs(np.diff(x))
     lc, mrb = x.mean(), mr.mean()
     lcs, lci = lc + 2.66 * mrb, lc - 2.66 * mrb
     mr_lcs = 3.267 * mrb
-    fuera = [{"punto": i + 1, "valor": r(v)} for i, v in enumerate(x) if v > lcs or v < lci]
+    fuera_pos = [i for i, v in enumerate(x) if v > lcs or v < lci]
+    fuera = [{"punto": desde + i, "valor": r(x[i])} for i in fuera_pos]
     # Regla 2: 9 puntos seguidos del mismo lado de la línea central
-    corridas, lado, cuenta = [], 0, 0
-    for i, v in enumerate(x):
-        s = 1 if v > lc else -1 if v < lc else 0
-        cuenta = cuenta + 1 if s == lado and s != 0 else 1
-        lado = s
-        if cuenta == 9:
-            corridas.append(i + 1)
-    mr_fuera = [i + 2 for i, v in enumerate(mr) if v > mr_lcs]
+    corridas_pos = corridas_mismo_lado(x, lc)
+    corridas = [desde + i for i in corridas_pos]
+    mr_pos = [i for i, v in enumerate(mr) if v > mr_lcs]  # moving range i belongs to point i + 1
+    mr_fuera = [desde + i + 1 for i in mr_pos]
     estable = not fuera and not corridas and not mr_fuera
     res = {"n": int(len(x)),
            "carta_I": {"LC": r(lc), "LCS": r(lcs), "LCI": r(lci)},
@@ -1083,18 +1559,29 @@ def cmd_carta_imr(a):
            "MR_fuera_de_limite_en_punto": mr_fuera or "ninguno",
            "conclusion": "Proceso estable (sin señales de causas especiales)" if estable
            else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad"}
+    # The text output counts points from `desde` and each moving range by its second point.
+    n = np.arange(desde, desde + len(x))
+    senal = np.zeros(len(x), dtype=bool)
+    senal[fuera_pos + corridas_pos + [i + 1 for i in mr_pos]] = True
+    info = {"paneles": [
+        {"titulo": f"Carta I: {a.col}", "x": n, "valores": x, "lc": lc, "lcs": lcs, "lci": lci,
+         "fuera": fuera_pos, "corridas": corridas_pos},
+        {"titulo": "Carta MR", "x": n[1:], "valores": mr, "lc": mrb, "lcs": mr_lcs, "lci": None,
+         "fuera": mr_pos, "corridas": []}],
+        "etiquetas": [int(v) for v in n], "senal": senal, "filas": [int(i) + 2 for i in serie.index],
+        "fechas": None if fechas is None else list(fechas.loc[serie.index])}
+    return res, info
+
+
+def cmd_carta_imr(a):
+    exigir_sin_grupo_con_etapa(a)
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_imr, "carta-imr", _fila_carta("carta_I", "n"), a.col)
+    if getattr(a, "etapa", None) or getattr(a, "fecha", None):
+        return carta_por_etapas(a, lambda df, desde, fechas: calculo_imr(df, a, desde, fechas), "I-MR por etapas")
+    res, info = calculo_imr(leer(a.archivo), a)
     if a.grafica:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
-        n = np.arange(1, len(x) + 1)
-        # The text output counts points from 1 and each moving range by its second point (2 and up).
-        dibujar_carta(ax1, n, x, lc, lcs, lci, f"Carta I: {a.col}",
-                      fuera=[f["punto"] - 1 for f in fuera], corridas=[p - 1 for p in corridas])
-        dibujar_carta(ax2, n[1:], mr, mrb, mr_lcs, None, "Carta MR", fuera=[p - 2 for p in mr_fuera])
-        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
-        plt.close(fig)
+        guardar_cartas(info["paneles"], a.grafica)
         res["grafica"] = a.grafica
     return res
 
@@ -1191,7 +1678,12 @@ def etiqueta_subgrupo(g):
 
 
 def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object, np.ndarray]]:
-    """Subgroups as consecutive runs of the same label, in file order, which is taken as time order.
+    """Subgroups and their values, see subgrupos_con_filas."""
+    return subgrupos_con_filas(df, col, subgrupo)[0]
+
+
+def subgrupos_con_filas(df: pd.DataFrame, col: str, subgrupo: str) -> tuple[list[tuple[object, np.ndarray]], list[int]]:
+    """Subgroups and the file row of the last value of each one, as consecutive runs of the same label, in file order, which is taken as time order.
 
     A label that comes back after a different one is an error, not a merge: joining rows taken at
     different times would put the variation between them into the within subgroup sigma and widen
@@ -1206,7 +1698,7 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
         print(f"Aviso: {faltantes} filas sin subgrupo o con un valor vacío o no numérico en '{col}' se ignoraron.",
               file=sys.stderr)
     # File row of each value: the header is row 1, so data row i (0 based) is row i + 2.
-    datos["fila"] = np.arange(len(datos)) + 2
+    datos["fila"] = datos.index + 2  # the index is the file row, so a stage cut out of a file keeps its rows
     # Runs are found on the rows that have a label, before dropping missing values, so a label
     # whose values are all missing still splits the label around it (A, A, B empty, A, A is an
     # error, not one A subgroup). A missing value inside one run keeps the run whole.
@@ -1228,7 +1720,8 @@ def subgrupos_de(df: pd.DataFrame, col: str, subgrupo: str) -> list[tuple[object
                  + (f" y {otras} más" if otras > 0 else "") + ". "
                  "Juntarlas mezclaría datos de momentos distintos en un solo subgrupo. Si la numeración reinicia "
                  "(por día, turno o lote), haz cada etiqueta única, por ejemplo agregando la fecha: '2026-01-09 L01'.")
-    return [(etiqueta_subgrupo(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
+    grupos = [(etiqueta_subgrupo(g), v.to_numpy(dtype=float)) for g, v in datos.groupby("g", sort=False)["y"]]
+    return grupos, [int(f) for f in datos.groupby("g", sort=False)["fila"].max()]
 
 
 def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
@@ -1244,9 +1737,11 @@ def corridas_mismo_lado(valores, lc: float, largo: int = 9) -> list[int]:
     return fin
 
 
-def carta_xbar(a, tipo: str) -> dict:
-    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
-    grupos = subgrupos_de(leer(a.archivo), a.col, a.subgrupo)
+def calculo_xbar(df: pd.DataFrame, a, tipo: str, desde: int = 1, fechas=None) -> tuple[dict, dict]:
+    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr, of the rows of `df`.
+    Subgroups are numbered from `desde` on the chart. Returns the result and the data that the stage
+    summary and the chart need. The date of a subgroup is the one of its last row."""
+    grupos, filas = subgrupos_con_filas(df, a.col, a.subgrupo)
     if len(grupos) < 2:
         sys.exit("Error: se necesitan al menos 2 subgrupos para calcular límites de control."
                  + detalle_ignoradas())
@@ -1333,30 +1828,49 @@ def carta_xbar(a, tipo: str) -> dict:
     if avisos:
         res["avisos"] = avisos
     res["conclusion"] = conclusion
+    i = np.arange(desde, desde + len(grupos))
+    paneles = []
+    for valores, carta, titulo, fuera_pos, corridas_en in (
+            (medias, "Xbar", f"Carta Xbar: {a.col}", xbar_pos, corridas_pos),
+            (disp, tipo, f"Carta {nombre_disp}", disp_pos, [])):
+        por_punto = {lim_: [de(j, carta, lim_) for j in range(len(i))] for lim_ in ("LC", "LCS", "LCI")}
+        paneles.append({"titulo": titulo, "x": i, "valores": valores, "lc": por_punto["LC"],
+                        "lcs": por_punto["LCS"], "lci": por_punto["LCI"], "fuera": fuera_pos,
+                        "corridas": corridas_en})
+    senal = np.zeros(len(grupos), dtype=bool)
+    senal[xbar_pos + corridas_pos + disp_pos] = True
+    fechas_g = None
+    if fechas is not None:
+        fechas_g = [fechas.loc[f - 2] for f in filas]  # file row f is the index f - 2
+    return res, {"paneles": paneles, "etiquetas": etiquetas, "senal": senal, "filas": filas, "fechas": fechas_g}
+
+
+def carta_xbar(a, tipo: str) -> dict:
+    """Xbar-R (tipo "R") or Xbar-S (tipo "S") chart with rules 1 and 2, as carta-imr."""
+    if getattr(a, "etapa", None) or getattr(a, "fecha", None):
+        validar = ((lambda df: exigir_subgrupos_en_una_etapa(df, a.subgrupo, a.etapa))
+                   if getattr(a, "etapa", None) else None)
+        return carta_por_etapas(a, lambda df, desde, fechas: calculo_xbar(df, a, tipo, desde, fechas),
+                                f"Xbar-{tipo} por etapas", xlabel=f"Subgrupo ({a.subgrupo}, en orden del archivo)",
+                                validar=validar)
+    res, info = calculo_xbar(leer(a.archivo), a, tipo)
     if a.grafica:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 6), sharex=True)
-        i = np.arange(1, len(grupos) + 1)
-        for ax, valores, carta, titulo, fuera_pos, corridas_en in (
-                (ax1, medias, "Xbar", f"Carta Xbar: {a.col}", xbar_pos, corridas_pos),
-                (ax2, disp, tipo, f"Carta {nombre_disp}", disp_pos, [])):
-            por_punto = {lim_: [de(j, carta, lim_) for j in range(len(i))] for lim_ in ("LC", "LCS", "LCI")}
-            dibujar_carta(ax, i, valores, por_punto["LC"], por_punto["LCS"], por_punto["LCI"], titulo,
-                          fuera=fuera_pos, corridas=corridas_en)
-        ax2.set_xlabel(f"Subgrupo ({a.subgrupo}, en orden del archivo)")
-        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
-        plt.close(fig)
+        guardar_cartas(info["paneles"], a.grafica, f"Subgrupo ({a.subgrupo}, en orden del archivo)")
         res["grafica"] = a.grafica
     return res
 
 
 def cmd_carta_xbar_r(a):
+    exigir_sin_grupo_con_etapa(a)
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_xbar_r, "carta-xbar-r", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "R")
 
 
 def cmd_carta_xbar_s(a):
+    exigir_sin_grupo_con_etapa(a)
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_xbar_s, "carta-xbar-s", _fila_carta("carta_Xbar", "subgrupos"), a.col)
     return carta_xbar(a, "S")
 
 
@@ -2308,6 +2822,38 @@ def _grupos_numericos(df: pd.DataFrame, col: str, grupo: str) -> dict:
     return {k: v for k, v in todos.items() if len(v)}
 
 
+def mood_mediana(grupos: dict) -> dict:
+    """Mood's median test for 2 or more independent samples. Each value counts as above the overall median
+    when it is greater than it; values equal to the median count as not above, as Minitab does. The p value
+    is Pearson's chi-square without continuity correction, the Minitab way. Raises ValueError when the test
+    cannot run: every value equal, or no value above (or none at or below) the overall median."""
+    nombres = list(grupos)
+    datos = [np.asarray(grupos[n], dtype=float) for n in nombres]
+    todos = np.concatenate(datos)
+    if np.ptp(todos) == 0:
+        raise ValueError("todos los valores son iguales: no hay nada que comparar")
+    mediana = float(np.median(todos))
+    arriba = np.array([int((g > mediana).sum()) for g in datos])
+    abajo = np.array([len(g) for g in datos]) - arriba
+    if arriba.sum() == 0 or abajo.sum() == 0:
+        raise ValueError(f"ningún dato queda {'arriba' if arriba.sum() == 0 else 'en o abajo'} de la mediana global "
+                         f"({mediana:.6g}): hay demasiados valores iguales a ella y la tabla de conteos queda con "
+                         "una fila vacía")
+    tabla = np.vstack([abajo, arriba])
+    chi2, p, gl, esperados = stats.chi2_contingency(tabla, correction=False)
+    notas = []
+    chicos = int((esperados < 5).sum())
+    if chicos:
+        notas.append(f"{chicos} de {esperados.size} conteos esperados son menores que 5: la aproximación "
+                     "chi-cuadrada es débil, toma el valor p como orientación y junta más datos")
+    empatados = int((todos == mediana).sum())
+    if empatados:
+        notas.append(f"{empatados} datos son iguales a la mediana global y se cuentan como 'en o abajo', "
+                     "igual que Minitab")
+    return {"mediana_global": mediana, "nombres": nombres, "abajo": abajo.tolist(), "arriba": arriba.tolist(),
+            "chi2": float(chi2), "gl": int(gl), "p": float(p), "notas": notas}
+
+
 def sugerencia_no_parametrica(veredictos: list, comando: str, archivo: str, opciones: str) -> str | None:
     """Suggests the non parametric command when a normality verdict is "no normal" or "no concluyente"."""
     if any(normalidad_dudosa({"veredicto": v}) for v in veredictos):
@@ -2373,6 +2919,35 @@ def cmd_kruskal(a):
                          "comparación de medianas",
             "normalidad_por_grupo": {n: normalidad_supuesto(v) for n, v in grupos.items()},
             "fuente": "Hollander y Wolfe, Nonparametric Statistical Methods, sec. 6.1; Minitab, Kruskal-Wallis"}
+
+
+def cmd_mood(a):
+    grupos = _grupos_numericos(leer(a.archivo), a.col, a.grupo)
+    if len(grupos) < 2:
+        sys.exit(f"Error: --grupo debe tener 2 o más niveles con datos; tiene {list(grupos)}.")
+    try:
+        m = mood_mediana(grupos)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    p = m["p"]
+    return {"tipo": f"Mediana de Mood ({len(grupos)} grupos independientes)",
+            "H0": "todos los grupos tienen la misma mediana",
+            "mediana_global": r(m["mediana_global"]),
+            "grupos": {n: {"n": len(v), "mediana": r(v.median())} for n, v in grupos.items()},
+            "tabla_conteos": {"columnas": m["nombres"],
+                              "en_o_abajo_de_la_mediana_global": m["abajo"],
+                              "arriba_de_la_mediana_global": m["arriba"]},
+            "estadistico": {"chi2": r(m["chi2"]), "gl": m["gl"]},
+            "p": r_p(p), "metodo": "chi-cuadrada de Pearson sin corrección de continuidad", "decision": decision(p),
+            "lectura": ("Al menos un grupo tiene una mediana distinta de las demás: compara las medianas de "
+                        "arriba. La prueba no dice cuál grupo es distinto" if p < ALFA else
+                        "No hay evidencia de que alguna mediana sea distinta de las demás"),
+            "notas": m["notas"],
+            "supuestos": "Datos independientes. Usa solo cuántos datos quedan arriba y abajo de la mediana global, "
+                         "así que resiste colas largas y valores extremos, pero tiene menos potencia que "
+                         "Kruskal-Wallis cuando los datos no son tan sesgados",
+            "normalidad_por_grupo": {n: normalidad_supuesto(v) for n, v in grupos.items()},
+            "fuente": "Mood, Introduction to the Theory of Statistics, 1950; Minitab, Mood's median test"}
 
 
 def cmd_wilcoxon(a):
@@ -3375,7 +3950,7 @@ def _doe_nombre(factores: list[str], termino: tuple[int, ...]) -> str:
     return "*".join(factores[i] for i in termino)
 
 
-DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida")
+DOE_RESERVADOS = ("Constante", "PtCentral", "OrdenEstandar", "OrdenCorrida", "Bloque")
 
 
 def _doe_sig(x, cifras: int = 4) -> float | None:
@@ -3410,11 +3985,18 @@ def _doe_validar_k(k: int) -> None:
 
 
 def cmd_doe_diseno(a):
+    bloques = getattr(a, "bloques", 1)
     factores = a.factores
     _doe_validar_k(len(factores))
     _doe_validar_nombres(factores, a.y)
     if a.replicas < 1 or a.centros < 0:
         sys.exit("Error: --replicas debe ser ≥ 1 y --centros ≥ 0.")
+    if bloques < 1:
+        sys.exit("Error: --bloques debe ser ≥ 1.")
+    if bloques > 1 and (a.replicas % bloques or a.centros % bloques):
+        sys.exit(f"Error: con --bloques {bloques} cada bloque lleva réplicas completas del diseño: --replicas "
+                 f"({a.replicas}) y --centros ({a.centros}) deben ser múltiplos de --bloques. Con 1 réplica por "
+                 "bloque faltante el bloque quedaría confundido con una interacción y no se podría separar.")
     salida_csv = Path(a.salida)
     if salida_csv.suffix.lower() not in (".csv", ".xlsx"):
         sys.exit(f"Error: --salida debe terminar en .csv o .xlsx, no en '{salida_csv.suffix}'.")
@@ -3423,13 +4005,21 @@ def cmd_doe_diseno(a):
     k = len(factores)
     # Standard (Yates) order: the first factor alternates fastest.
     base = [[1 if (i >> j) & 1 else -1 for j in range(k)] for i in range(2 ** k)]
-    filas = [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
+    # With blocks, each block holds whole replicates (and its share of the center points): the block is then
+    # orthogonal to every effect. Blocks run one after the other and the order is random inside each block.
+    por_bloque = [fila for _ in range(a.replicas // bloques) for fila in base] + [[0] * k] * (a.centros // bloques)
+    filas = por_bloque * bloques if bloques > 1 else [fila for _ in range(a.replicas) for fila in base] + [[0] * k] * a.centros
     df = pd.DataFrame(filas, columns=factores)
     df.insert(0, "OrdenEstandar", np.arange(1, len(df) + 1))
     # Without --semilla a seed is drawn and reported, so the random order can be reproduced.
     semilla = a.semilla if a.semilla is not None else int(np.random.SeedSequence().entropy % 2 ** 32)
     rng = np.random.default_rng(semilla)
-    df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
+    if bloques > 1:
+        m = len(por_bloque)
+        df.insert(1, "OrdenCorrida", np.concatenate([rng.permutation(m) + 1 + i * m for i in range(bloques)]))
+        df.insert(2, "Bloque", np.repeat(np.arange(1, bloques + 1), m))
+    else:
+        df.insert(1, "OrdenCorrida", rng.permutation(len(df)) + 1)
     df[a.y] = np.nan
     df = df.sort_values("OrdenCorrida")
     salida_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -3437,10 +4027,16 @@ def cmd_doe_diseno(a):
         df.to_excel(salida_csv, index=False)  # openpyxl; leer() reads it back
     else:
         df.to_csv(salida_csv, index=False)
-    return {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
-            "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
-            "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
-                             "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+    res = {"tipo": f"diseño factorial completo 2^{k}", "factores": factores, "replicas": a.replicas,
+           "puntos_centrales": a.centros, "corridas": int(len(df)), "semilla": semilla, "archivo": str(salida_csv),
+           "instrucciones": f"Corre el experimento en el orden de 'OrdenCorrida' y anota la respuesta en '{a.y}'. "
+                            "-1 es el nivel bajo, +1 el alto y 0 el punto central de cada factor."}
+    if bloques > 1:
+        res["bloques"] = bloques
+        res["instrucciones"] += (f" La columna 'Bloque' marca los {bloques} bloques: se corren uno tras otro, cada uno "
+                                 f"con {a.replicas // bloques} réplica(s) completa(s), y el orden es aleatorio dentro de "
+                                 "cada bloque. Al analizar usa --bloque Bloque.")
+    return res
 
 
 def _doe_codificar(df: pd.DataFrame, factores: list[str]) -> tuple[pd.DataFrame, dict]:
@@ -3478,16 +4074,53 @@ def _doe_lenth(efectos: np.ndarray, alfa: float) -> dict:
     return {"PSE": pse, "ME": me, "SME": sme, "gl": d}
 
 
+def _doe_bloque(df: pd.DataFrame, nombre: str) -> tuple[pd.Series, pd.DataFrame]:
+    """Block labels of each run and their sum-to-zero columns (the last level gets -1 in every column). The
+    columns are orthogonal to the effects when every block holds whole replicates of the design."""
+    b = df[nombre]
+    if pd.api.types.is_float_dtype(b) and (b.dropna() % 1 == 0).all():
+        b = b.astype("Int64")  # a blank turns integer codes into decimals (1 becomes 1.0)
+    b = b.astype("string").str.strip().replace("", pd.NA)
+    if b.isna().any():
+        filas = [int(i) + 2 for i in df.index[b.isna()]][:5]
+        sys.exit(f"Error: el bloque '{nombre}' tiene celdas vacías (filas {filas} del archivo). Cada corrida debe "
+                 "tener su bloque.")
+    niveles = sorted(b.unique(), key=lambda v: (0, float(v)) if v.replace(".", "", 1).lstrip("-").isdigit() else (1, v))
+    if len(niveles) < 2:
+        sys.exit(f"Error: el bloque '{nombre}' tiene un solo nivel ({niveles[0]}); un bloque necesita 2 o más.")
+    ultimo = niveles[-1]
+    cols = {f"{nombre}[{n}]": ((b == n).astype(float) - (b == ultimo).astype(float)) for n in niveles[:-1]}
+    return b, pd.DataFrame(cols, index=df.index)
+
+
+def _doe_confundidos(X: pd.DataFrame, nombres: list[str], Xb: pd.DataFrame) -> list[str]:
+    """Effect terms that lie in the span of the constant and the block columns: they cannot be told apart."""
+    Z = np.column_stack([np.ones(len(X)), Xb.to_numpy()])
+    fuera = []
+    for nm in nombres:
+        v = X[nm].to_numpy()
+        resto = v - Z @ np.linalg.lstsq(Z, v, rcond=None)[0]
+        if np.linalg.norm(resto) <= 1e-8 * max(1.0, np.linalg.norm(v)):
+            fuera.append(nm)
+    return fuera
+
+
 def cmd_doe(a):
+    bloque = getattr(a, "bloque", None)
     import statsmodels.api as sm
     factores = a.factores
     k = len(factores)
     _doe_validar_k(k)
     _doe_validar_nombres(factores, a.y)
     df = leer(a.archivo)
-    for c in [*factores, a.y]:
+    for c in [*factores, a.y, *([bloque] if bloque else [])]:
         if c not in df.columns:
             sys.exit(f"Error: no existe la columna '{c}'. Columnas: {list(df.columns)}")
+    if bloque and (bloque in factores or bloque == a.y):
+        sys.exit(f"Error: el bloque '{bloque}' no puede ser también un factor o la respuesta.")
+    if not bloque and "Bloque" in df.columns:
+        print("Aviso: el archivo tiene una columna 'Bloque' y no se usó --bloque: se analiza sin bloques, y la "
+              "variación entre bloques queda en el error.", file=sys.stderr)
     y = numerico(df[a.y], avisar=False)  # "inf" is dropped like a blank, with the warning below
     faltantes = int(y.isna().sum())
     if faltantes:
@@ -3530,9 +4163,26 @@ def cmd_doe(a):
                      index=x.index)
     if n_c:
         X["PtCentral"] = centro.astype(float)
+    bl = Xb = None
+    if bloque:
+        bl, Xb = _doe_bloque(df, bloque)
+        conf = _doe_confundidos(X, nombres, Xb)
+        if conf:
+            sys.exit(f"Error: el bloque '{bloque}' está confundido con {', '.join(conf)}: sus efectos no se pueden "
+                     "separar y no se da un resultado. Si el diseño lo permite, quita esos términos con --orden; si no, "
+                     "repite el experimento con bloques de réplicas completas (doe-diseno --bloques).")
+        X = pd.concat([X, Xb], axis=1)
     X.insert(0, "Constante", 1.0)
     n, p = len(y), X.shape[1]
     gl_e = n - p
+    if bloque and gl_e <= 0:
+        sys.exit(f"Error: con el bloque como término quedan {gl_e} grados de libertad de error ({n} corridas y {p} "
+                 "parámetros): sin réplicas no hay forma de estimar el error y no se da un veredicto. Agrega réplicas "
+                 "(doe-diseno --replicas) o usa --orden menor.")
+    if bloque and np.linalg.matrix_rank(X.to_numpy()) < p:
+        sys.exit("Error: el bloque y los puntos centrales no se pueden separar entre sí (por ejemplo, un bloque "
+                 "que solo tiene puntos centrales y ninguna corrida factorial). Reparte los puntos centrales entre "
+                 "los bloques y agrega corridas factoriales a cada uno.")
     ss_t = float(((y - y.mean()) ** 2).sum())
     # The response does not vary when its range is within a few units of the float resolution at its
     # magnitude. Comparing to the sum of y^2 would reject 1000.067 to 1000.090 mm (large mean, small spread).
@@ -3543,16 +4193,25 @@ def cmd_doe(a):
     coef = modelo.params
     efectos = {nm: 2 * float(coef[nm]) for nm in nombres}
     ss = {nm: n_f * float(coef[nm]) ** 2 for nm in nombres}  # orthogonal columns, Montgomery eq. 6.23
+    if bloque:  # same value when the design is balanced; it also holds when a block column is not orthogonal
+        inv = np.linalg.inv(X.to_numpy().T @ X.to_numpy())
+        fv = {nm: float(inv[list(X.columns).index(nm), list(X.columns).index(nm)]) for nm in nombres}
+        ss = {nm: float(coef[nm]) ** 2 / fv[nm] for nm in nombres}
     ss_curv = None
     if n_c:
         yf, yc = y.loc[factorial].mean(), y.loc[centro].mean()
         ss_curv = n_f * n_c * (yf - yc) ** 2 / (n_f + n_c)
+        if bloque:  # the centers are not spread in proportion to the runs of each block, so adjust for the block
+            i_pc = list(X.columns).index("PtCentral")
+            ss_curv = float(coef["PtCentral"]) ** 2 / float(inv[i_pc, i_pc])
     ss_e = float((modelo.resid ** 2).sum())
     ms_e = ss_e / gl_e if gl_e > 0 else None
 
     res = {"tipo": f"DOE factorial completo 2^{k}", "respuesta": a.y,
            "diseno": {"factores": factores, "replicas": replicas, "corridas_factoriales": n_f,
                       "puntos_centrales": n_c, "orden_maximo_del_modelo": orden}}
+    if bloque:
+        res["diseno"]["bloque"] = {"columna": bloque, "corridas_por_bloque": {k_: int(v) for k_, v in bl.value_counts().sort_index().items()}}
     if conversion:
         res["codificacion"] = conversion
     tabla = []
@@ -3561,13 +4220,20 @@ def cmd_doe(a):
         tabla.append(fila)
 
     if ms_e is not None and ms_e > DOE_TOL * ss_t:
-        se = math.sqrt(ms_e / n_f)  # standard error of a coefficient
+        def se(nm):  # standard error of a coefficient
+            return math.sqrt(ms_e * fv[nm]) if bloque else math.sqrt(ms_e / n_f)
         for fila, nm in zip(tabla, nombres):
             f_val = ss[nm] / ms_e
             pv = float(stats.f.sf(f_val, 1, gl_e))
-            fila.update({"t": _doe_sig(coef[nm] / se), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
+            fila.update({"t": _doe_sig(coef[nm] / se(nm)), "F": _doe_sig(f_val), "p": r_p(pv), "significativo": bool(pv < ALFA)})
         anova = {"error": {"gl": gl_e, "SS": _doe_sig(ss_e), "MS": _doe_sig(ms_e)},
                  "total": {"gl": n - 1, "SS": _doe_sig(ss_t)}}
+        if bloque:
+            ss_b = float((sm.OLS(y, X.drop(columns=list(Xb.columns))).fit().resid ** 2).sum()) - ss_e
+            gl_b = Xb.shape[1]
+            anova["bloques"] = {"gl": gl_b, "SS": _doe_sig(ss_b), "F": _doe_sig(ss_b / gl_b / ms_e),
+                                "p": r_p(float(stats.f.sf(ss_b / gl_b / ms_e, gl_b, gl_e))),
+                                "medias": {k_: _doe_sig(v) for k_, v in y.groupby(bl).mean().items()}}
         if ss_curv is not None:
             p_curv = float(stats.f.sf(ss_curv / ms_e, 1, gl_e))
             anova["curvatura"] = {"gl": 1, "SS": _doe_sig(ss_curv), "F": _doe_sig(ss_curv / ms_e), "p": r_p(p_curv),
@@ -3575,7 +4241,7 @@ def cmd_doe(a):
                                                 "una superficie de respuesta" if p_curv < ALFA
                                   else "Sin evidencia de curvatura en el centro del diseño"}
         # Pure error: replicated design points (factorial cells and the center group).
-        grupos = y.groupby([x[f] for f in factores])
+        grupos = y.groupby([x[f] for f in factores] + ([bl] if bloque else []))
         ss_pe = float(sum(((g - g.mean()) ** 2).sum() for _, g in grupos))
         gl_pe = int(sum(len(g) - 1 for _, g in grupos))
         gl_lof = gl_e - gl_pe
@@ -3592,7 +4258,7 @@ def cmd_doe(a):
         res["normalidad_residuos"] = (prueba_normalidad(modelo.resid.values)["conclusion"] if gl_e >= 3
                                       else "Pocos grados de libertad de error para evaluar normalidad")
         umbral, etiqueta = stats.t.ppf(1 - ALFA / 2, gl_e), "t crítico"
-        estandarizados = {nm: coef[nm] / se for nm in nombres}
+        estandarizados = {nm: coef[nm] / se(nm) for nm in nombres}
     else:
         if ms_e is not None:
             print("Aviso: el modelo ajusta los datos sin error (residuos en cero); se usa el método de Lenth.",
@@ -3616,6 +4282,9 @@ def cmd_doe(a):
         umbral, etiqueta = lenth["ME"] / lenth["PSE"], "ME de Lenth / PSE"
         estandarizados = {nm: efectos[nm] / lenth["PSE"] for nm in nombres}
 
+    res["pareto_efectos"] = {"referencia": f"{etiqueta} = {umbral:.4g}", "umbral": _doe_sig(umbral),
+                             "terminos": [{"termino": nm, "efecto_estandarizado": _doe_sig(abs(estandarizados[nm]))}
+                                          for nm in sorted(nombres, key=lambda t: -abs(estandarizados[t]))]}
     res["efectos"] = tabla
     significativos = [f["termino"] for f in tabla if f["significativo"]]
     res["terminos_significativos"] = significativos or "ninguno"
@@ -3800,13 +4469,15 @@ def datos_atributos(df: pd.DataFrame, conteo: str, tamano: str, tamano_entero: b
     return datos
 
 
-def carta_atributos(a, tipo: str) -> dict:
-    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2."""
+def calculo_atributos(df: pd.DataFrame, a, tipo: str, fechas=None) -> tuple[dict, dict]:
+    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2, of the rows of
+    `df`. Returns the result and the data that the stage summary and the chart need. Samples are labelled
+    with their data row number, so a stage keeps the numbers it has in the file."""
     if tipo == "p":
         conteo, tamano = a.defectuosos, a.tamano
     else:
         conteo, tamano = a.defectos, a.unidades
-    datos = datos_atributos(leer(a.archivo), conteo, tamano, tamano_entero=(tipo == "p"))
+    datos = datos_atributos(df, conteo, tamano, tamano_entero=(tipo == "p"))
     c, n = datos["c"].to_numpy(dtype=float), datos["n"].to_numpy(dtype=float)
     if tipo == "p":
         malas = list(datos.index[c > n])
@@ -3862,28 +4533,40 @@ def carta_atributos(a, tipo: str) -> dict:
         res["avisos"] = avisos
     res["conclusion"] = ("Proceso estable (sin señales de causas especiales)" if estable
                          else "Proceso INESTABLE: investigar causas especiales antes de calcular capacidad")
+    senal = np.zeros(len(valores), dtype=bool)
+    senal[fuera_pos + corridas_pos] = True
+    panel = {"titulo": f"Carta {tipo}: {conteo} / {tamano}", "x": np.array(muestras), "valores": valores,
+             "lc": lc, "lcs": lcs, "lci": lci, "fuera": fuera_pos, "corridas": corridas_pos}
+    filas = [m + 1 for m in muestras]  # data row m is file row m + 1
+    return res, {"paneles": [panel], "etiquetas": muestras, "senal": senal, "filas": filas,
+                 "fechas": None if fechas is None else list(fechas.loc[[m - 1 for m in muestras]])}
+
+
+def carta_atributos(a, tipo: str) -> dict:
+    """p chart (tipo "p") or u chart (tipo "u") with per point limits and rules 1 and 2."""
+    conteo, tamano = (a.defectuosos, a.tamano) if tipo == "p" else (a.defectos, a.unidades)
+    etiquetas = "Muestra (fila de datos, en orden del archivo)"
+    if getattr(a, "etapa", None) or getattr(a, "fecha", None):
+        return carta_por_etapas(a, lambda df, desde, fechas: calculo_atributos(df, a, tipo, fechas),
+                                f"{tipo} por etapas", xlabel=etiquetas, enteros=True)
+    res, info = calculo_atributos(leer(a.archivo), a, tipo)
     if a.grafica:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        from matplotlib.ticker import MaxNLocator
-        fig, ax = plt.subplots(figsize=(10, 4))
-        i = np.array(muestras)  # same labels as the text output
-        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-        dibujar_carta(ax, i, valores, lc, lcs, lci, f"Carta {tipo}: {conteo} / {tamano}",
-                      fuera=fuera_pos, corridas=corridas_pos)
-        ax.set_xlabel("Muestra (fila de datos, en orden del archivo)")
-        fig.tight_layout(); fig.savefig(a.grafica, dpi=120)
-        plt.close(fig)
+        guardar_cartas(info["paneles"], a.grafica, etiquetas, enteros=True)
         res["grafica"] = a.grafica
     return res
 
 
 def cmd_carta_p(a):
+    exigir_sin_grupo_con_etapa(a)
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_p, "carta-p", _fila_carta("carta_p", "muestras"), a.defectuosos)
     return carta_atributos(a, "p")
 
 
 def cmd_carta_u(a):
+    exigir_sin_grupo_con_etapa(a)
+    if getattr(a, "grupo", None):
+        return estratificar(a, cmd_carta_u, "carta-u", _fila_carta("carta_u", "muestras"), a.defectos)
     return carta_atributos(a, "u")
 
 
@@ -4015,6 +4698,289 @@ def tukey_pares(grupos: dict[str, pd.Series], alfa: float = ALFA) -> dict:
                     "Interpreta los pares solo si el ANOVA es significativo."}
 
 
+# ------------------------------------------------------------ tiempo hábil (issue #175)
+# Working time between two timestamps. Definition of this tool (there is no standard formula, so it is
+# stated in the output): only the seconds inside the workday [hora_inicio, hora_fin] of a working weekday
+# that is not a holiday are counted. working days = working hours / hours of one workday (fractional).
+# A pause is a number of working hours that is subtracted from the record.
+DIAS_SEMANA = ["lun", "mar", "mie", "jue", "vie", "sab", "dom"]  # numpy weekmask order: Monday first
+FORMATOS_FECHA = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d",
+                  "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
+                  # fractions of a second, as databases export them (%f takes 1 to 6 digits); they are kept
+                  "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S.%f", "%d/%m/%Y %H:%M:%S.%f")  # the slash form is day first
+NOMBRES_DIA = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sabado": 5, "domingo": 6}
+
+
+def _dia_de_semana(texto: str) -> int:
+    # Only the 3 letter short form or the full name: a prefix like "marzo" must not be read as "mar"
+    t = "".join(c for c in unicodedata.normalize("NFD", texto.strip().lower()) if not unicodedata.combining(c))
+    if t in DIAS_SEMANA:
+        return DIAS_SEMANA.index(t)
+    if t in NOMBRES_DIA:
+        return NOMBRES_DIA[t]
+    sys.exit(f"Error: '{texto}' no es un día de la semana. Usa lun, mar, mie, jue, vie, sab o dom "
+             "(o el nombre completo) o un rango como lun-vie.")
+
+
+def _dias_laborales(valores) -> list[int]:
+    dias: set[int] = set()
+    for v in valores:
+        if "-" in v:
+            partes = v.split("-")
+            if len(partes) != 2:
+                sys.exit(f"Error: '{v}' no es un rango válido. Un rango lleva solo dos días, como lun-vie; para "
+                         "más días sepáralos con espacios, por ejemplo: --dias lun-mar mie.")
+            ini, fin = (_dia_de_semana(p) for p in partes)
+            dias.update((ini + k) % 7 for k in range((fin - ini) % 7 + 1))
+        else:
+            dias.add(_dia_de_semana(v))
+    return sorted(dias)
+
+
+def _segundos_del_dia(texto: str, opcion: str) -> int:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", texto.strip())
+    if not m or int(m[1]) > 24 or int(m[2]) > 59 or (int(m[1]) == 24 and int(m[2]) != 0):
+        sys.exit(f"Error: {opcion} '{texto}' no es una hora válida. Usa el formato HH:MM, por ejemplo 08:30.")
+    return int(m[1]) * 3600 + int(m[2]) * 60
+
+
+def _leer_fecha_celda(v) -> tuple[datetime.datetime | None, str | None]:
+    """(datetime, None), or (None, 'vacia') or (None, 'ilegible'). Text is read as ISO (2026-01-05 09:30) or
+    day first (05/01/2026 09:30); anything else, a number or a time zone is unreadable and never guessed."""
+    if isinstance(v, str):
+        v = v.strip()
+        if not v:
+            return None, "vacia"
+        for formato in FORMATOS_FECHA:
+            try:
+                return datetime.datetime.strptime(v, formato), None
+            except ValueError:
+                continue
+        return None, "ilegible"
+    if v is None or v is pd.NaT or (isinstance(v, float) and math.isnan(v)):
+        return None, "vacia"
+    if isinstance(v, datetime.datetime):  # includes pd.Timestamp
+        if v.tzinfo is not None:
+            return None, "ilegible"
+        return (v.to_pydatetime() if isinstance(v, pd.Timestamp) else v), None
+    if isinstance(v, datetime.date):
+        return datetime.datetime.combine(v, datetime.time()), None
+    return None, "ilegible"
+
+
+def _horas_habiles(a: datetime.datetime, b: datetime.datetime, j: dict) -> float:
+    """Working hours between a and b (a <= b). Partial first and last day, plus whole working days between
+    them counted with numpy.busday_count (weekmask and holidays), so a typo of centuries costs nothing."""
+    def segundos(d):
+        return d.hour * 3600 + d.minute * 60 + d.second + d.microsecond / 1e6
+
+    def laborable(d):
+        return bool(np.is_busday(np.datetime64(d, "D"), weekmask=j["mascara"], holidays=j["festivos"]))
+
+    s0, s1 = j["s0"], j["s1"]
+    da, db = a.date(), b.date()
+    if da == db:
+        total = max(0.0, min(segundos(b), s1) - max(segundos(a), s0)) if laborable(da) else 0.0
+    else:
+        primero = max(0.0, s1 - max(segundos(a), s0)) if laborable(da) else 0.0
+        ultimo = max(0.0, min(segundos(b), s1) - s0) if laborable(db) else 0.0
+        enteros = int(np.busday_count(np.datetime64(da, "D") + np.timedelta64(1, "D"), np.datetime64(db, "D"), weekmask=j["mascara"],
+                                      holidays=j["festivos"]))
+        total = primero + ultimo + enteros * (s1 - s0)
+    return total / 3600
+
+
+def _resumen_tiempo(x: np.ndarray) -> dict | None:
+    if len(x) == 0:
+        return None
+    q1, mediana, q3, p90 = np.percentile(x, [25, 50, 75, 90])
+    return {"n": int(len(x)), "media": r(x.mean()), "desv_est": r(x.std(ddof=1)) if len(x) > 1 else None,
+            "minimo": r(x.min()), "Q1": r(q1), "mediana": r(mediana), "Q3": r(q3), "P90": r(p90),
+            "maximo": r(x.max())}
+
+
+def _categoria_tiempo(lista: list) -> dict:
+    res = {"cantidad": len(lista), "detalle": lista[:MAX_DETALLE_IGNORADAS]}
+    if len(lista) > MAX_DETALLE_IGNORADAS:
+        res["detalle_truncado"] = f"se muestran los primeros {MAX_DETALLE_IGNORADAS}; el archivo de --salida los trae todos"
+    return res
+
+
+def cmd_tiempo_habil(a):
+    """Working hours and working days between two date columns, with an audit of the records.
+    Doubtful records (empty or unreadable date, end before start, invalid pause) are listed and left out of
+    the summary. A record over the threshold has a valid time: it stays in the summary, which is also given
+    without them (resumen_sin_sobre_umbral) so the report can show both."""
+    df = leer(a.archivo)
+    pausas = a.pausas or []
+    exigir_columnas(df, a.inicio, a.fin, *pausas)
+    if a.inicio == a.fin:
+        sys.exit("Error: --inicio y --fin son la misma columna. Indica la columna de la fecha de inicio y la del fin.")
+    if a.umbral_horas is not None and not (math.isfinite(a.umbral_horas) and a.umbral_horas > 0):
+        sys.exit("Error: --umbral-horas debe ser un número mayor que 0.")
+    dias = _dias_laborales(a.dias or ["lun-vie"])
+    s0 = _segundos_del_dia(a.hora_inicio or "09:00", "--hora-inicio")
+    s1 = _segundos_del_dia(a.hora_fin or "17:00", "--hora-fin")
+    if s1 <= s0:
+        sys.exit("Error: --hora-fin debe ser posterior a --hora-inicio. Un turno que cruza la medianoche no está soportado.")
+    festivos = []
+    for texto in a.festivos or []:
+        # Only the documented format YYYY-MM-DD: no hour, no day first form, so a holiday is never misread
+        try:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", texto.strip()):
+                raise ValueError(texto)
+            festivos.append(datetime.datetime.strptime(texto.strip(), "%Y-%m-%d").date())
+        except ValueError:
+            sys.exit(f"Error: el festivo '{texto}' no se puede leer. Usa el formato AAAA-MM-DD, por ejemplo 2026-01-01.")
+    j = {"mascara": "".join("1" if i in dias else "0" for i in range(7)), "s0": s0, "s1": s1,
+         "festivos": np.array(sorted(set(festivos)), dtype="datetime64[D]")}
+    horas_dia = (s1 - s0) / 3600
+    for c in (a.inicio, a.fin):
+        _COLUMNAS_USADAS.add(c)
+    ps = {c: numerico(df[c], avisar=False) for c in pausas}
+
+    registros, vacias, ilegibles, antes, pausas_malas, sobre, sin_hora_reg = [], [], [], [], [], [], []
+    pausas_en_blanco = {c: 0 for c in pausas}
+    sin_hora = {a.inicio: True, a.fin: True}
+    hubo_fecha = {a.inicio: False, a.fin: False}
+    for idx in df.index:
+        fila = int(idx) + 2 if isinstance(idx, (int, np.integer)) else idx  # row 1 of the file is the header
+        fechas, motivos = {}, []
+        for c in (a.inicio, a.fin):
+            crudo = df.at[idx, c]
+            d, motivo = _leer_fecha_celda(crudo)
+            if motivo:
+                valor = None if motivo == "vacia" else _recortar(str(crudo))
+                _IGNORADAS.setdefault((c, fila), {"columna": c, "fila": fila, "valor": valor})
+                (vacias if motivo == "vacia" else ilegibles).append({"fila": fila, "columna": c, "valor": valor})
+                motivos.append(f"fecha_{motivo}")
+            else:
+                fechas[c] = d
+                hubo_fecha[c] = True
+                sin_hora[c] = sin_hora[c] and d.time() == datetime.time()
+                # A date at exactly 00:00 with no hour typed (text with ":" did type it) is a doubtful time
+                if d.time() == datetime.time() and not (isinstance(crudo, str) and ":" in crudo):
+                    sin_hora_reg.append({"fila": fila, "columna": c, "valor": _recortar(str(crudo))})
+        pausa, motivo_pausa = 0.0, None
+        for c in pausas:
+            v = ps[c][idx]
+            if pd.isna(v):
+                if pd.isna(df.at[idx, c]):
+                    pausas_en_blanco[c] += 1  # a blank pause is read as 0 and said so in the report
+                else:
+                    motivo_pausa = f"pausa_ilegible en '{c}'"
+            elif v < 0:
+                motivo_pausa = f"pausa_negativa en '{c}'"
+            else:
+                pausa += float(v)
+        if motivo_pausa:
+            pausas_malas.append({"fila": fila, "motivo": motivo_pausa})
+            motivos.append(motivo_pausa)
+        reg = {"fila": fila, "inicio": None, "fin": None, "horas_habiles": None, "dias_habiles": None,
+               "horas_calendario": None}
+        if len(fechas) == 2:
+            ini, fin = fechas[a.inicio], fechas[a.fin]
+            reg["inicio"], reg["fin"] = ini.isoformat(" "), fin.isoformat(" ")
+            if fin < ini:
+                antes.append({"fila": fila, "inicio": reg["inicio"], "fin": reg["fin"]})
+                motivos.append("fin_antes_inicio")
+            else:
+                reg["horas_calendario"] = r((fin - ini).total_seconds() / 3600)
+                horas = _horas_habiles(ini, fin, j)
+                if pausa > horas + 1e-9 and not motivo_pausa:
+                    pausas_malas.append({"fila": fila, "motivo": f"pausa de {r(pausa)} h mayor que las {r(horas)} h hábiles"})
+                    motivos.append("pausa_mayor_que_el_tiempo")
+                elif not motivos:
+                    horas = max(0.0, horas - pausa)
+                    reg["horas_habiles"], reg["dias_habiles"] = horas, horas / horas_dia
+                    if a.umbral_horas is not None and horas > a.umbral_horas:
+                        sobre.append({"fila": fila, "horas_habiles": r(horas)})
+                        motivos.append("sobre_umbral")
+        reg["estado"] = ";".join(motivos) if motivos else "ok"
+        registros.append(reg)
+
+    buenos = [x for x in registros if x["horas_habiles"] is not None]
+    horas_ok = np.array([x["horas_habiles"] for x in buenos], dtype=float)
+    dudosos = sum(1 for x in registros if x["horas_habiles"] is None)
+    if not len(buenos):
+        sys.exit(f"Error: ningún registro tiene un tiempo que se pueda calcular: {len(vacias)} fechas vacías, "
+                 f"{len(ilegibles)} ilegibles, {len(antes)} con fin antes del inicio, {len(pausas_malas)} con pausa "
+                 f"inválida, de {len(registros)} registros. Revisa las columnas '{a.inicio}' y '{a.fin}' y el "
+                 f"formato de las fechas (AAAA-MM-DD HH:MM o DD/MM/AAAA HH:MM)"
+                 + (f" y las columnas de pausa ({', '.join(repr(c) for c in pausas)}): deben ser números de horas "
+                    "hábiles." if pausas_malas else ".") + detalle_ignoradas())
+    avisos = []
+    for opcion, valor, usado in (("--dias", a.dias, "lunes a viernes"), ("--hora-inicio", a.hora_inicio, "09:00"),
+                                 ("--hora-fin", a.hora_fin, "17:00")):
+        if valor is None:
+            avisos.append(f"No se indicó {opcion}: se usó {usado} por defecto. Confirma la jornada real del proceso.")
+    if not festivos:
+        avisos.append("No se indicaron festivos con --festivos: si el proceso no trabaja en festivos, el tiempo hábil "
+                      "sale inflado.")
+    for c in (a.inicio, a.fin):
+        propios = [x for x in sin_hora_reg if x["columna"] == c]
+        if hubo_fecha[c] and propios and not sin_hora[c]:
+            filas = ", ".join(str(x["fila"]) for x in propios[:MAX_DETALLE_IGNORADAS])
+            avisos.append(f"{len(propios)} fechas de '{c}' no traen hora (a las 00:00 exactas), filas {filas}"
+                          + (" y más" if len(propios) > MAX_DETALLE_IGNORADAS else "") + ". Un inicio a las 00:00 "
+                          f"cuenta desde las {a.hora_inicio or '09:00'} de ese día y un fin a las 00:00 no cuenta "
+                          "ese día: esos registros SÍ están en el resumen pero su tiempo es dudoso. Pide la hora "
+                          "o confirma que son las 00:00 reales.")
+        if hubo_fecha[c] and sin_hora[c]:
+            avisos.append(f"Las fechas de '{c}' no traen hora (todas a las 00:00). Un inicio a las 00:00 cuenta desde "
+                          f"las {a.hora_inicio or '09:00'} de ese día y un fin a las 00:00 no cuenta ese día: "
+                          "las horas hábiles no son confiables sin la hora. Pide la hora o usa solo días completos.")
+    for c, n in pausas_en_blanco.items():
+        if n:
+            avisos.append(f"{n} celdas de la pausa '{c}' están vacías y se tomaron como 0 horas de pausa. "
+                          "Confirma que no es un dato faltante.")
+    if len(buenos) < len(registros):
+        avisos.append(f"{dudosos} de {len(registros)} registros no tienen un tiempo calculable y NO están en el resumen: "
+                      "revisa la auditoría antes de usar los números.")
+    if sobre:
+        avisos.append(f"{len(sobre)} registros pasan de {a.umbral_horas} horas hábiles y SÍ están en el resumen: "
+                      "mira también resumen_sin_sobre_umbral y pregunta si son casos reales o errores de captura.")
+    res = {"jornada": {"dias": [DIAS_SEMANA[i] for i in dias], "hora_inicio": f"{s0 // 3600:02d}:{s0 % 3600 // 60:02d}",
+                       "hora_fin": f"{s1 // 3600:02d}:{s1 % 3600 // 60:02d}", "horas_por_dia": r(horas_dia),
+                       "festivos": [str(d) for d in sorted(set(festivos))], "pausas_en_horas_habiles": pausas,
+                       "definicion": "Solo cuentan las horas dentro de la jornada, en días laborales que no son "
+                                     "festivos. días hábiles = horas hábiles / horas por día (fracción). Cada pausa "
+                                     "es un número de horas hábiles que se resta del registro."},
+           "auditoria": {"registros_leidos": len(registros), "registros_en_el_resumen": len(buenos),
+                         "registros_fuera_del_resumen": dudosos,
+                         "fin_antes_inicio": _categoria_tiempo(antes),
+                         "fechas_vacias": _categoria_tiempo(vacias),
+                         "fechas_ilegibles": _categoria_tiempo(ilegibles),
+                         "fechas_sin_hora": _categoria_tiempo(sin_hora_reg),
+                         "pausas_invalidas": _categoria_tiempo(pausas_malas),
+                         "sobre_umbral": {"umbral_horas_habiles": a.umbral_horas, **_categoria_tiempo(sobre)},
+                         "nota": "Un registro puede estar en más de una lista. fila es la fila del archivo (la fila 1 es "
+                                 "el encabezado). Los registros de fin_antes_inicio, fechas_vacias, fechas_ilegibles y "
+                                 "pausas_invalidas no tienen tiempo y quedan fuera del resumen. Los sobre_umbral y "
+                                 "las fechas_sin_hora (00:00 exactas sin hora capturada) sí están en el resumen."
+                                 + ("" if a.umbral_horas is not None else " No se indicó --umbral-horas: no se revisaron tiempos largos.")},
+           "resumen_horas_habiles": _resumen_tiempo(horas_ok),
+           "resumen_dias_habiles": _resumen_tiempo(horas_ok / horas_dia)}
+    if sobre:
+        quedan = np.array([x["horas_habiles"] for x in buenos if "sobre_umbral" not in x["estado"]], dtype=float)
+        res["resumen_sin_sobre_umbral"] = _resumen_tiempo(quedan)
+    registros = [{k: (r(v) if isinstance(v, float) else v) for k, v in x.items()} for x in registros]
+    res["registros"] = registros[:MAX_DETALLE_IGNORADAS]
+    if len(registros) > MAX_DETALLE_IGNORADAS:
+        res["registros_truncado"] = f"se muestran los primeros {MAX_DETALLE_IGNORADAS}; usa --salida para todos"
+    res["avisos"] = avisos
+    if a.salida:
+        destino = Path(a.salida)
+        if destino.suffix.lower() != ".csv":
+            sys.exit(f"Error: --salida debe terminar en .csv, no en '{destino.suffix}'.")
+        if destino.exists():
+            sys.exit(f"Error: '{destino}' ya existe. Elige otro nombre para no borrar datos.")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(registros).to_csv(destino, index=False, encoding="utf-8-sig")
+        res["archivo_salida"] = str(destino)
+    return res
+
+
 def usar_utf8_en_la_salida() -> None:
     """Make stdout and stderr write UTF-8, whatever the console code page is.
 
@@ -4039,6 +5005,14 @@ def usar_utf8_en_la_salida() -> None:
             pass
 
 
+def agregar_etapa(s) -> None:
+    """The options of the control charts by stage."""
+    s.add_argument("--etapa", help="Columna con la etapa de cada fila (por ejemplo Antes y Después): límites propios "
+                                   "por etapa, con línea de cambio en la gráfica")
+    s.add_argument("--fecha", help="Columna con la fecha de cada fila (AAAA-MM-DD o fecha de Excel): periodo de "
+                                   "cada etapa y meses consecutivos en control de la última")
+
+
 def main():
     usar_utf8_en_la_salida()
     ap = argparse.ArgumentParser(description="Estadística Six Sigma")
@@ -4053,10 +5027,13 @@ def main():
         return s
 
     s = nuevo("resumen", cmd_resumen, "Estadística descriptiva"); s.add_argument("--col", required=True)
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("normalidad", cmd_normalidad, "Prueba de normalidad"); s.add_argument("--col", required=True)
     s = nuevo("capacidad", cmd_capacidad, "Cp, Cpk, Pp, Ppk")
     s.add_argument("--col", required=True); s.add_argument("--lie", type=float); s.add_argument("--lse", type=float)
     s.add_argument("--subgrupo", help="Columna de subgrupo (si no, se usa rango móvil)")
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
+    s.add_argument("--limites", help="Con --grupo: CSV con las columnas del grupo, LIE y LSE de cada grupo")
     g = s.add_mutually_exclusive_group()  # datos no normales
     g.add_argument("--transformacion", choices=["box-cox"], help="Transforma datos y límites con Box-Cox")
     g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
@@ -4066,16 +5043,25 @@ def main():
                    help="Cómo elegir λ en Box-Cox: max-verosimilitud (por defecto) o minitab (mínima sigma dentro de "
                         "subgrupos, redondeado a un valor común si cae en el intervalo de 95 %%)")
     s = nuevo("sigma", cmd_sigma, "DPMO y nivel sigma", archivo=False)
-    s.add_argument("--defectos", type=int, required=True); s.add_argument("--unidades", type=int, required=True)
+    s.add_argument("archivo", nargs="?", help="CSV o Excel (solo con --grupo)")
+    s.add_argument("--defectos", type=_entero_o_columna, required=True,
+                   help="Número de defectos (con archivo y --grupo, la columna con los defectos)")
+    s.add_argument("--unidades", type=_entero_o_columna, required=True,
+                   help="Número de unidades (con archivo y --grupo, la columna con las unidades)")
+    s.add_argument("--grupo", help="Columna que estratifica: un nivel sigma por grupo y un comparativo")
     s.add_argument("--oportunidades", type=int, default=1)
     s = nuevo("carta-imr", cmd_carta_imr, "Carta de control I-MR")
     s.add_argument("--col", required=True); s.add_argument("--grafica", help="Ruta PNG de salida")
+    agregar_etapa(s)
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     for nombre, fn, ayuda in (("carta-xbar-r", cmd_carta_xbar_r, "Carta de control Xbar-R (subgrupos de 2 a 9)"),
                               ("carta-xbar-s", cmd_carta_xbar_s, "Carta de control Xbar-S (subgrupos de 10 o más)")):
         s = nuevo(nombre, fn, ayuda)
         s.add_argument("--col", required=True)
         s.add_argument("--subgrupo", required=True, help="Columna que identifica el subgrupo, en orden de tiempo")
         s.add_argument("--grafica", help="Ruta PNG de salida")
+        agregar_etapa(s)
+        s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("gage-rr", cmd_gage_rr, "Gage R&R cruzado (ANOVA)")
     s.add_argument("--parte", required=True); s.add_argument("--operador", required=True)
     s.add_argument("--medicion", required=True); s.add_argument("--tolerancia", type=float)
@@ -4111,6 +5097,8 @@ def main():
     s = nuevo("mann-whitney", cmd_mann_whitney, "Mann-Whitney (2 grupos independientes, no paramétrica)")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
     s = nuevo("kruskal", cmd_kruskal, "Kruskal-Wallis (3 o más grupos independientes, no paramétrica)")
+    s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
+    s = nuevo("mood", cmd_mood, "Mediana de Mood (2 o más grupos independientes, no paramétrica)")
     s.add_argument("--col", required=True); s.add_argument("--grupo", required=True)
     s = nuevo("wilcoxon", cmd_wilcoxon, "Wilcoxon de rangos con signo (pareada, no paramétrica)")
     s.add_argument("--antes", required=True); s.add_argument("--despues", required=True)
@@ -4158,20 +5146,38 @@ def main():
     s.add_argument("--defectuosos", required=True, help="Columna con el número de piezas defectuosas por muestra")
     s.add_argument("--tamano", required=True, help="Columna con el número de piezas inspeccionadas por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    agregar_etapa(s)
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
     s = nuevo("carta-u", cmd_carta_u, "Carta de control u (defectos por unidad, tamaño variable)")
     s.add_argument("--defectos", required=True, help="Columna con el número de defectos por muestra")
     s.add_argument("--unidades", required=True, help="Columna con las unidades de inspección por muestra")
     s.add_argument("--grafica", help="Ruta PNG de salida")
+    agregar_etapa(s)
+    s.add_argument("--grupo", help="Columna que estratifica: un resultado por grupo y un comparativo")
 
     # DOE 2^k
     s = nuevo("doe-diseno", cmd_doe_diseno, "Genera la hoja de corridas de un factorial 2^k", archivo=False)
     s.add_argument("--factores", nargs="+", required=True); s.add_argument("--salida", required=True)
     s.add_argument("--replicas", type=int, default=1); s.add_argument("--centros", type=int, default=0)
+    s.add_argument("--bloques", type=int, default=1,
+                   help="Número de bloques: cada uno lleva réplicas completas; agrega la columna Bloque")
     s.add_argument("--semilla", type=int); s.add_argument("--y", default="Y")
     s = nuevo("doe", cmd_doe, "Analiza un factorial 2^k: efectos, ANOVA, Lenth y gráficas")
     s.add_argument("--y", required=True); s.add_argument("--factores", nargs="+", required=True)
     s.add_argument("--orden", type=int, help="Orden máximo de interacción en el modelo (por defecto, todas)")
+    s.add_argument("--bloque", help="Columna del bloque: entra al modelo como término")
     s.add_argument("--graficas", help="Carpeta donde guardar las gráficas PNG")
+
+    s = nuevo("tiempo-habil", cmd_tiempo_habil, "Horas y días hábiles entre dos fechas, con auditoría de los registros")
+    s.add_argument("--inicio", required=True, help="Columna con la fecha y hora de inicio")
+    s.add_argument("--fin", required=True, help="Columna con la fecha y hora de fin")
+    s.add_argument("--dias", nargs="+", help="Días laborales: lun mar mie jue vie sab dom o un rango lun-vie (por defecto lun-vie)")
+    s.add_argument("--hora-inicio", help="Inicio de la jornada, HH:MM (por defecto 09:00)")
+    s.add_argument("--hora-fin", help="Fin de la jornada, HH:MM (por defecto 17:00)")
+    s.add_argument("--festivos", nargs="+", help="Fechas que no se trabajan, AAAA-MM-DD")
+    s.add_argument("--pausas", nargs="+", help="Columnas con horas hábiles de pausa que se restan a cada registro")
+    s.add_argument("--umbral-horas", type=float, help="Horas hábiles a partir de las cuales un registro se lista como largo")
+    s.add_argument("--salida", help="CSV donde guardar todos los registros con su estado (no sobrescribe)")
 
     s = nuevo("pareto", cmd_pareto, "Análisis de Pareto")
     s.add_argument("--categoria", required=True)
