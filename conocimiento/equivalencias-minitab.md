@@ -54,7 +54,6 @@ Los números de esta sección salen del script, corrido sobre los datos inventad
 
 ## Pruebas del curso que el script no tiene
 * Z de 1 muestra (sigma conocida), prueba de 1 varianza y prueba del signo: el issue #186 las pide
-* Mediana de Mood: el issue #174 la pide
 * Ryan-Joiner (normalidad): el script usa Anderson-Darling y Shapiro-Wilk
 * Hasta que existan, no las calcules a mano. Dile al Green Belt que el comando falta, y usa la prueba más cercana que sí está, diciendo la diferencia
 

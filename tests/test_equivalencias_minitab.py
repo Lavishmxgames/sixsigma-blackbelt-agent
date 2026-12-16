@@ -112,9 +112,17 @@ class Mapa(unittest.TestCase):
                     self.assertIn(nombre, comandos_del_script())
 
     def test_the_missing_course_material_and_the_open_issues_are_named(self):
-        for frase in ("#186", "#174", "#179", "Faltan por recibir", "no se suben al repositorio"):
+        for frase in ("#186", "#179", "Faltan por recibir", "no se suben al repositorio"):
             with self.subTest(frase=frase):
                 self.assertIn(frase, self.texto)
+
+
+    def test_a_command_that_exists_is_not_listed_as_missing(self):
+        faltan = self.texto.split("## Pruebas del curso que el script no tiene")[1].split("\n## ")[0]
+        for nombre in comandos_del_script():
+            with self.subTest(comando=nombre):
+                self.assertNotIn(f"`{nombre}`", faltan)
+        self.assertNotIn("Mood", faltan)
 
 
 class Cifras(unittest.TestCase):
