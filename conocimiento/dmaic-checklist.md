@@ -8,7 +8,7 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | # | Criterio | Evidencia esperada |
 |---|---|---|
 | D1 (crítico) | Enunciado del problema específico y medible (qué, dónde, cuándo, cuánto), sin causa ni solución | Project Charter |
-| D2 (crítico) | Métrica principal (Y) definida operacionalmente, con unidad y fórmula | Charter / definición operacional |
+| D2 (crítico) | Métrica principal (Y) definida operacionalmente, con unidad y fórmula, y con inicio, fin y pausas del reloj si es un tiempo | Charter / `definicion-operacional.md` |
 | D3 (crítico) | Meta SMART ligada a la Y, con línea base preliminar | Charter |
 | D4 (crítico) | Alcance claro: qué entra y qué no | Charter, SIPOC |
 | D5 | Caso de negocio con beneficio estimado ($ u otro impacto) | Charter |
@@ -17,8 +17,9 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | D8 (crítico) | Champion/sponsor y equipo identificados; charter firmado | Charter |
 | D9 | Cronograma con fechas de tollgate | Charter / plan |
 | D10 | Metodología correcta (DMAIC vs. DMADV) y proyecto del tamaño adecuado para Green Belt (3 a 6 meses) | Juicio del revisor |
+| D11 (crítico) | Cada cifra de línea base del charter se recalcula con los datos crudos y la definición operacional, y coincide con el charter, o el charter se corrige. Si no hay cifra aún, dice "por medir" | `definicion-operacional.md`, sección 3 |
 
-**Señales de alerta:** problema que ya contiene la solución ("falta un sistema nuevo"), alcance de "toda la planta", meta sin línea base.
+**Señales de alerta:** problema que ya contiene la solución ("falta un sistema nuevo"), alcance de "toda la planta", meta sin línea base, línea base que nadie puede reproducir con los datos.
 
 ## M: Measure
 

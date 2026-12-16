@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros, reporte final y acta de cierre y entrega, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
+Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros, reporte final, acta de cierre y entrega y definición operacional, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
 
 | Campo | Valor |
 |---|---|
@@ -22,12 +22,17 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 |---|---|---|
 | Define | Project Charter | `entregables/d1-charter.md` |
 | Define | RACI y plan de comunicación | `entregables/d2-raci-comunicacion.md` |
+| Define | Definición operacional y línea base | `entregables/d3-definicion-operacional.md` |
 | Measure | Mapa de proceso por niveles | `entregables/m1-mapa-de-proceso.md` |
+| Analyze | AMEF del proceso | `entregables/a1-amef.csv` |
+| Analyze | Registro de pruebas de hipótesis | `entregables/a2-registro-pruebas-hipotesis.csv` |
 | Improve | Plan de piloto y de implementación | `entregables/i1-plan-de-piloto.md` |
 | Control | Plan de control | `entregables/c1-plan-de-control.md` |
 | Control | Cálculo de ahorros | `entregables/c2-calculo-ahorros.md` |
 | Control | Reporte final | `entregables/c3-reporte-final.md` |
 | Control | Acta de cierre y entrega | `entregables/c4-acta-cierre-entrega.md` |
+| Control | Carta de Finanzas | `entregables/c5-carta-finanzas.md` |
+| Control | Lista de entregables | `entregables/c6-lista-entregables.md` |
 
 ## Entregables hechos por el agente
 | Entregable | Fecha | Supuestos pendientes de confirmar |

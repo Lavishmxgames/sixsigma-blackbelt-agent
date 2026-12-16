@@ -56,7 +56,7 @@ Caso inventado para práctica. Empresa, personas, datos y costos son ficticios. 
 * El Ppk y los ppm son de largo plazo y salen de la desviación total. Con 30 piezas el Ppk no es definitivo: se recalcula con 100 piezas en septiembre de 2026
 
 ## 8. Ahorros
-* Ahorro duro: 91 245 MXN al año. Ahorro suave: sin importe. Firma de Finanzas: Marta Gil, 2026-08-10
+* Ahorro duro: 91 245 MXN al año. Ahorro suave: sin importe. Firma de Finanzas: Marta Gil, 2026-08-10. Carta de Finanzas: [c5-carta-finanzas.md](c5-carta-finanzas.md). Lista de entregables: [c6-lista-entregables.md](c6-lista-entregables.md)
 * Sale de: [c2-calculo-ahorros.md](c2-calculo-ahorros.md)
 
 ## 9. Plan de control y entrega

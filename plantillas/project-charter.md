@@ -13,7 +13,7 @@
 <!-- Qué pasa, dónde, desde cuándo y cuánto. Sin causas ni soluciones. -->
 
 ## Métrica principal (Y)
-* Definición operacional:
+* Definición operacional: ver [definicion-operacional.md](definicion-operacional.md)
 * Unidad / fórmula:
 * Línea base (valor y periodo):
 
