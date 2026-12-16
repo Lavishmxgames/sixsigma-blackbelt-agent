@@ -1,0 +1,119 @@
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+SCRIPT = RAIZ / "herramientas" / "siguientes_pasos.py"
+PLANTILLA = RAIZ / "proyectos" / "_plantilla-proyecto" / "estado.md"
+EJEMPLO = RAIZ / "proyectos" / "ejemplo-dmaic" / "estado.md"
+
+INVENTADO = """# Estado del proyecto
+
+| Campo | Valor |
+|---|---|
+| Fase actual | Measure |
+
+## Cronograma
+| Fase | Fecha meta |
+|---|---|
+| Define | 2026-03-01 |
+| Measure | 2026-04-01 |
+| Analyze | 2026-05-01 |
+
+## Entregables por fase
+| Fase | Entregable | Estado | Fecha | Notas |
+|---|---|---|---|---|
+| Define | Charter | Listo | 2026-02-20 | |
+| Define | SIPOC | En curso | | |
+| Measure | Plan de datos | No aplica | | |
+| Measure | MSA | Pendiente | | |
+| Measure | Capacidad | Pendiente | | |
+| Analyze | Ishikawa | Pendiente | | |
+
+## Alertas abiertas
+<!-- * [ ] ejemplo que no cuenta -->
+* [ ] Falta la firma del Champion
+* [x] Ya resuelta
+"""
+
+
+def correr_pasos(texto_o_ruta, *args):
+    import tempfile
+    with tempfile.TemporaryDirectory() as carpeta:
+        ruta = texto_o_ruta
+        if isinstance(texto_o_ruta, str):
+            ruta = Path(carpeta) / "estado.md"
+            ruta.write_text(texto_o_ruta, encoding="utf-8")
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), str(ruta), *args],
+                              capture_output=True, encoding="utf-8")
+
+
+def pasos_en_json(texto_o_ruta, hoy):
+    p = correr_pasos(texto_o_ruta, "--hoy", hoy, "--json")
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+class QueSigue(unittest.TestCase):
+    def test_days_alerts_and_open_work_in_phase_order(self):
+        r = pasos_en_json(INVENTADO, "2026-03-22")
+        self.assertEqual(r["fase_actual"], "Measure")
+        self.assertEqual(r["dias_para_la_meta"], 10)
+        self.assertEqual(r["fase_segun_calendario"], "Measure")
+        self.assertEqual(r["alertas"], ["Falta la firma del Champion"])
+        self.assertEqual(r["siguientes_pasos"], ["Define: SIPOC (En curso)", "Measure: MSA (Pendiente)",
+                                                 "Measure: Capacidad (Pendiente)"])
+
+    def test_a_late_phase_has_negative_days_and_the_calendar_moves_on(self):
+        r = pasos_en_json(INVENTADO, "2026-04-11")
+        self.assertEqual(r["dias_para_la_meta"], -10)
+        self.assertEqual(r["fase_segun_calendario"], "Analyze")
+        self.assertFalse(r["cronograma_vencido"])
+        self.assertTrue(pasos_en_json(INVENTADO, "2026-06-01")["cronograma_vencido"])
+
+    def test_the_tollgate_comes_when_nothing_is_open(self):
+        r = pasos_en_json(EJEMPLO, "2026-08-14")
+        self.assertEqual(r["fase_actual"], "Control")
+        self.assertEqual(r["dias_para_la_meta"], 17)
+        self.assertEqual(r["siguientes_pasos"], ["Tollgate de Control"])
+        self.assertEqual(r["secciones_que_faltan"], [])
+
+    def test_the_template_invents_no_date_and_has_every_section(self):
+        r = pasos_en_json(PLANTILLA, "2026-03-01")
+        self.assertIsNone(r["fecha_meta"])
+        self.assertIsNone(r["dias_para_la_meta"])
+        self.assertFalse(r["cronograma_vencido"])
+        self.assertEqual(r["secciones_que_faltan"], [])
+        self.assertEqual(r["alertas"], [])
+        self.assertEqual(len(r["siguientes_pasos"]), 3)
+
+    def test_an_old_estado_without_the_sections_says_what_is_missing(self):
+        r = pasos_en_json("| Fase actual | Define |\n", "2026-03-01")
+        self.assertEqual(r["secciones_que_faltan"], ["Cronograma", "Entregables por fase", "Alertas abiertas"])
+        self.assertEqual(r["siguientes_pasos"], [])
+
+    def test_bad_date_bad_status_and_missing_file_stop_with_a_message(self):
+        for texto, frase in ((INVENTADO.replace("2026-04-01", "01/04/2026"), "AAAA-MM-DD"),
+                             (INVENTADO.replace("| En curso |", "| Casi |"), "estado 'Casi'")):
+            with self.subTest(frase=frase):
+                p = correr_pasos(texto, "--hoy", "2026-03-22")
+                self.assertEqual(p.returncode, 1)
+                self.assertIn(frase, p.stderr)
+                self.assertNotIn("Traceback", p.stderr)
+        p = correr_pasos(RAIZ / "no-existe.md")
+        self.assertIn("no existe", p.stderr)
+
+
+class Skills(unittest.TestCase):
+    def test_coaching_uses_the_script_and_both_modes_keep_estado_current(self):
+        coaching = (RAIZ / ".claude/skills/coaching-greenbelt/SKILL.md").read_text(encoding="utf-8")
+        hacer = (RAIZ / ".claude/skills/hacer-y-explicar/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("herramientas/siguientes_pasos.py", coaching)
+        for texto in (coaching, hacer):
+            self.assertIn("Entregables por fase", texto)
+
+
+if __name__ == "__main__":
+    unittest.main()
