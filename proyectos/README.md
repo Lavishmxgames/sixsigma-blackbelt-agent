@@ -27,6 +27,7 @@ Las plantillas de `plantillas/` se enlazan entre sí con su nombre corto. Al cop
 | `raci-comunicacion.md` | `d2-raci-comunicacion.md` |
 | `definicion-operacional.md` | `d3-definicion-operacional.md` |
 | `plan-de-piloto.md` | `i1-plan-de-piloto.md` |
+| `mapa-de-proceso.md` | `m1-mapa-de-proceso.md` |
 | `plan-de-control.md` | `c1-plan-de-control.md` |
 | `calculo-ahorros.md` | `c2-calculo-ahorros.md` |
 | `reporte-final.md` | `c3-reporte-final.md` |

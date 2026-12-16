@@ -23,6 +23,7 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 | Define | Project Charter | `entregables/d1-charter.md` |
 | Define | RACI y plan de comunicación | `entregables/d2-raci-comunicacion.md` |
 | Define | Definición operacional y línea base | `entregables/d3-definicion-operacional.md` |
+| Measure | Mapa de proceso por niveles | `entregables/m1-mapa-de-proceso.md` |
 | Analyze | AMEF del proceso | `entregables/a1-amef.csv` |
 | Analyze | Registro de pruebas de hipótesis | `entregables/a2-registro-pruebas-hipotesis.csv` |
 | Improve | Plan de piloto y de implementación | `entregables/i1-plan-de-piloto.md` |
