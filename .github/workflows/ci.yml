@@ -36,7 +36,7 @@ jobs:
           cache-dependency-path: herramientas/requirements.txt
       - run: pip install -r herramientas/requirements.txt
       - name: Test
-        run: python -m unittest discover -s tests -v
+        run: python scripts/run_tests_parallel.py
 
   floors:
     name: Tests (minimum versions)
@@ -61,7 +61,7 @@ jobs:
           pip check
           pip list
       - name: Test
-        run: python -m unittest discover -s tests -v
+        run: python scripts/run_tests_parallel.py
 
   docs:
     name: Document pairs

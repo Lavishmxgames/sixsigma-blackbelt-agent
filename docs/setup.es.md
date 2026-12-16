@@ -53,7 +53,7 @@ git config core.hooksPath .githooks
 * `scripts/check-local.sh` revisa los pares de documentos y corre todos los archivos de prueba en paralelo con `scripts/run_tests_parallel.py`
 * El corredor usa solo la biblioteca estándar: un proceso `unittest discover -s tests -p ARCHIVO` por archivo, tantos como núcleos. Falla si algún archivo falla o no corre ninguna prueba
 * Con 8 núcleos, la suite bajó de unos 11 minutos a unos 3 minutos
-* CI mantiene `python -m unittest discover -s tests -v`. Las dos formas corren las mismas pruebas. Las pruebas que necesitan aislamiento siguen lanzando `python -I herramientas/sixsigma_stats.py`
+* CI corre el mismo `python scripts/run_tests_parallel.py`. Las pruebas que necesitan aislamiento siguen lanzando `python -I herramientas/sixsigma_stats.py`
 * Para un solo archivo: `.venv/bin/python scripts/run_tests_parallel.py -p "test_mood.py"`. Con `-j N` cambias el número de procesos
 
 ## Después de actualizar el repositorio
