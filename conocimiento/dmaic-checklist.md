@@ -8,7 +8,7 @@ Ajusta este archivo a los estándares de tu organización: es la fuente de verda
 | # | Criterio | Evidencia esperada |
 |---|---|---|
 | D1 (crítico) | Enunciado del problema específico y medible (qué, dónde, cuándo, cuánto), sin causa ni solución | Project Charter |
-| D2 (crítico) | Métrica principal (Y) definida operacionalmente, con unidad y fórmula, y con inicio, fin y pausas del reloj si es un tiempo | Charter / `definicion-operacional.md` |
+| D2 (crítico) | Métrica principal (Y) definida operacionalmente, con unidad y fórmula, y con inicio, fin y pausas del reloj si es un tiempo, la misma en todos los entregables | Charter / `definicion-operacional.md` |
 | D3 (crítico) | Meta SMART ligada a la Y, con línea base preliminar | Charter |
 | D4 (crítico) | Alcance claro: qué entra y qué no | Charter, SIPOC |
 | D5 | Caso de negocio con beneficio estimado ($ u otro impacto) | Charter |

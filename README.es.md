@@ -8,6 +8,7 @@ Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de G
 * Hacer y explicar: hace el entregable o el análisis y explica cada paso, para que el Green Belt aprenda viéndolo
 * Revisión de tollgates: un dictamen por fase DMAIC o DMADV contra un checklist
 * Auditorías: un puntaje con rúbrica y la verificación de cálculos y ahorros
+* Verificación de datos: si cada cifra del proyecto sale de sus datos y qué filas tienen problemas
 * Estadística: capacidad, Gage R&R, cartas de control, pruebas de hipótesis y regresión, calculadas con un script probado
 
 ## Para empezar
@@ -26,13 +27,13 @@ Un agente de IA que trabaja como Black Belt de Six Sigma para los proyectos de G
 | Ruta | Contenido |
 |---|---|
 | `CLAUDE.md` | Reglas del proyecto, importa el rol del agente |
-| `.claude/skills/` | Flujos: coaching, hacer y explicar, tollgate, auditoría, estadística |
+| `.claude/skills/` | Flujos: coaching, hacer y explicar, tollgate, auditoría, estadística, verificación de datos |
 | `.claude/agents/` | Agentes que cambian el repositorio: desarrollo principal, QA principal, revisor, tech lead |
 | `conocimiento/` | Rol del agente, checklists DMAIC y DMADV, rúbrica, guía de herramientas |
 | `plantillas/` | Charter, SIPOC, plan de datos, FMEA, matriz C&E, plan de control |
-| `herramientas/` | `sixsigma_stats.py` y sus dependencias |
+| `herramientas/` | `sixsigma_stats.py`, `revisar_datos.py` (filas con problemas) y sus dependencias |
 | `proyectos/` | Un proyecto por carpeta, copiado de `_plantilla-proyecto` |
-| `tests/` | Pruebas del script de estadística |
+| `tests/` | Pruebas de los scripts, plantillas y skills |
 | `docs/` | Instalación, tandas de trabajo y decisiones |
 
 ## Confidencialidad

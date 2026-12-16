@@ -8,6 +8,7 @@ An AI agent that works as a Six Sigma Black Belt for Green Belt projects. It run
 * Do and explain: builds the deliverable or the analysis and explains every step, so the Green Belt learns by watching
 * Tollgate reviews: a verdict for each DMAIC or DMADV phase against a checklist
 * Audits: a score with a rubric, plus a check of the calculations and the savings
+* Data check: whether each project figure comes from its data, and which rows have problems
 * Statistics: capability, Gage R&R, control charts, hypothesis tests and regression, computed by a tested script
 
 ## Get started
@@ -26,13 +27,13 @@ An AI agent that works as a Six Sigma Black Belt for Green Belt projects. It run
 | Path | Content |
 |---|---|
 | `CLAUDE.md` | Project rules, imports the agent's role |
-| `.claude/skills/` | Workflows: coaching, do and explain, tollgate, audit, statistics |
+| `.claude/skills/` | Workflows: coaching, do and explain, tollgate, audit, statistics, data check |
 | `.claude/agents/` | Agents that change the repository: principal dev, principal QA, reviewer, tech lead |
 | `conocimiento/` | Agent role, DMAIC and DMADV checklists, audit rubric, tool guide |
 | `plantillas/` | Charter, SIPOC, data plan, FMEA, C&E matrix, control plan |
-| `herramientas/` | `sixsigma_stats.py` and its dependencies |
+| `herramientas/` | `sixsigma_stats.py`, `revisar_datos.py` (rows with problems) and their dependencies |
 | `proyectos/` | One folder per project, copied from `_plantilla-proyecto` |
-| `tests/` | Tests of the statistics script |
+| `tests/` | Tests of the scripts, templates and skills |
 | `docs/` | Setup, work batches and decisions |
 
 ## Confidentiality
