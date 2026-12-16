@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros, reporte final y acta de cierre y entrega, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
+Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic/` llenado con las plantillas de acta, RACI, plan de piloto, plan de control, cálculo de ahorros, reporte final, acta de cierre y entrega y definición operacional, para comprobar que se encadenan. Lee primero `NOTAS-DE-LLENADO.md`.
 
 | Campo | Valor |
 |---|---|
@@ -22,6 +22,7 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 |---|---|---|
 | Define | Project Charter | `entregables/d1-charter.md` |
 | Define | RACI y plan de comunicación | `entregables/d2-raci-comunicacion.md` |
+| Define | Definición operacional y línea base | `entregables/d3-definicion-operacional.md` |
 | Analyze | AMEF del proceso | `entregables/a1-amef.csv` |
 | Analyze | Registro de pruebas de hipótesis | `entregables/a2-registro-pruebas-hipotesis.csv` |
 | Improve | Plan de piloto y de implementación | `entregables/i1-plan-de-piloto.md` |
