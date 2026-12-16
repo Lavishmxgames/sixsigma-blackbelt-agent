@@ -28,6 +28,8 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 | Analyze | AMEF del proceso | `entregables/a1-amef.csv` |
 | Analyze | Registro de pruebas de hipótesis | `entregables/a2-registro-pruebas-hipotesis.csv` |
 | Improve | Plan de piloto y de implementación | `entregables/i1-plan-de-piloto.md` |
+| Improve | Hoja de trabajo estándar | `entregables/i2-trabajo-estandar.md` |
+| Improve | Auditoría 5S | `entregables/i3-auditoria-5s.md` |
 | Control | Plan de control | `entregables/c1-plan-de-control.md` |
 | Control | Cálculo de ahorros | `entregables/c2-calculo-ahorros.md` |
 | Control | Reporte final | `entregables/c3-reporte-final.md` |

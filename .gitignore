@@ -11,6 +11,12 @@ proyectos/*
 !proyectos/ejemplo-dmaic/
 !proyectos/ejemplo-plantillas-nuevas/
 
+# Minitab files carry the data of the project inside: ignored wherever they are (ADR 0003)
+*.mpx
+*.mpj
+*.mwx
+*.mtw
+
 # Sistema / editor
 .DS_Store
 .vscode/

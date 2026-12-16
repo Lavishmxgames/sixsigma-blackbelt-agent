@@ -31,6 +31,8 @@ Las plantillas de `plantillas/` se enlazan entre sí con su nombre corto. Al cop
 | `plan-de-control.md` | `c1-plan-de-control.md` |
 | `vsm.md` | `m2-vsm.md` |
 | `calculo-ahorros.md` | `c2-calculo-ahorros.md` |
+| `trabajo-estandar.md` | `i2-trabajo-estandar.md` |
+| `auditoria-5s.md` | `i3-auditoria-5s.md` |
 | `reporte-final.md` | `c3-reporte-final.md` |
 | `acta-cierre-entrega.md` | `c4-acta-cierre-entrega.md` |
 | `fmea.csv` | `a1-amef.csv` |

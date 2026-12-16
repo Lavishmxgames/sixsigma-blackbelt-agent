@@ -7,6 +7,10 @@
 | **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`; `mood` si hay colas largas) · varianzas: **Levene** | **Correlación / regresión** |
 | **Y discreta** (pasa/falla, categorías) | **Chi-cuadrada** · proporciones: **prueba de proporciones** | **Regresión logística** |
 
+## Si el Green Belt trabaja con Minitab
+
+* `conocimiento/equivalencias-minitab.md` dice qué comando reproduce cada menú de Minitab, qué cifra comparar y qué tema del curso corresponde a cada fase
+
 ## Por fase
 
 | Fase | Herramientas típicas |
@@ -230,6 +234,14 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Las celdas vacías de parte, evaluador, categoría o de las columnas de una tabla cruzada también aparecen en `filas_ignoradas`. `kappa` y `gage-rr` se detienen si se ignora una fila, porque el estudio queda desbalanceado, y su error dice cuántas y cuáles filas del archivo
 * Las líneas vacías de un CSV no cuentan: el número de fila es el de la línea del archivo
 * `pareto` ya no devuelve su propio contador `filas_ignoradas`: usa el mismo campo que los demás comandos
+
+## Proyectos de Minitab (.mpx)
+
+* `leer_mpx.py` lista las hojas y los análisis, exporta las hojas a CSV y muestra los títulos y tablas de la sesión. No calcula nada
+* **Las cifras de Minitab no son el resultado del proyecto.** Exporta los datos, calcula con `sixsigma_stats.py` y usa las de Minitab solo para comparar, marcadas como "Minitab". Si difieren, revisa opciones (alternativa, igualdad de varianzas, método del valor p) antes de concluir
+* Un `.mpx` no tiene formato publicado: el lector se comprobó con archivos de una sola versión. Con otra versión avisa, y conviene comparar los datos contra Minitab
+* No lee gráficas, modelos guardados, constantes, matrices ni los formatos `.mpj`, `.mtw` y `.mwx`. Lo que no lee lo dice
+* Las columnas de fecha u hora no se probaron con un archivo real. Un formato que el lector no reconoce se exporta como número y lo avisa: confirma en Minitab que es una fecha y usa `--fecha` (Minitab cuenta los días desde 1899-12-30)
 
 ## Varianzas iguales y comparaciones de Tukey
 
