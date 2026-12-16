@@ -27,11 +27,13 @@ Proyecto de ejemplo con datos inventados. Es el caso de `proyectos/ejemplo-dmaic
 | Control | Cálculo de ahorros | `entregables/c2-calculo-ahorros.md` |
 | Control | Reporte final | `entregables/c3-reporte-final.md` |
 | Control | Acta de cierre y entrega | `entregables/c4-acta-cierre-entrega.md` |
+| Control | Carta de Finanzas | `entregables/c5-carta-finanzas.md` |
+| Control | Lista de entregables | `entregables/c6-lista-entregables.md` |
 
 ## Entregables hechos por el agente
 | Entregable | Fecha | Supuestos pendientes de confirmar |
 |---|---|---|
-| Los siete de la tabla anterior, llenados con datos de `proyectos/ejemplo-dmaic/` | 2026-12-10 | Todos los datos, personas y costos son inventados. Las firmas del acta de cierre son de ejemplo |
+| Todos los de la tabla anterior, llenados con datos de `proyectos/ejemplo-dmaic/` | 2026-12-10 | Todos los datos, personas y costos son inventados. Las firmas del acta de cierre son de ejemplo |
 
 ## Decisiones clave
 * Se reutiliza el caso de `ejemplo-dmaic` para que los números ya probados encadenen entre las plantillas. Los CSV de `datos/` son copias

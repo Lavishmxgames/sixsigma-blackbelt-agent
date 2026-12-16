@@ -59,6 +59,7 @@ Cada sección dice qué evidencia va y de qué entregable sale. Los valores entr
 ## 8. Ahorros
 * Evidencia: ahorro duro y suave, supuestos y firma de Finanzas
 * Sale de: [calculo-ahorros.md](calculo-ahorros.md). No lo repitas aquí: anota solo el total duro, el total suave y la fecha de la firma
+* Si el proyecto es del programa de certificación, enlaza la carta de Finanzas ([carta-finanzas.md](carta-finanzas.md)) y la lista de entregables firmada ([lista-entregables.md](lista-entregables.md))
 
 ## 9. Plan de control y entrega
 * Evidencia: qué se mide, con qué frecuencia, quién responde y el plan de reacción, más la carta de control en operación
