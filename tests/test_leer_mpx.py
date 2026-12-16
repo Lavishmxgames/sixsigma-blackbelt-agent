@@ -365,5 +365,127 @@ class Robustez(Base):
             self.assertEqual((d["n"], d["media"]), (n, media))
 
 
+class RevisionDeSeguridad(Base):
+    """Findings of the security review of issue #202."""
+
+    def exportar(self, columnas, *args):
+        return self.json("exportar", self.mpx(partes_de_ejemplo(columnas)), "--proyecto", self.proyecto, *args)
+
+    def test_a_signed_number_with_many_spaces_does_not_hang(self):
+        texto = "-1" + " " * 20000 + "x"
+        mpx = self.mpx(partes_de_ejemplo([columna(1, "T", [texto])]))
+        r = subprocess.run([sys.executable, str(SCRIPT), "exportar", str(mpx), "--proyecto", str(self.proyecto)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_formula_after_a_semicolon_is_neutralised(self):
+        celdas = ["ok;=HYPERLINK(1)", 'a; "@SUM(1)', "a;-5;+3,5", "uno;dos", "=1;=2"]
+        res = self.exportar([columna(1, "x;=CMD()", celdas)])
+        self.assertEqual(self.csv(res), [["x;'=CMD()"], ["ok;'=HYPERLINK(1)"], ["a;' \"@SUM(1)"], ["a;-5;+3,5"],
+                                         ["uno;dos"], ["'=1;'=2"]])
+        texto = " ".join(res["no_leido"])
+        self.assertIn("3 celdas", texto)
+        self.assertIn("el nombre de C1", texto)
+
+    def test_many_repeated_column_names_are_numbered_quickly(self):
+        mpx = self.mpx(partes_de_ejemplo([columna(i, "Y", [1.0]) for i in range(1, 30001)]))
+        r = subprocess.run([sys.executable, str(SCRIPT), "exportar", str(mpx), "--proyecto", str(self.proyecto),
+                            "--json"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        nombres = [c["nombre"] for c in json.loads(r.stdout)["archivos"][0]["columnas"]]
+        self.assertEqual(nombres[:3] + nombres[-1:], ["Y", "Y_2", "Y_3", "Y_30000"])
+
+    def test_an_analysis_listed_many_times_is_read_once(self):
+        partes = partes_de_ejemplo([columna(1, "Y", [1.0])], [{"Data": {"Title": frase("t")["Value"]}}])
+        partes["/project_metadata_3.json"]["Commands"]["Items"] *= 50
+        res = self.json("salidas", self.mpx(partes))
+        self.assertEqual(len(res["analisis"]), 1)
+        self.assertIn("repite 49", " ".join(res["no_leido"]))
+
+    def test_repeated_values_of_a_template_are_cut(self):
+        largo = {"Value": "x" * 9000}
+        titulos = [frase("%1" * 3000, largo), frase("%1", {"WorksheetVars": [
+            {"VarId": {"VarId": 1}, "WorksheetVarBody": {"Name": "n" * 9000}}] * 3000})]
+        salidas = [{"Data": {"Title": t["Value"]}} for t in titulos]
+        mpx = self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], salidas))
+        r = subprocess.run([sys.executable, str(SCRIPT), "salidas", str(mpx), "--json"], capture_output=True,
+                           text=True, encoding="utf-8", timeout=30)
+        bloques = json.loads(r.stdout)["analisis"][0]["bloques"]
+        self.assertEqual([len(b["texto"]) for b in bloques], [leer_mpx.MAX_FRASE] * 2)
+
+    def test_the_text_of_the_whole_session_is_limited(self):
+        celda = frase("%1", {"Value": "x" * 9000})
+        tabla = {"Data": {"TableCol": [{"Value": {"StringValues": [celda] * 1000}}]}}  # 9 million characters
+        res = self.json("salidas", self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], [tabla, tabla])))
+        bloques = res["analisis"][0]["bloques"]
+        self.assertEqual([b["tipo"] for b in bloques], ["no leído", "no leído"])
+        self.assertIn("5000000 caracteres", bloques[0]["texto"])
+
+    def test_export_errors_of_the_disk_are_messages(self):
+        mpx = self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])]))
+        (self.proyecto / "datos").write_text("", encoding="utf-8")
+        r = self.correr("exportar", mpx, "--proyecto", self.proyecto)
+        self.assertIn("es un archivo", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        (self.proyecto / "datos").unlink()
+        (self.proyecto / "datos" / "ejemplo-hoja1-Datos.csv").mkdir(parents=True)  # cannot be written as a file
+        r = self.correr("exportar", mpx, "--proyecto", self.proyecto, "--sobrescribir")
+        self.assertIn("no se pudo escribir", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_an_index_of_the_wrong_shape_is_reported(self):
+        partes = partes_de_ejemplo([columna(1, "Y", [1.0])])
+        partes["/project_metadata_3.json"] = {"Worksheets": [], "Commands": {"Items": "x"}}
+        texto = " ".join(self.json("listar", self.mpx(partes))["no_leido"])
+        self.assertIn("(Worksheets)", texto)
+        self.assertIn("(Commands)", texto)
+
+    def test_unknown_data_of_a_worksheet_column_is_reported(self):
+        nueva = columna(1, "Nueva", [])
+        nueva["WorksheetVarBody"]["VarData"]["VarDataBody"] = {"CellCt": 0, "DateData": [45292.0]}
+        sin_datos = columna(2, "Perdida", [])
+        sin_datos["WorksheetVarBody"]["VarData"]["VarDataBody"] = {"CellCt": 0, "HasNumericData": True}
+        res = self.json("listar", self.mpx(partes_de_ejemplo([nueva, sin_datos])))
+        self.assertEqual([c["tipo"] for c in res["hojas"][0]["columnas"]], ["no leída", "no leída"])
+        self.assertEqual(" ".join(res["no_leido"]).count("columna desconocida"), 2)
+
+    def test_unknown_data_of_a_table_column_is_reported(self):
+        tabla = {"Data": {"TableCol": [
+            {"Value": {"UnformattedLabels": [{"Label": "N"}], "Values": [3.0]}},
+            {"Value": {"UnformattedLabels": [{"Label": "Rara"}], "DateValues": [1.0]}},
+            {"Value": {"UnformattedLabels": [{"Label": "Texto"}], "Values": "abc"}}]}}
+        res = self.json("salidas", self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], [tabla])))
+        bloques = res["analisis"][0]["bloques"]
+        self.assertEqual(bloques[0]["filas"], [["3", "?", "?"]])
+        self.assertEqual([b["tipo"] for b in bloques[1:]], ["no leído", "no leído"])
+        self.assertIn("Columna desconocida 'Rara'", bloques[1]["texto"])
+
+    def test_a_special_string_replaces_only_a_missing_value(self):
+        tabla = {"Data": {"TableCol": [{"Value": {"UnformattedLabels": [{"Label": "GL"}], "Values": [19.0, FALTANTE],
+                                                   "SpecialValueStrings": ["\u2014", "\u2014"]}}]}}
+        res = self.json("salidas", self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])], [tabla])))
+        self.assertEqual([b["tipo"] for b in res["analisis"][0]["bloques"]], ["tabla"])
+        self.assertEqual(res["analisis"][0]["bloques"][0]["filas"], [["19"], ["\u2014"]])
+
+    def test_the_uncompressed_limit_is_50_mb(self):
+        self.assertEqual(leer_mpx.MAX_DESCOMPRIMIDO, 50 * 1024 * 1024)
+
+    def test_running_out_of_memory_is_a_message(self):
+        codigo = ("import sys; sys.path.insert(0, sys.argv[1]); import leer_mpx\n"
+                  "def sin_memoria(*_): raise MemoryError\n"
+                  "leer_mpx.leer_hojas = sin_memoria; leer_mpx.main(['listar', sys.argv[2]])")
+        mpx = self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])]))
+        r = subprocess.run([sys.executable, "-c", codigo, str(SCRIPT.parent), str(mpx)], capture_output=True,
+                           text=True, encoding="utf-8")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("memoria", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_git_ignores_minitab_files_anywhere(self):
+        lineas = (RAIZ / ".gitignore").read_text(encoding="utf-8").splitlines()
+        for patron in ("*.mpx", "*.mpj", "*.mwx", "*.mtw"):
+            self.assertIn(patron, lineas)
+
+
 if __name__ == "__main__":
     unittest.main()

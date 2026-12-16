@@ -13,6 +13,7 @@ import argparse
 import csv
 import datetime
 import io
+import itertools
 import json
 import math
 import re
@@ -30,17 +31,19 @@ VERSION_PROBADA = 20200604.0
 
 # The file is untrusted. Ordinary projects stay far below these limits (a few MB, a few hundred entries).
 MAX_ARCHIVO = 50 * 1024 * 1024
-MAX_DESCOMPRIMIDO = 200 * 1024 * 1024
+MAX_DESCOMPRIMIDO = 50 * 1024 * 1024
 MAX_ENTRADAS = 5000
 MAX_CELDAS = 5_000_000  # rows x columns of one CSV
 MAX_FRASE = 10_000  # characters of one text of the session
 MAX_CELDAS_SESION = 500_000  # cells of all the tables of the session together
+MAX_TEXTO_SESION = 5_000_000  # characters of all the texts of the session together
 MAX_REFERENCIA = 500  # characters of the path that points a sentence to its column
 # The only methods seen in real files. zipfile expands a bzip2 or LZMA entry without any bound, whatever size it
 # declares, so those would get around MAX_DESCOMPRIMIDO.
 COMPRESIONES = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 # A signed number as people type it (-1.234,5, - 5, -5%): Excel cannot run anything from it
-NUMERO_CON_SIGNO = re.compile(r"[+-]\s*\$?\s*(?:\d[\d.,\s]*|[.,]\d+)(?:[eE][+-]?\d+)?\s*%?\s*")
+# It is matched after removing every space: optional spaces between the parts would backtrack without end
+NUMERO_CON_SIGNO = re.compile(r"[+-]\$?(?:\d[\d.,]*|[.,]\d+)(?:[eE][+-]?\d+)?%?")
 
 # Minitab stores a missing number as 1.23456E+30 (the same value is in the cell formats of the .mpx itself,
 # next to the label "*").
@@ -138,6 +141,11 @@ def metadatos(p: Proyecto) -> dict:
     if not isinstance(meta, dict):
         p.no_leido.append("El índice del proyecto (project_metadata): faltan los nombres de las hojas y de los análisis.")
         return {}
+    for clave, que in (("Worksheets", "hojas"), ("Commands", "análisis")):
+        items = meta[clave].get("Items") if isinstance(meta.get(clave), dict) else None
+        if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
+            p.no_leido.append(f"El índice de {que} ({clave}) no tiene la forma esperada: pueden faltar nombres, "
+                              "títulos o el orden.")
     return meta
 
 
@@ -170,10 +178,15 @@ def leer_columna(col: dict, posicion: int) -> dict:
     res = {"numero": numero, "nombre": "", "tipo": "vacía", "valores": [], "aviso": None}
     if cuerpo is None:
         return res
-    res["nombre"] = limpio(cuerpo.get("Name") or "").strip()
+    res["nombre"] = _corto(cuerpo.get("Name") or "").strip()
     datos = cuerpo["VarData"]["VarDataBody"]
     numeros, textos = datos.get("NumericData"), datos.get("TextData")
     celdas = datos.get("CellCt", 0)
+    ajenas = ", ".join(_corto(k)[:40] for k, x in datos.items()
+                       if isinstance(x, list) and x and k not in ("NumericData", "TextData", "Class_Version"))
+    if ajenas and not numeros and not textos:
+        res.update(tipo="no leída", aviso=f"columna desconocida, con datos en {ajenas}")
+        return res
     if cuerpo.get("Compressed"):
         res.update(tipo="no leída", aviso="está comprimida dentro del archivo")
         return res
@@ -182,6 +195,8 @@ def leer_columna(col: dict, posicion: int) -> dict:
         res.update(tipo="no leída", aviso="tipo de columna no soportado")
         return res
     if numeros is None and textos is None:
+        if datos.get("HasNumericData") or datos.get("HasTextData"):
+            res.update(tipo="no leída", aviso="columna desconocida: dice tener datos y no los trae donde se esperan")
         return res
     if not isinstance(numeros if textos is None else textos, list):
         raise ValueError("los datos no son una lista")
@@ -196,6 +211,8 @@ def leer_columna(col: dict, posicion: int) -> dict:
             res.update(tipo="formato desconocido", aviso=(
                 "formato no reconocido, puede ser fecha u hora: se lee el número guardado. Si en Minitab es una "
                 "fecha, exporta con --fecha y el nombre de la columna"))
+    if ajenas:
+        res["aviso"] = f"columna desconocida en parte: además trae datos en {ajenas}, que no se leen"
     if celdas != len(res["valores"]):
         res["aviso"] = f"el archivo dice {celdas} celdas y trae {len(res['valores'])}: revísala contra Minitab"
     return res
@@ -214,7 +231,7 @@ def leer_hojas(p: Proyecto, meta: dict) -> list[dict]:
         p.no_leido.append(f"La hoja '{limpio(nombres[falta].get('Name', ''))}' está en el índice y no en el archivo.")
     for n, ruta in enumerate(rutas, start=1):
         info = nombres.get(ruta, {})
-        hoja = {"hoja": n, "nombre": limpio(info.get("Name") or f"Hoja {n}"), "id": _id(info.get("Id")),
+        hoja = {"hoja": n, "nombre": _corto(info.get("Name") or f"Hoja {n}"), "id": _id(info.get("Id")),
                 "columnas": []}
         contenido = p.json(ruta)
         if contenido is None:
@@ -272,15 +289,21 @@ def convertir_fechas(valores: list, nombre: str) -> list:
 
 def _es_formula(texto: str) -> bool:
     """A cell that Excel would run as a formula when the CSV is opened."""
-    texto = texto.lstrip()
+    texto = re.sub(r'^[\s"]+', "", texto)
     if texto[:1] in ("=", "@"):
         return True
-    if texto[:1] in ("+", "-") and len(texto) > 1 and not NUMERO_CON_SIGNO.fullmatch(texto):
+    if texto[:1] in ("+", "-") and len(texto) > 1 and not NUMERO_CON_SIGNO.fullmatch("".join(texto.split())):
         try:
             float(texto.replace(",", "."))
         except ValueError:
             return True
     return False
+
+
+def _neutralizar(texto: str) -> str:
+    """An apostrophe in front of every part that Excel would run. Where the list separator is ";", Excel splits
+    the line of a comma CSV at each ";", so what follows one can start a cell of its own."""
+    return ";".join("'" + parte if _es_formula(parte) else parte for parte in texto.split(";"))
 
 
 def carpeta_de_datos(proyecto: str) -> Path:
@@ -298,7 +321,12 @@ def carpeta_de_datos(proyecto: str) -> Path:
     datos = carpeta / "datos"
     if datos.exists() and not datos.resolve().is_relative_to(carpeta):
         sys.exit("Error: 'datos' del proyecto apunta fuera de la carpeta del proyecto.")
-    datos.mkdir(exist_ok=True)
+    try:
+        datos.mkdir(exist_ok=True)
+    except FileExistsError:
+        sys.exit(f"Error: '{datos}' ya existe y es un archivo, no una carpeta. Renómbralo y vuelve a exportar.")
+    except OSError as e:
+        sys.exit(f"Error: no se pudo crear la carpeta '{datos}' ({type(e).__name__}). Revisa los permisos.")
     return datos
 
 
@@ -316,9 +344,9 @@ def exportar(p: Proyecto, hojas: list[dict], a) -> dict:
     faltan = pedidas - {c["nombre"] or f"C{c['numero']}" for h in hojas for c in h["columnas"]}
     if faltan:
         sys.exit(f"Error: no existe la columna {sorted(faltan)} en las hojas a exportar.")
-    pendientes, omitidas, convertidas = [], [], []
+    pendientes, omitidas, convertidas = [], [], set()
     for h in hojas:
-        columnas, usados = [], set()
+        columnas, usados, siguiente = [], set(), {}
         for c in h["columnas"]:
             nombre = c["nombre"] or f"C{c['numero']}"
             if c["tipo"] == "no leída" or (c["tipo"] == "vacía" and not c["nombre"]):
@@ -329,20 +357,22 @@ def exportar(p: Proyecto, hojas: list[dict], a) -> dict:
                 if tipo == "texto":
                     sys.exit(f"Error: la columna '{nombre}' es de texto, no de fechas de Minitab.")
                 valores, tipo = convertir_fechas(valores, nombre), "fecha"
-                convertidas.append(f"Hoja {h['hoja']}, columna C{c['numero']} {c['nombre']}: formato no reconocido")
+                convertidas.add(f"Hoja {h['hoja']}, columna C{c['numero']} {c['nombre']}")
             elif tipo == "texto":
-                formulas = sum(1 for v in valores if v and _es_formula(v))
+                seguros = [_neutralizar(v) if v else v for v in valores]
+                formulas = sum(x != y for x, y in zip(valores, seguros))
                 if formulas:
-                    valores = ["'" + v if v and _es_formula(v) else v for v in valores]
+                    valores = seguros
                     omitidas.append(f"Hoja {h['hoja']}: {formulas} celdas de '{nombre}' parecían fórmulas de Excel "
-                                    "y se exportaron con un apóstrofo al inicio.")
-            if _es_formula(nombre):
-                nombre = "'" + nombre
+                                    "y se exportaron con un apóstrofo delante de la fórmula.")
+            if _neutralizar(nombre) != nombre:
+                nombre = _neutralizar(nombre)
                 omitidas.append(f"Hoja {h['hoja']}: el nombre de C{c['numero']} parecía una fórmula de Excel y se "
                                 f"exportó como '{nombre}'.")
-            base, k = nombre, 2
+            base, k = nombre, siguiente.get(nombre, 2)  # not from 2 each time: that grows with the square
             while nombre in usados:
                 nombre, k = f"{base}_{k}", k + 1
+            siguiente[base] = k
             if nombre != base:
                 omitidas.append(f"Hoja {h['hoja']}: nombre de columna repetido '{base}', se exportó como '{nombre}'.")
             usados.add(nombre)
@@ -371,20 +401,58 @@ def exportar(p: Proyecto, hojas: list[dict], a) -> dict:
         destino = datos / archivo
         if destino.is_symlink():
             sys.exit(f"Error: '{destino}' es un enlace y no se sobrescribe.")
-        destino.write_text(texto.getvalue(), encoding="utf-8-sig", newline="")
+        try:
+            destino.write_text(texto.getvalue(), encoding="utf-8-sig", newline="")
+        except OSError as e:
+            sys.exit(f"Error: no se pudo escribir '{destino}' ({type(e).__name__}). Ciérralo si está abierto en "
+                     "Excel y revisa los permisos de la carpeta.")
         hechos.append({"hoja": h["hoja"], "nombre": h["nombre"], "archivo": str(destino), "filas": n,
                        "columnas": [{"nombre": c, "tipo": t, "vacias": sum(x is None for x in v) + n - len(v)}
                                     for c, t, v in columnas]})
     # A column the user declared as a date no longer needs the warning about its format
-    avisos = [x for x in p.no_leido if not x.startswith(tuple(convertidas))] if convertidas else p.no_leido
+    avisos = [x for x in p.no_leido if x.rpartition(": formato no reconocido")[0] not in convertidas]
     return {"archivos": hechos, "no_leido": avisos + omitidas}
 
 
 # ---------------------------------------------------------------- salidas de Minitab
+def _unir(textos, separador: str = "") -> str:
+    """Joins texts until MAX_FRASE is used and takes no more, so a small file cannot build a huge string."""
+    partes, largo = [], 0
+    for t in textos:
+        partes.append(t[:MAX_FRASE - largo])
+        largo += len(partes[-1]) + len(separador)
+        if largo >= MAX_FRASE:
+            break
+    return separador.join(partes)[:MAX_FRASE]
+
+
+def _corto(x) -> str:
+    """A text from the file, cut and then cleaned."""
+    return limpio(str(x)[:MAX_FRASE])
+
+
+class SinPresupuesto(Exception):
+    pass
+
+
+class Presupuesto:
+    """What is left for the tables and texts of the session: a small file can point thousands of times to one
+    long text, or ask for billions of empty cells."""
+
+    def __init__(self):
+        self.celdas, self.caracteres = MAX_CELDAS_SESION, MAX_TEXTO_SESION
+
+    def texto(self, t: str) -> str:
+        self.caracteres -= len(t)
+        if self.caracteres < 0:
+            raise SinPresupuesto
+        return t
+
+
 def cifra(x) -> str:
     if x is None or (isinstance(x, (int, float)) and math.isclose(x, FALTANTE, rel_tol=1e-9)):
         return "*"
-    return f"{x:.{CIFRAS}g}" if isinstance(x, float) else limpio(x)
+    return f"{x:.{CIFRAS}g}" if isinstance(x, float) else _corto(x)
 
 
 def resolver_columnas(p: Proyecto):
@@ -413,7 +481,7 @@ def resolver_columnas(p: Proyecto):
             cuerpo = referencia.get("WorksheetVarBody") or ""
             if isinstance(cuerpo, str):  # a path, or else the column itself copied in place
                 cuerpo = seguir(cuerpo)
-            return limpio(cuerpo["Name"]).strip() or f"C{int(referencia['VarId']['VarId'])}"
+            return _corto(cuerpo["Name"]).strip() or f"C{int(referencia['VarId']['VarId'])}"
         except MAL_FORMADO:
             return "(columna)"
     return nombrar
@@ -426,22 +494,29 @@ def frase(obj, columnas) -> str:
     base = obj.get("Base")
     if base is None:
         base = obj.get("Label", "")
-    valores = []
-    for s in obj.get("SentenceValues") or []:
-        v = s.get("Value") or {}
-        if "WorksheetVars" in v:
-            valores.append(", ".join(columnas(w) for w in v["WorksheetVars"]))
-        elif "Value" in v:
-            valores.append(cifra(v["Value"]))
-        else:
-            valores.append(frase(v, columnas))
-    texto = re.sub(r"%(\d{1,3})", lambda m: valores[int(m[1]) - 1] if 0 < int(m[1]) <= len(valores) else m[0],
-                   str(base)[:MAX_FRASE])
-    return limpio(texto[:MAX_FRASE])
+    referidos = obj.get("SentenceValues") or []
+    valores = {}
+
+    def valor(numero: str) -> str:
+        i = int(numero) - 1
+        if not 0 <= i < len(referidos):
+            return "%" + numero
+        if i not in valores:  # only the values that the template asks for, each built once
+            v = referidos[i].get("Value") or {}
+            if "WorksheetVars" in v:
+                valores[i] = _unir((columnas(w) for w in v["WorksheetVars"]), ", ")
+            elif "Value" in v:
+                valores[i] = cifra(v["Value"])
+            else:
+                valores[i] = frase(v, columnas)
+        return valores[i]
+
+    trozos = re.split(r"%(\d{1,3})", str(base)[:MAX_FRASE])  # text, number, text, number, ..., text
+    return limpio(_unir(valor(t) if i % 2 else t for i, t in enumerate(trozos)))
 
 
-def _frases(lista, columnas) -> list[str]:
-    return [t for t in (frase(x.get("Value"), columnas) for x in lista or []) if t]
+def _frases(lista, columnas, resto: Presupuesto) -> list[str]:
+    return [t for t in (resto.texto(frase(x.get("Value"), columnas)) for x in lista or []) if t]
 
 
 def _celda(celda: dict, columnas) -> str:
@@ -452,78 +527,110 @@ def _celda(celda: dict, columnas) -> str:
     if v.get("ClassId") == 407:
         return cifra(v["Value"])
     if v.get("ClassId") == 409:
-        return " ".join(limpio(x) for x in v["FormattedLines"])
+        return _unir((_corto(x) for x in v["FormattedLines"]), " ")
     if v.get("ClassId") == 408:
-        return frase((v.get("String") or {}).get("Value"), columnas) or limpio(v.get("Missing", ""))
+        return frase((v.get("String") or {}).get("Value"), columnas) or _corto(v.get("Missing", ""))
     raise ValueError("celda desconocida")
 
 
-def tabla(datos: dict, columnas, resto: list[int]) -> dict:
-    encabezados, cuerpo = [], []
+# Lists of a table column that describe it and hold no data, as seen in real files
+LISTAS_SIN_DATOS = {"Class_Version", "UnformattedLabels", "LabelLevels", "CellFormats", "SpecialText",
+                    "AncillaryLabels", "ClassInfoValues", "ClassInfoFormattedValues", "ClassInfoSources",
+                    "SpecialValueStrings"}  # read together with Values
+
+
+def tabla(datos: dict, columnas, resto: Presupuesto) -> list[dict]:
+    """The table and, for each column whose data this script does not know, a notice."""
+    encabezados, cuerpo, desconocidas = [], [], {}
     if datos.get("TableRowTree"):
         raise ValueError("filas agrupadas")
     for col in datos["TableCol"]:
         v = col["Value"]
         partes = [frase(v.get("SpanningLabel"), columnas)] if v.get("SpanningLabelExists") else []
-        partes += [limpio(x.get("Label", "")) for x in v.get("UnformattedLabels") or []]
-        encabezados.append(" ".join(x for x in partes if x))
-        if v.get("Values"):
-            celdas = [cifra(x) for x in v["Values"]]
-        elif v.get("StringValues"):
-            celdas = [frase(x.get("Value"), columnas) for x in v["StringValues"]]
-        elif v.get("Cells"):
-            celdas = [_celda(x, columnas) for x in v["Cells"]]
-        elif v.get("Labels") or v.get("SpecialValueStrings"):
-            raise ValueError("columna desconocida")
-        else:
-            celdas = []
+        etiquetas = (_corto(x.get("Label", "")) for x in v.get("UnformattedLabels") or [])
+        encabezados.append(resto.texto(_unir((x for x in itertools.chain(partes, etiquetas) if x), " ")))
+        lectores = {"Values": cifra, "StringValues": lambda x: frase(x.get("Value"), columnas),
+                    "Cells": lambda x: _celda(x, columnas)}
+        ajenas = [k for k, x in v.items() if x and k not in LISTAS_SIN_DATOS
+                  and (not isinstance(x, list) if k in lectores else isinstance(x, list))]
+        clave = next((k for k in lectores if isinstance(v.get(k), list) and v[k]), None)
+        if ajenas:
+            desconocidas[len(cuerpo)] = ", ".join(_corto(k)[:40] for k in ajenas[:3])
+        if clave and len(v[clave]) > resto.celdas:
+            raise SinPresupuesto
+        celdas = [resto.texto(lectores[clave](x)) for x in v[clave]] if clave else []
+        # Real tables keep a text such as a dash next to the numbers: it stands in for a missing value only
+        especiales = v.get("SpecialValueStrings")
+        if clave == "Values" and isinstance(especiales, list):
+            celdas = [resto.texto(_corto(e)) if c == "*" and e else c
+                      for c, e in itertools.zip_longest(celdas, especiales[:len(celdas)])]
         cuerpo.append(celdas)
     n = max((len(c) for c in cuerpo), default=0)
     # Short columns are padded to the longest one, so a small file could ask for billions of cells
-    if n * len(cuerpo) > resto[0]:
-        return {"tipo": "no leído", "texto": f"Una tabla de {n} filas y {len(cuerpo)} columnas: las tablas de la sesión "
-                                             f"pasan de {MAX_CELDAS_SESION} celdas."}
-    resto[0] -= n * len(cuerpo)
-    return {"tipo": "tabla", "titulo": " ".join(_frases(datos.get("Titles"), columnas)), "encabezados": encabezados,
-            "filas": [[c[i] if i < len(c) else "" for c in cuerpo] for i in range(n)],
-            "notas": _frases(datos.get("Footnotes"), columnas)}
+    resto.celdas -= n * len(cuerpo)
+    if resto.celdas < 0:
+        raise SinPresupuesto
+    relleno = ["?" if i in desconocidas and not c else "" for i, c in enumerate(cuerpo)]
+    res = [{"tipo": "tabla", "titulo": resto.texto(_unir(_frases(datos.get("Titles"), columnas, resto), " ")),
+            "encabezados": encabezados,
+            "filas": [[c[i] if i < len(c) else r for c, r in zip(cuerpo, relleno)] for i in range(n)],
+            "notas": _frases(datos.get("Footnotes"), columnas, resto)}]
+    for i, claves in itertools.islice(desconocidas.items(), 20):
+        res.append({"tipo": "no leído", "texto": resto.texto(
+            f"Columna desconocida '{encabezados[i] or i + 1}' de la tabla anterior: sus datos ({claves}) no se "
+            "pudieron leer.")})
+    return res
 
 
-def bloques(salida: dict, columnas, resto: list[int]) -> list[dict]:
+SIN_PRESUPUESTO = (f"Salida no leída: la sesión pasa de {MAX_CELDAS_SESION} celdas o de {MAX_TEXTO_SESION} "
+                   "caracteres. Ábrela en Minitab.")
+
+
+def bloques(salida: dict, columnas, resto: Presupuesto) -> list[dict]:
     """The readable blocks of one output; what cannot be read is a block of type 'no leído'."""
+    if resto.caracteres < 0:  # nothing else is built once the text budget is used
+        return [{"tipo": "no leído", "texto": SIN_PRESUPUESTO}]
     datos = salida.get("Data", salida)
     try:
         if "GraphId" in datos:
-            titulo = " ".join(_frases(datos.get("Titles"), columnas))
-            res = [{"tipo": "no leído", "texto": f"Gráfica de Minitab{': ' + titulo if titulo else ''} (no se puede "
-                    "mostrar; ábrela en Minitab)."}]
+            titulo = _unir(_frases(datos.get("Titles"), columnas, resto), " ")
+            res = [{"tipo": "no leído", "texto": resto.texto(
+                f"Gráfica de Minitab{': ' + titulo if titulo else ''} (no se puede mostrar; ábrela en Minitab).")}]
         elif "TableCol" in datos:
-            res = [tabla(datos, columnas, resto)]
+            res = tabla(datos, columnas, resto)
         elif "Tables" in datos:
             res = [b for t in datos["Tables"] for b in bloques(t, columnas, resto)]
         elif "Title" in datos:
-            res = [{"tipo": "texto", "texto": frase(datos["Title"], columnas)}]
+            res = [{"tipo": "texto", "texto": resto.texto(frase(datos["Title"], columnas))}]
         elif "Strings" in datos:
-            res = [{"tipo": "texto", "texto": t} for t in _frases(datos["Strings"], columnas)]
+            res = [{"tipo": "texto", "texto": t} for t in _frases(datos["Strings"], columnas, resto)]
         else:
-            res = [{"tipo": "no leído", "texto": f"Una salida de un tipo no soportado ({limpio(datos.get('ClassId'))})."}]
+            res = [{"tipo": "no leído", "texto": resto.texto(
+                f"Una salida de un tipo no soportado ({_corto(datos.get('ClassId'))}).")}]
         for hija in salida.get("Outputs") or []:
             res += bloques(hija, columnas, resto)
         return res
+    except SinPresupuesto:
+        return [{"tipo": "no leído", "texto": SIN_PRESUPUESTO}]
     except MAL_FORMADO:
         return [{"tipo": "no leído", "texto": "Una salida que no tiene la estructura esperada."}]
 
 
 def leer_analisis(p: Proyecto, meta: dict, hojas: list[dict]) -> list[dict]:
     columnas = resolver_columnas(p)
-    resto = [MAX_CELDAS_SESION]
+    resto = Presupuesto()
     por_id = {h["id"]: h["nombre"] for h in hojas if h["id"]}
-    analisis, listados = [], set()
+    analisis, listados, repetidos = [], set(), 0
     for orden in _lista(meta, "Commands", "Items"):
         for grupo in _lista(orden, "OutputGroups"):
             ruta = str(grupo.get("Uri", "")).lstrip("/") + ".json"
+            if ruta in listados:
+                repetidos += 1
+                continue
             listados.add(ruta)
-            analisis.append((ruta, limpio(grupo.get("Title") or ""), por_id.get(_id(orden.get("InputWorksheet")))))
+            analisis.append((ruta, _corto(grupo.get("Title") or ""), por_id.get(_id(orden.get("InputWorksheet")))))
+    if repetidos:
+        p.no_leido.append(f"El índice repite {repetidos} análisis: cada uno se muestra una sola vez.")
     analisis += [(r, "", None) for r in p.numeradas(r"commands/(\d+)/groups/\d+/group\.json") if r not in listados]
     res = []
     for n, (ruta, titulo, hoja) in enumerate(analisis, start=1):
@@ -533,7 +640,7 @@ def leer_analisis(p: Proyecto, meta: dict, hojas: list[dict]) -> list[dict]:
         else:
             partes = [b for s in _lista(contenido, "Outputs") for b in bloques(s, columnas, resto)]
             if contenido.get("ErrorText"):
-                partes.insert(0, {"tipo": "texto", "texto": "Error de Minitab: " + limpio(contenido["ErrorText"])})
+                partes.insert(0, {"tipo": "texto", "texto": "Error de Minitab: " + _corto(contenido["ErrorText"])})
             if not partes:
                 partes = [{"tipo": "no leído", "texto": "Este análisis no trae ninguna salida que se pueda leer."}]
         res.append({"analisis": n, "titulo": titulo or "(sin título)", "hoja": hoja, "origen": "Minitab",
@@ -604,7 +711,13 @@ def main(argv=None) -> None:
         if nombre == "salidas":
             s.add_argument("--analisis", type=int, help="número de análisis según 'listar' (sin él, todos)")
     a = parser.parse_args(argv)
+    try:
+        ejecutar(a)
+    except MemoryError:
+        sys.exit("Error: el archivo necesita más memoria de la que hay disponible y no se pudo leer.")
 
+
+def ejecutar(a) -> None:
     p = Proyecto(a.archivo)
     meta = metadatos(p)
     hojas = leer_hojas(p, meta)
