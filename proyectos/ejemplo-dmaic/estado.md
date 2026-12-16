@@ -12,6 +12,15 @@ Proyecto de ejemplo con datos inventados.
 | Modo de trabajo | Coaching |
 | Última actualización | 2026-08-14 |
 
+## Cronograma
+| Fase | Fecha meta |
+|---|---|
+| Define | 2026-01-30 |
+| Measure | 2026-02-27 |
+| Analyze | 2026-04-10 |
+| Improve | 2026-06-05 |
+| Control | 2026-07-31 |
+
 ## Tollgates
 | Fase | Fecha | Dictamen | Reporte |
 |---|---|---|---|
@@ -21,20 +30,23 @@ Proyecto de ejemplo con datos inventados.
 | Improve | 2026-06-05 | Sin reporte en `revisiones/` | |
 | Control | | Pendiente | |
 
-## Entregables del proyecto
-| Fase | Entregable | Archivo |
-|---|---|---|
-| Define | Project Charter versión 1 | `entregables/d1-charter-v1.md` |
-| Define | SIPOC | `entregables/d2-sipoc.md` |
-| Measure | Plan de recolección de datos | `entregables/m1-plan-recoleccion-datos.md` |
-| Measure | MSA, línea base, capacidad y carta I-MR | `entregables/m2-analisis-measure.md` |
-| Measure | Project Charter versión 2 | `entregables/m3-charter-v2.md` |
-| Analyze | Ishikawa y priorización | `entregables/a1-ishikawa-causas.md`, `entregables/a1-matriz-causa-efecto.csv` |
-| Analyze | Pruebas de hipótesis y regresión | `entregables/a2-analisis-analyze.md` |
-| Improve | Soluciones, selección y piloto | `entregables/i1-analisis-improve.md` |
-| Improve | FMEA de la solución | `entregables/i2-fmea-solucion.csv` |
-| Control | Plan de control | `entregables/c1-plan-de-control.md` |
-| Control | Cartas, capacidad, scrap y beneficio | `entregables/c2-analisis-control.md` |
+## Entregables por fase
+| Fase | Entregable | Estado | Fecha | Notas |
+|---|---|---|---|---|
+| Define | Project Charter versión 1 | Listo | 2026-01-30 | `entregables/d1-charter-v1.md` |
+| Define | SIPOC | Listo | 2026-01-30 | `entregables/d2-sipoc.md` |
+| Measure | Plan de recolección de datos | Listo | 2026-02-27 | `entregables/m1-plan-recoleccion-datos.md` |
+| Measure | MSA, línea base, capacidad y carta I-MR | Listo | 2026-02-27 | `entregables/m2-analisis-measure.md` |
+| Measure | Project Charter versión 2 | Listo | 2026-02-27 | `entregables/m3-charter-v2.md` |
+| Analyze | Ishikawa y priorización | Listo | 2026-04-10 | `entregables/a1-ishikawa-causas.md`, `entregables/a1-matriz-causa-efecto.csv` |
+| Analyze | Pruebas de hipótesis y regresión | Listo | 2026-04-10 | `entregables/a2-analisis-analyze.md` |
+| Improve | Soluciones, selección y piloto | Listo | 2026-06-05 | `entregables/i1-analisis-improve.md` |
+| Improve | FMEA de la solución | Listo | 2026-06-05 | `entregables/i2-fmea-solucion.csv` |
+| Control | Plan de control | Listo | 2026-07-24 | `entregables/c1-plan-de-control.md` |
+| Control | Cartas, capacidad, scrap y beneficio | Listo | 2026-08-10 | `entregables/c2-analisis-control.md` |
+
+## Alertas abiertas
+* [ ] Falta recalcular la capacidad con 100 piezas en septiembre de 2026
 
 ## Entregables hechos por el agente
 | Entregable | Fecha | Supuestos pendientes de confirmar |
