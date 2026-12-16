@@ -7,6 +7,10 @@
 | **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`; `mood` si hay colas largas) · varianzas: **Levene** | **Correlación / regresión** |
 | **Y discreta** (pasa/falla, categorías) | **Chi-cuadrada** · proporciones: **prueba de proporciones** | **Regresión logística** |
 
+## Si el Green Belt trabaja con Minitab
+
+* `conocimiento/equivalencias-minitab.md` dice qué comando reproduce cada menú de Minitab, qué cifra comparar y qué tema del curso corresponde a cada fase
+
 ## Por fase
 
 | Fase | Herramientas típicas |
