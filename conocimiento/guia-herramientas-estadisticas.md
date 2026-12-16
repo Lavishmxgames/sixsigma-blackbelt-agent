@@ -118,6 +118,12 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 * **Etiquetas parecidas:** "OK" y "ok", o "1" y "1.0" en una columna de texto, cuentan como categorías distintas y bajan el kappa. El comando avisa y no las une: limpia los datos y vuelve a correrlo.
 * **Kappa no calculable:** si todas las calificaciones caen en una sola categoría, el kappa no existe. Agrega partes de todas las categorías. Si el global no existe, no hay conclusión. Si no existe el de un evaluador, no cuenta como débil ni como aprobado: sale en la conclusión y en las alertas como "sin juzgar", y hay que repetir el estudio con partes de todas las categorías.
 
+## Cobertura de pruebas de hipótesis sobre el AMEF
+
+* El programa de certificación Green Belt pide pruebas de hipótesis para al menos el 50 % de las X del AMEF, cada una con su acción
+* Registra cada prueba en `plantillas/registro-pruebas-hipotesis.csv` y revisa la cobertura con `herramientas/cobertura_pruebas.py amef.csv registro.csv`
+* El script cuenta filas completas (causa, valor p entre 0 y 1, conclusión y acción). No calcula estadística ni revisa que la prueba sea la correcta
+
 ## Pareto
 
 * Prioriza categorías (defectos, quejas, causas) por conteo o por una cantidad, como piezas o costo: comando `pareto`.

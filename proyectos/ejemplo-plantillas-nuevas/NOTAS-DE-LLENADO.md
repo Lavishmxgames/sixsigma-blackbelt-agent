@@ -9,6 +9,7 @@ Qué estorbó, qué faltó y qué se repite al encadenar las plantillas nuevas c
 * El cálculo de ahorros ([c2-calculo-ahorros.md](entregables/c2-calculo-ahorros.md)) y el reporte final ([c3-reporte-final.md](entregables/c3-reporte-final.md)) cierran la cadena. El reporte enlaza a los cinco anteriores
 * Lo que ya existía en `ejemplo-dmaic` (SIPOC, Ishikawa, FMEA, selección de soluciones) se enlaza desde ahí, sin copiarlo
 * El acta de cierre y entrega ([c4-acta-cierre-entrega.md](entregables/c4-acta-cierre-entrega.md)) se agregó después (#132) y entrega el proceso al dueño
+* El AMEF ([a1-amef.csv](entregables/a1-amef.csv)) y el registro de pruebas de hipótesis ([a2-registro-pruebas-hipotesis.csv](entregables/a2-registro-pruebas-hipotesis.csv)) se agregaron después (#173). Cubren 2 de las 4 causas del AMEF, el 50 % justo, y `herramientas/cobertura_pruebas.py` lo comprueba. El AMEF es nuevo porque `ejemplo-dmaic` solo trae el AMEF de la solución (`i2-fmea-solucion.csv`) y la matriz de causas, no el AMEF del proceso con las causas que dejó el Pareto. Sus cuatro causas son las de la matriz y las del reporte final, con severidades, personas y fechas inventadas
 * La carta de Finanzas ([c5-carta-finanzas.md](entregables/c5-carta-finanzas.md)) y la lista de entregables ([c6-lista-entregables.md](entregables/c6-lista-entregables.md)) se agregaron después (#170). Este caso no llega a los mínimos del programa (beneficio de $250,000 pesos al año y cuatro meses bajo control), y los dos archivos lo dicen
 
 ## Lo que funcionó
