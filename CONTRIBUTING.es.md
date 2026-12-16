@@ -82,7 +82,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Python y dependencias
 
-* Python soportado: 3.11 o mayor. CI prueba 3.11 y 3.13
+* Python soportado: 3.11 o mayor. CI prueba 3.13, y 3.11 con los mínimos
 * CI también corre las pruebas en 3.11 con exactamente cada mínimo de `herramientas/requirements.txt`
 * `herramientas/requirements.txt` tiene mínimos (`>=`), no versiones fijas. pip instala la versión más nueva que permite cada Python
 * Un mínimo solo se sube cuando el código necesita una función o un arreglo más nuevo, y nunca por encima de lo que Python 3.11 puede instalar
