@@ -82,6 +82,19 @@ class Skill(unittest.TestCase):
         self.assertIn("que no se reproduce", critico)
         self.assertIn("dos definiciones de la Y", critico)
 
+    def test_a_baseline_that_cannot_be_verified_fails_define(self):
+        for nombre in ("revision-tollgate", "auditoria-proyecto", "verificacion-datos"):
+            with self.subTest(skill=nombre):
+                self.assertIn("`No verificable`", leer(SKILLS / nombre / "SKILL.md"))
+
+    def test_the_skill_says_how_to_recompute(self):
+        t = leer(SKILLS / "verificacion-datos" / "SKILL.md")
+        for frase in ("--salida proyectos/<proyecto>/entregables/analisis/tiempos.csv", "`fila_original`",
+                      "con los duplicados y sin ellos", "Una fila por cada definición",
+                      "`herramientas/` no puede calcular la cifra", "La primera fila del archivo se imprime"):
+            with self.subTest(frase=frase):
+                self.assertIn(frase, t)
+
     def test_the_definition_is_one_across_the_project_and_a_change_recalculates(self):
         d2 = next(l for l in leer(RAIZ / "conocimiento" / "dmaic-checklist.md").splitlines() if l.startswith("| D2 "))
         self.assertIn("la misma en todos los entregables", d2)

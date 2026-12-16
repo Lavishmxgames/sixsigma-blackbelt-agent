@@ -5,15 +5,21 @@ Uso: python herramientas/revisar_datos.py ARCHIVO [--id COL...] [--fecha COL...]
      [--numero COL...] [--json]
 
 La salida solo trae números de fila (la fila 1 es el encabezado) y nombres de columna, nunca valores de las celdas.
+La primera fila del archivo se imprime como nombres de columna: si parece tener datos (un número o una fecha) o un
+título, el script se detiene sin mostrarla. Una primera fila de datos que solo tiene texto no se puede distinguir de
+un encabezado: confirma que el archivo tiene encabezado antes de compartir la salida.
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import datetime
 import io
 import json
+import re
 import sys
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I does not add the folder of the script
@@ -27,10 +33,42 @@ MAX_BYTES = 20_000_000
 MAX_BYTES_DESCOMPRIMIDOS = 100_000_000  # an .xlsx is a zip file, and a small one can expand without bound
 MAX_FILAS = 200_000
 MAX_CELDAS = 2_000_000
+MAX_COLUMNAS = 16_384  # the column limit of an Excel sheet
+
+# What pandas.read_excel reads as missing, so the analyses see these cells as empty: the default `na_values` of
+# pandas.read_excel (pandas documentation) and the Excel error values. A CSV is different: leer() only takes
+# an empty cell as missing.
+_SIN_DATO_EN_EXCEL = frozenset((
+    "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA",
+    "NULL", "NaN", "None", "n/a", "nan", "null", "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!"))
+
+_NUMERO_O_FECHA = re.compile(r"[-+]?\$?\s?[.,]?\d[\d.,]*\s?%?"
+                             r"|\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}([ T].*)?"
+                             r"|\d{1,2}:\d{2}(:\d{2})?")
 
 
 def _vacia(v) -> bool:
     return v is None or (isinstance(v, str) and not v.strip())
+
+
+def _parece_dato(v) -> bool:
+    """A number or a date, valid or not, so not the name of a column."""
+    if isinstance(v, str):
+        v = v.strip()
+        return bool(_NUMERO_O_FECHA.fullmatch(v)) or ss._leer_fecha_celda(v)[0] is not None
+    return isinstance(v, (int, float, datetime.date, datetime.time, datetime.timedelta))
+
+
+def _exigir_encabezado(fila: list, nombre: str) -> None:
+    """The first row is printed as column names, also by the error messages: it stops here, without showing
+    it, when it looks like data."""
+    if len(fila) > MAX_COLUMNAS:
+        sys.exit(f"Error: '{nombre}' tiene más de {MAX_COLUMNAS} columnas y no se revisa.")
+    for posicion, v in enumerate(fila, start=1):
+        if _parece_dato(v):
+            sys.exit(f"Error: la primera fila de '{nombre}' tiene un número o una fecha en la columna {posicion}, "
+                     f"así que no parece un encabezado y no se muestra. Pon en la fila 1 el nombre de cada columna "
+                     f"(texto) y guarda el archivo de nuevo.")
 
 
 def _acotar(filas, nombre: str):
@@ -55,6 +93,11 @@ def _filas_csv(p: Path) -> tuple[list[list], str]:
     if not texto.strip():
         sys.exit(f"Error: '{p.name}' está vacío. Revisa que sea el archivo correcto y que se haya guardado con datos.")
     sep = ss._elegir_separador(texto.split("\n", 1)[0].split("\r", 1)[0])
+    try:
+        primera = next(csv.reader(io.StringIO(texto, newline=""), delimiter=sep), [])
+    except csv.Error:
+        primera = []  # the strict reading below reports it
+    _exigir_encabezado(primera, p.name)  # before any message that names the columns
     ss._revisar_encabezado(p, sep)
     filas: list[list] = []
     try:
@@ -113,6 +156,9 @@ def _tabla(p: Path) -> tuple[list[str], list[tuple[int, list]], str, list[str]]:
             notas.append(f"{sobran} filas vacías al final de la hoja no se cuentan, igual que en los análisis.")
         if not filas:
             sys.exit(f"Error: '{p.name}' no tiene datos en la primera hoja.")
+        _exigir_encabezado(filas[0], p.name)
+        for fila in filas[1:]:
+            fila[:] = [None if isinstance(v, str) and v in _SIN_DATO_EN_EXCEL else v for v in fila]
     else:
         filas, sep = _filas_csv(p)
     encabezado, datos = filas[0], filas[1:]
@@ -122,6 +168,12 @@ def _tabla(p: Path) -> tuple[list[str], list[tuple[int, list]], str, list[str]]:
     if not datos:
         sys.exit(f"Error: '{p.name}' solo tiene el encabezado y no tiene filas de datos. "
                  f"Agrega las mediciones y guarda el archivo de nuevo.")
+    # One named cell over a table is a title: with ';' or tab data the title line also hides the separator
+    if sum(not _vacia(v) for v in encabezado) == 1 and any(
+            sum(not _vacia(v) for v in f) > 1 or any(isinstance(v, str) and (";" in v or "\t" in v) for v in f)
+            for f in datos):
+        sys.exit(f"Error: la primera fila de '{p.name}' parece un título y no el encabezado, y no se muestra. "
+                 f"Borra las filas de arriba del encabezado y guarda el archivo de nuevo.")
     if p.suffix.lower() != ".xlsx":
         for numero, fila in enumerate(datos, start=2):
             if any(not _vacia(v) for v in fila[len(encabezado):]):
@@ -141,7 +193,9 @@ def _tabla(p: Path) -> tuple[list[str], list[tuple[int, list]], str, list[str]]:
         notas.append(f"{sobran} columnas sin nombre y sin datos al final no se revisaron.")
         nombres = nombres[:ancho]
         datos = [f[:ancho] for f in datos]
-    repetidos = [n for n in dict.fromkeys(nombres) if nombres.count(n) > 1]
+    if ancho > MAX_COLUMNAS:
+        sys.exit(f"Error: '{p.name}' tiene más de {MAX_COLUMNAS} columnas y no se revisa.")
+    repetidos = [n for n, veces in Counter(nombres).items() if veces > 1]
     if repetidos:
         sys.exit(f"Error: '{p.name}' repite nombres en el encabezado "
                  f"({', '.join(repr(ss._recortar(n)) for n in repetidos)}). Cada columna debe tener un nombre distinto.")
@@ -154,6 +208,15 @@ def _no_numericas(celdas: list[tuple[int, object]], sep: str) -> list[int]:
     numeros = pd.to_numeric(pd.Series([v if isinstance(v, (int, float, str)) and not isinstance(v, bool) else None
                                        for v in valores], dtype=object), errors="coerce")
     return [fila for (fila, _), n in zip(celdas, numeros) if pd.isna(n) or abs(n) == float("inf")]
+
+
+def _miles_con_punto(celdas: list[tuple[int, object]]) -> list[int]:
+    """In a ';' CSV the comma is the decimal mark and leer() reads 1.200 as 1.2. Same rule as
+    sixsigma_stats._columna_europea: only in a column where most cells are numbers."""
+    texto = pd.Series([str(v).strip() for _, v in celdas], dtype=object)
+    if texto.empty or pd.to_numeric(texto.str.replace(",", ".", regex=False), errors="coerce").notna().mean() <= 0.5:
+        return []
+    return [fila for (fila, _), v in zip(celdas, texto) if re.fullmatch(ss._MILES_CON_PUNTO, v)]
 
 
 def revisar(archivo, ids=(), fechas=(), inicio=None, fin=None, numeros=()) -> dict:
@@ -217,6 +280,13 @@ def revisar(archivo, ids=(), fechas=(), inicio=None, fin=None, numeros=()) -> di
     no_numericos = {n: _no_numericas([(fila, c[col[n]]) for fila, c in llenas if not _vacia(c[col[n]])], sep)
                     for n in numeros}
 
+    miles = {n: _miles_con_punto([(fila, c[i]) for fila, c in llenas if not _vacia(c[i])])
+             for n, i in col.items()} if sep == ";" else {}
+    miles = {n: f for n, f in miles.items() if f}
+    notas += [f"{n!r}: las filas {_rangos(f)} parecen usar punto como separador de miles. Con coma decimal el punto "
+              "se lee como decimal y el número sale mil veces menor. Revísalo con quien captó los datos."
+              for n, f in miles.items()]
+
     no_revisado = [texto for pedido, texto in (
         (ids, "identificadores repetidos (--id)"),
         (columnas_fecha, "fechas ilegibles y fechas sin hora (--fecha)"),
@@ -234,6 +304,7 @@ def revisar(archivo, ids=(), fechas=(), inicio=None, fin=None, numeros=()) -> di
         "fin_antes_inicio": antes,
         "fechas_sin_hora": {n: f for n, f in sin_hora.items() if f},
         "no_numericos": {n: f for n, f in no_numericos.items() if f},
+        "posibles_miles_con_punto": miles,
         "no_revisado": no_revisado,
         "notas": notas,
     }

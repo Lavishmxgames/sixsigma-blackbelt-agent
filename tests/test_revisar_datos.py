@@ -11,12 +11,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import openpyxl
+import pandas as pd
 
 RAIZ = Path(__file__).resolve().parent.parent
 SCRIPT = RAIZ / "herramientas" / "revisar_datos.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import revisar_datos  # noqa: E402
 TICKETS = RAIZ / "tests" / "datos" / "verificacion" / "tickets.csv"
 COLUMNAS = ["--id", "folio", "--inicio", "recibido", "--fin", "cerrado"]
 
@@ -45,6 +49,15 @@ def a_excel(origen: Path, destino: Path) -> None:
                     libro.active.cell(i, j, texto)
     libro.create_sheet("Notas").append(["otra hoja"])
     libro.save(destino)
+
+
+def error(prueba: unittest.TestCase, ruta, **opciones) -> str:
+    """The message the script stops with. In process: a new Python for each bad file costs seconds."""
+    with prueba.assertRaises(SystemExit) as salida:
+        revisar_datos.revisar(ruta, **opciones)
+    mensaje = str(salida.exception.code)
+    prueba.assertTrue(mensaje.startswith("Error:"), mensaje)
+    return mensaje
 
 
 class Temporal(unittest.TestCase):
@@ -138,12 +151,69 @@ class Reglas(Temporal):
         self.assertIn("filas 2 a 501", correr(self.dir / "datos.csv").stdout)
 
 
+    def test_missing_values_of_excel_are_empty_as_in_the_analyses(self):
+        libro = openpyxl.Workbook()
+        libro.active.append(["x", "y"])
+        for v in ("NA", "null", "#N/A", "n/a", "n/d", 5):
+            libro.active.append([v, "a"])
+        ruta = self.dir / "na.xlsx"
+        libro.save(ruta)
+        self.assertEqual(pd.read_excel(ruta)["x"].isna().tolist(), [True, True, True, True, False, False])
+        res = revisar(ruta, "--numero", "x")
+        self.assertEqual(res["celdas_vacias"], {"x": [2, 3, 4, 5]})
+        self.assertEqual(res["no_numericos"], {"x": [6]})
+
+    def test_na_text_in_a_csv_is_not_empty(self):
+        res = revisar(self.archivo("x,y\nNA,a\n"), "--numero", "x")
+        self.assertEqual((res["celdas_vacias"], res["no_numericos"]), ({}, {"x": [2]}))
+
+    def test_dot_as_thousands_separator_is_warned_with_semicolon(self):
+        res = revisar(self.archivo("x;y\n1.200;a\n3,5;b\n7;c\n"))
+        self.assertEqual(res["posibles_miles_con_punto"], {"x": [2]})
+        self.assertIn("separador de miles", " ".join(res["notas"]))
+        self.assertEqual(revisar(self.archivo("x,y\n1.200,a\n"))["posibles_miles_con_punto"], {})
+
+
+class SinEncabezado(Temporal):
+    """The first row is printed as column names, so a row of data or a title must never get that far."""
+
+    def detiene(self, ruta, *secretos):
+        for opciones in ({}, {"fechas": ["x"]}):  # a missing column would list the names too
+            mensaje = error(self, ruta, **opciones)
+            self.assertIn("no se muestra", mensaje)
+            for secreto in secretos:
+                self.assertNotIn(secreto, mensaje)
+
+    def excel(self, *filas) -> Path:
+        libro = openpyxl.Workbook()
+        for fila in filas:
+            libro.active.append(list(fila))
+        libro.save(self.dir / "d.xlsx")
+        return self.dir / "d.xlsx"
+
+    def test_data_in_the_first_row(self):
+        for texto in ("Ana,2026-01-05\nLuis,2026-01-06\n", "Ana,31/02/2026 10:00\nb,c\n", "Ana,1,5\nb,c,d\n",
+                      "Ana;3,7\nb;c\n", "Ana,45%\nb,c\n", "Ana,7,Ana,7\na,b,c,d\n"):
+            with self.subTest(texto=texto):
+                self.detiene(self.archivo(texto), "Ana")
+        self.detiene(self.excel(["Ana", datetime.datetime(2026, 1, 5)], ["Luis", 2]), "Ana", "2026")
+        self.detiene(self.excel(["Ana", 12.5], ["Luis", 2]), "Ana", "12.5")
+
+    def test_title_above_the_header(self):
+        filas = (["Tickets de Acme"], ["folio", "recibido"], ["T01", "x"])
+        self.detiene(self.excel(*filas), "Acme")
+        self.detiene(self.archivo("Tickets de Acme,,\nfolio,a,b\n1,2,3\n"), "Acme")
+        self.detiene(self.archivo("Tickets de Acme\nfolio;a\n1;2\n"), "Acme")
+
+
 class EntradaNoConfiable(Temporal):
-    def falla(self, ruta, texto, *args):
-        p = correr(ruta, *args)
+    def falla(self, ruta, texto, **opciones):
+        self.assertIn(texto, error(self, ruta, **opciones))
+
+    def test_the_command_ends_with_the_message_and_no_traceback(self):
+        p = correr(self.archivo("no es un zip", "roto.xlsx"))
         self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn("Error:", p.stderr)
-        self.assertIn(texto, p.stderr)
+        self.assertIn("libro de Excel", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
 
     def test_bad_files(self):
@@ -158,12 +228,32 @@ class EntradaNoConfiable(Temporal):
 
     def test_bad_arguments(self):
         self.falla(self.dir / "no-existe.csv", "no existe el archivo")
-        self.falla(TICKETS, "no existe la columna 'x'", "--fecha", "x")
-        self.falla(TICKETS, "van juntos", "--inicio", "recibido")
-        self.falla(TICKETS, "misma columna", "--inicio", "recibido", "--fin", "recibido")
+        self.falla(TICKETS, "no existe la columna 'x'", fechas=["x"])
+        self.falla(TICKETS, "van juntos", inicio="recibido")
+        self.falla(TICKETS, "misma columna", inicio="recibido", fin="recibido")
 
     def test_too_many_rows(self):
         self.falla(self.archivo("a\n" + "1\n" * 200_001), "pasa de 200000 filas")
+
+    def test_byte_limit(self):
+        self.falla(self.archivo(b"a\n" + b"1" * 20_000_000), "pasa de 20 MB")
+
+    def test_uncompressed_byte_limit(self):
+        ruta = self.dir / "bomba.xlsx"
+        with zipfile.ZipFile(ruta, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("relleno.xml", b"0" * 100_000_001)
+        self.falla(ruta, "al descomprimirlo")
+
+    def test_cell_limit(self):
+        ancho = ",".join(f"c{i}" for i in range(1000)) + "\n"
+        self.falla(self.archivo(ancho + ("," * 999 + "\n") * 2000), "2000000 celdas")
+        self.falla(self.archivo(ancho + "1\n" * 2001), "2000000 celdas")  # short rows are padded to the header
+
+    def test_column_limit(self):
+        nombres = [f"c{i}" for i in range(16_385)]
+        self.falla(self.archivo(",".join(nombres) + "\n1\n"), "más de 16384 columnas")
+        res = revisar_datos.revisar(self.archivo(",".join(nombres[:-1]) + "\n" + ",".join("v" * 16_384) + "\n"))
+        self.assertEqual(len(res["columnas"]), 16_384)
 
     def test_a_cell_far_down_a_sheet_does_not_run_without_bound(self):
         libro = openpyxl.Workbook()

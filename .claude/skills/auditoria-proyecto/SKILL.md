@@ -35,6 +35,6 @@ Fecha: · Auditor: Agente Black Belt · Green Belt: · Metodología: · Fase:
 
 ## Severidad de hallazgos
 
-* **Crítico:** invalida la conclusión del proyecto (MSA no aceptable, causa raíz sin evidencia, mejora no significativa, ahorro sin sustento, línea base, resultado o dato del ahorro que no se reproduce, dos definiciones de la Y).
+* **Crítico:** invalida la conclusión del proyecto (MSA no aceptable, causa raíz sin evidencia, mejora no significativa, ahorro sin sustento, línea base, resultado o dato del ahorro que no se reproduce, línea base `No verificable`, dos definiciones de la Y).
 * **Mayor:** debilita la conclusión pero se puede corregir (muestra pequeña, falta de plan de reacción).
 * **Menor:** forma, documentación, claridad.
