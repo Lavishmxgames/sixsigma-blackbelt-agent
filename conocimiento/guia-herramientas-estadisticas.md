@@ -235,6 +235,14 @@ Comando `tamano-muestra` de `herramientas/sixsigma_stats.py`.
 * Las líneas vacías de un CSV no cuentan: el número de fila es el de la línea del archivo
 * `pareto` ya no devuelve su propio contador `filas_ignoradas`: usa el mismo campo que los demás comandos
 
+## Proyectos de Minitab (.mpx)
+
+* `leer_mpx.py` lista las hojas y los análisis, exporta las hojas a CSV y muestra los títulos y tablas de la sesión. No calcula nada
+* **Las cifras de Minitab no son el resultado del proyecto.** Exporta los datos, calcula con `sixsigma_stats.py` y usa las de Minitab solo para comparar, marcadas como "Minitab". Si difieren, revisa opciones (alternativa, igualdad de varianzas, método del valor p) antes de concluir
+* Un `.mpx` no tiene formato publicado: el lector se comprobó con archivos de una sola versión. Con otra versión avisa, y conviene comparar los datos contra Minitab
+* No lee gráficas, modelos guardados, constantes, matrices ni los formatos `.mpj`, `.mtw` y `.mwx`. Lo que no lee lo dice
+* Las columnas de fecha u hora no se probaron con un archivo real. Un formato que el lector no reconoce se exporta como número y lo avisa: confirma en Minitab que es una fecha y usa `--fecha` (Minitab cuenta los días desde 1899-12-30)
+
 ## Varianzas iguales y comparaciones de Tukey
 
 * `varianzas` da Levene con la mediana (poco sensible a la falta de normalidad) y Bartlett (más potente, pero solo con datos normales). Si no coinciden, manda Levene

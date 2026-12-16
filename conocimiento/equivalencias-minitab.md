@@ -4,7 +4,7 @@ El curso se imparte con Minitab. El agente calcula con `herramientas/sixsigma_st
 
 ## Reglas
 * Todo número que se reporte sale del script, nunca de memoria ni de una captura. Si el Green Belt trae una salida de Minitab, se compara con la del script, no se reemplaza
-* Los archivos de Minitab (`.mpx`) no se pueden leer desde el agente. Pide los datos en Excel o CSV, o las tablas de resultados
+* Los proyectos de Minitab (`.mpx`) se leen con `herramientas/leer_mpx.py`, que exporta las hojas a CSV y muestra las tablas de la sesión, sin calcular nada. No lee gráficas, modelos guardados ni los formatos `.mpj`, `.mtw` y `.mwx`: de esos pide los datos en Excel o CSV. Ver "Proyectos de Minitab (.mpx)" en la guía de herramientas
 * Si Minitab y el script dan cifras distintas, no escojas una ni las promedies. Revisa primero las opciones: el método de sigma, el nivel de significancia, la transformación, el tratamiento de empates y los datos ignorados. Reporta las dos cifras y la causa de la diferencia
 * Los nombres de menú con (verificar) no vienen en el material del curso. Confirma el nombre en tu versión de Minitab
 
