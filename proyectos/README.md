@@ -25,6 +25,7 @@ Las plantillas de `plantillas/` se enlazan entre sí con su nombre corto. Al cop
 | `project-charter.md` | `d1-charter.md` |
 | `sipoc.md` | `d2-sipoc.md` |
 | `raci-comunicacion.md` | `d2-raci-comunicacion.md` |
+| `definicion-operacional.md` | `d3-definicion-operacional.md` |
 | `plan-de-piloto.md` | `i1-plan-de-piloto.md` |
 | `mapa-de-proceso.md` | `m1-mapa-de-proceso.md` |
 | `plan-de-control.md` | `c1-plan-de-control.md` |
@@ -32,6 +33,10 @@ Las plantillas de `plantillas/` se enlazan entre sí con su nombre corto. Al cop
 | `calculo-ahorros.md` | `c2-calculo-ahorros.md` |
 | `reporte-final.md` | `c3-reporte-final.md` |
 | `acta-cierre-entrega.md` | `c4-acta-cierre-entrega.md` |
+| `fmea.csv` | `a1-amef.csv` |
+| `registro-pruebas-hipotesis.csv` | `a2-registro-pruebas-hipotesis.csv` |
+| `carta-finanzas.md` | `c5-carta-finanzas.md` |
+| `lista-entregables.md` | `c6-lista-entregables.md` |
 
 Ejemplo: en `reporte-final.md` el enlace `[plan-de-control.md](plan-de-control.md)` pasa a `[c1-plan-de-control.md](c1-plan-de-control.md)`.
 

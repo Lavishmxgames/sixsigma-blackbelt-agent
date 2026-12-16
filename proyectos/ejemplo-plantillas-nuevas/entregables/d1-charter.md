@@ -17,6 +17,7 @@ De noviembre de 2025 a enero de 2026 la línea 3 de inyección (máquinas M1, M2
 
 ## Métrica principal (Y)
 
+* Definición operacional completa: [d3-definicion-operacional.md](d3-definicion-operacional.md)
 * Definición operacional: peso de una tapa de la cavidad 1, pesada en la balanza analítica BA-03 del laboratorio de la línea 3, después de 1 hora de enfriamiento
 * Unidad / fórmula: gramos, con 3 decimales; especificación LIE 11.60 g, LSE 12.40 g
 * Métrica secundaria: scrap por peso = piezas rechazadas por peso / piezas producidas

@@ -10,6 +10,9 @@ Qué estorbó, qué faltó y qué se repite al encadenar las plantillas nuevas c
 * Lo que ya existía en `ejemplo-dmaic` (SIPOC, Ishikawa, FMEA, selección de soluciones) se enlaza desde ahí, sin copiarlo
 * El acta de cierre y entrega ([c4-acta-cierre-entrega.md](entregables/c4-acta-cierre-entrega.md)) se agregó después (#132) y entrega el proceso al dueño
 * El mapa de proceso por niveles ([m1-mapa-de-proceso.md](entregables/m1-mapa-de-proceso.md)) se agregó después (#179). Sus tiempos son de una observación inventada
+* La definición operacional ([d3-definicion-operacional.md](entregables/d3-definicion-operacional.md)) se agregó después (#169). Compara cada cifra del acta con la que da el script sobre `datos/linea-base.csv`
+* El AMEF ([a1-amef.csv](entregables/a1-amef.csv)) y el registro de pruebas de hipótesis ([a2-registro-pruebas-hipotesis.csv](entregables/a2-registro-pruebas-hipotesis.csv)) se agregaron después (#173). Cubren 2 de las 4 causas del AMEF, el 50 % justo, y `herramientas/cobertura_pruebas.py` lo comprueba. El AMEF es nuevo porque `ejemplo-dmaic` solo trae el AMEF de la solución (`i2-fmea-solucion.csv`) y la matriz de causas, no el AMEF del proceso con las causas que dejó el Pareto. Sus cuatro causas son las de la matriz y las del reporte final, con severidades, personas y fechas inventadas
+* La carta de Finanzas ([c5-carta-finanzas.md](entregables/c5-carta-finanzas.md)) y la lista de entregables ([c6-lista-entregables.md](entregables/c6-lista-entregables.md)) se agregaron después (#170). Este caso no llega a los mínimos del programa (beneficio de $250,000 pesos al año y cuatro meses bajo control), y los dos archivos lo dicen
 * El VSM ([m2-vsm.md](entregables/m2-vsm.md)) se agregó después (#179), con los pasos y los tiempos de ese mapa. Su VSM futuro es una propuesta y no se probó
 
 ## Lo que funcionó
