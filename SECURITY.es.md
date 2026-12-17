@@ -24,6 +24,18 @@ English: [SECURITY.md](SECURITY.md)
 * Nunca pegues datos reales en issues ni pull requests, usa datos inventados con la misma forma
 * Si se subieron datos reales por error, avisa al dueño de inmediato. Borrar el archivo en un commit nuevo no basta, porque el historial lo conserva
 
+### Datos de la autorización por confirmar
+
+* Mientras la tabla no esté llena, usa solo datos inventados
+
+| Dato | Respuesta |
+|---|---|
+| Puesto de quien autorizó, sin nombres | Por confirmar |
+| Fecha de la autorización | Por confirmar |
+| Tipos de datos que cubre, como mediciones, defectos, costos y nombres | Por confirmar |
+| Cuenta de Claude que se usa, personal o de empresa | Por confirmar |
+| Qué se quita o anonimiza antes de que el agente lea un archivo: nombres, clientes, números de parte, costos | Por confirmar |
+
 ## Protecciones activas
 
 * `main` tiene protección de rama de GitHub: los cambios necesitan un pull request y los 6 checks, el historial es lineal y no se permite force push ni borrarla. El dueño, como administrador, puede saltársela

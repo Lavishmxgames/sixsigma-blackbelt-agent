@@ -24,6 +24,18 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 * Never paste real data in issues or pull requests, use invented data with the same shape
 * If real data was committed by mistake, tell the owner at once. Deleting the file in a new commit is not enough, because the history keeps it
 
+### Authorization details to confirm
+
+* Until this table is filled, use only invented data
+
+| Detail | Answer |
+|---|---|
+| Position of who authorized, without names | To be confirmed |
+| Date of the authorization | To be confirmed |
+| Types of data covered, such as measurements, defects, costs and names | To be confirmed |
+| Claude account used, personal or company | To be confirmed |
+| What is removed or anonymized before the agent reads a file: names, customers, part numbers, costs | To be confirmed |
+
 ## Protections in place
 
 * `main` has GitHub branch protection: changes need a pull request and the 6 checks, history is linear, and force pushes and deletion are blocked. The owner, as administrator, can bypass it
