@@ -114,6 +114,18 @@ def correr(ruta: Path, vivos: Vivos, limite: float = TIEMPO_LIMITE) -> tuple[Pat
     return ruta, codigo, int(m.group(1)) if m else 0, time.monotonic() - inicio, salida
 
 
+# kill, CI cancellation and closing the terminal (SIGHUP, POSIX only) stop the running files too
+SENALES = [signal.SIGTERM, *([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])]
+
+
+def interrumpir(*_):
+    """Handler of SENALES. It ignores any later one, since a closing terminal can send two and the second would
+    cut the cleanup short."""
+    for s in SENALES:
+        signal.signal(s, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="parallel processes")
@@ -135,10 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     total = omitidas = 0
     vivos = Vivos()
 
-    def interrumpir(*_):
-        raise KeyboardInterrupt
-
-    anterior = signal.signal(signal.SIGTERM, interrumpir)  # kill and CI cancellation stop the files too
+    # A signal that is already ignored stays ignored, so nohup keeps working
+    anteriores = {s: signal.signal(s, interrumpir) for s in SENALES if signal.getsignal(s) != signal.SIG_IGN}
     pool = ThreadPoolExecutor(max_workers=max(1, args.jobs))
     try:
         pendientes = [pool.submit(correr, ruta, vivos, args.timeout) for ruta in lista]
@@ -160,7 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         raise
     finally:
         pool.shutdown()
-        signal.signal(signal.SIGTERM, anterior)
+        for s, anterior in anteriores.items():
+            signal.signal(s, anterior)
     seg = time.monotonic() - inicio
     resumen = f", {omitidas} skipped" if omitidas else ""
     print(f"\nRan {total} tests{resumen} in {len(lista)} files in {seg:.1f}s with {args.jobs} processes")
