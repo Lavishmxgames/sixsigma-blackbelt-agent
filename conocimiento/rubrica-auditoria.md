@@ -28,6 +28,6 @@ Suma de pesos = 25 → puntaje máximo 25 × 4 = 100.
 | 55 a 69 | En desarrollo | Corregir hallazgos y re-auditar |
 | < 55 | Insuficiente | Fallas metodológicas de fondo |
 
-**Regla:** cualquier hallazgo crítico abierto impide el nivel "Sólido" o mayor, sin importar el puntaje.
+**Regla:** cualquier hallazgo crítico abierto impide el nivel "Sólido" o mayor, sin importar el puntaje. En un proyecto del programa de certificación, un requisito `Confirmado` sin cumplir también impide declararlo certificable.
 
 Para proyectos que aún no cierran, califica solo las dimensiones de las fases completadas y reporta el puntaje como porcentaje de lo evaluable.
