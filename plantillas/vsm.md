@@ -16,6 +16,8 @@ Proceso: ______  Producto o familia: ______  Unidad de análisis (lote, caja, ca
 | ¿El paso más lento cabe en el takt time? | Sí / No |
 
 * El takt time es el ritmo al que el cliente pide. Un paso más lento que el takt time es el cuello de botella
+* El takt time usa el tiempo disponible por turno o por día, sin paros planeados. El tiempo de entrega, en cambio, suma minutos de reloj, con las esperas
+* El tiempo del paso más lento es su tiempo de ciclo por unidad de análisis
 
 ## 2. VSM actual
 | # | Paso | Espera antes | Tiempo de proceso | Tipo | Operadores | Inventario antes | Observaciones |

@@ -36,7 +36,7 @@ Caso inventado para práctica. Empresa, personas y tiempos son ficticios. Los pa
 |---|---|---|
 | Espera | 5 | 60 min antes de pesar: la máquina sigue produciendo sin saber si el peso está en especificación |
 | Defectos | 6 | Rechazo por peso: 4.0 % de las piezas |
-| Sobreprocesamiento | 6 | Separar a mano el rechazo que el peso ya identificó |
+| Sobreprocesamiento | 6 | Trabajo extra sobre piezas que ya salieron mal: separar a mano el rechazo que el peso ya identificó. Casi desaparece al quitar el defecto |
 
 ## 4. VSM futuro
 Es una propuesta [SUPUESTO: se comprueba con el piloto y los datos de Control].
@@ -49,6 +49,8 @@ Es una propuesta [SUPUESTO: se comprueba con el piloto y los datos de Control].
 | 4 | Enfriar y expulsar la pieza | 0 | 80 | VA | Sin cambio |
 | 5 | Pesar la muestra de la cavidad 1 | 10 | 20 | NVA necesario | Balanza junto a la línea, para pesar sin esperar |
 | 6 | Separar el scrap y empacar | 30 | 20 | NVA | Menos rechazo por peso, menos piezas que separar |
+
+* Nota posterior a la fecha del mapa: en julio de 2026 el scrap por peso fue 0.05 % ([análisis de Control](../../ejemplo-dmaic/entregables/c2-analisis-control.md)), lo que respalda que haya menos piezas que separar en el paso 6. No mide los 20 minutos propuestos
 
 ## 5. Actual contra futuro
 | Concepto | Actual | Futuro | Cambio |

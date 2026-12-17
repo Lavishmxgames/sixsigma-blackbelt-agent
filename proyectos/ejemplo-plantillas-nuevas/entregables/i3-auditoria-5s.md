@@ -36,6 +36,8 @@ Caso inventado para práctica. Empresa, personas y calificaciones son ficticias.
 
 * El resultado queda por debajo de la meta de 80 %. La S más baja es Disciplina, y la fuga de M2 es la acción más urgente
 
+* La capacitación pendiente del turno vespertino es de 5S. Es distinta de la capacitación sobre la presión de sostenimiento del [plan de piloto](i1-plan-de-piloto.md)
+
 ## 3. Plan de acción
 | Hallazgo | S | Acción | Responsable | Fecha |
 |---|---|---|---|---|

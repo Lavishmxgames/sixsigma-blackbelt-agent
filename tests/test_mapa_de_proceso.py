@@ -82,10 +82,12 @@ class Ejemplo(unittest.TestCase):
         for f in filas:
             with self.subTest(actividad=f[1]):
                 self.assertIn(f"{f[0]}. {f[1]}", nivel1)
-        for numero, paso in re.findall(r"\| (\d)\. ([^|]+?) \|", sipoc):
-            with self.subTest(paso=paso):
-                self.assertIn(paso.split(" en la ")[0].split(" de la cavidad")[0].split(" y ajustar")[0].lower()[:12],
-                              nivel1.lower())
+        # The map may shorten a step of the SIPOC, never change it: every word of its name is in the SIPOC step
+        del_sipoc = {n: set(paso.lower().split()) for n, paso in re.findall(r"\| (\d)\. ([^|]+?) \|", sipoc)}
+        self.assertEqual(sorted(del_sipoc), [f[0] for f in filas])
+        for f in filas:
+            with self.subTest(paso=f[1]):
+                self.assertEqual(set(f[1].lower().split()) - del_sipoc[f[0]], set())
 
     def test_the_x_of_the_map_are_causes_of_the_matrix_of_the_example(self):
         matriz = leer(RAIZ / "proyectos" / "ejemplo-dmaic" / "entregables" / "a1-matriz-causa-efecto.csv")

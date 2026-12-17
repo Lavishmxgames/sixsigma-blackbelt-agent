@@ -38,6 +38,8 @@ Tiempos en minutos por caja de 2 000 piezas, de una observación inventada de la
 | 5 | Pesar la muestra de la cavidad 1 | Técnica de calidad | 60 | 20 | NVA necesario | Calibración de la balanza | Registro de laboratorio |
 | 6 | Separar el scrap y empacar | Operador de la línea | 30 | 50 | NVA | Rechazo por peso | Registro de scrap |
 
+* El paso 6 junta separar el scrap, que no agrega valor, y empacar, que es necesario. No se midieron por separado, así que la fila se clasifica como NVA. Se miden aparte antes de usar ese tiempo para decidir [SUPUESTO: Jorge Ibarra]
+
 ### Resumen de tiempos
 | Concepto | Valor |
 |---|---|
@@ -59,3 +61,4 @@ Tiempos en minutos por caja de 2 000 piezas, de una observación inventada de la
 
 ## Supuestos pendientes de confirmar
 * [ ] Los tiempos son de una sola observación y se deben confirmar con más lotes [SUPUESTO: Jorge Ibarra]
+* [ ] Medir por separado el tiempo de separar el scrap y el de empacar [SUPUESTO: Jorge Ibarra]
