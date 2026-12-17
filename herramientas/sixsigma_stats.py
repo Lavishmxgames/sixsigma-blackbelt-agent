@@ -3303,7 +3303,7 @@ def _texto_alt(alternativa: str, izq: str, der: str) -> str:
 def _lectura_p(p: float, alfa: float, afirmacion: str) -> str:
     if p < alfa:
         return f"p = {p:.4g} < {alfa}: hay evidencia de que {afirmacion}."
-    return (f"p = {p:.4g} ≥ {alfa}: no hay evidencia suficiente de que {afirmacion}. "
+    return (f"p = {p:.4g} ≥ {alfa}: no hay evidencia suficiente para afirmar que {afirmacion}. "
             "Eso no prueba que sean iguales; con pocos datos la prueba tiene poca potencia (ver tamano-muestra).")
 
 
@@ -3537,8 +3537,8 @@ def _exigir_calculo(*valores: float) -> None:
 
 def _n_resumido(a, minimo: int) -> int:
     n = _entero_no_negativo(a.n, "--n")
-    if n < minimo:
-        sys.exit(f"Error: esta prueba necesita --n de al menos {minimo}.")
+    if not minimo <= n <= N_MAXIMO:
+        sys.exit(f"Error: esta prueba necesita --n entre {minimo} y {N_MAXIMO}.")
     return n
 
 
@@ -3568,8 +3568,9 @@ def cmd_prueba_z(a):
                   else f"la media es {a.alternativa} que el objetivo")
     res = {"tipo": "Z de 1 muestra (sigma conocida)", "H0": f"media = {a.objetivo}",
            "alternativa": _texto_alt(a.alternativa, "media", f"{a.objetivo}"),
-           "n": n, "media": r_sig(media), "sigma_conocida": a.sigma, "error_estandar": r_sig(ee),
-           "intervalo_confianza_media": _texto_ic(bajo, alto, 1 - a.alfa, False),
+           "n": n, "media": r_sig(media, 10), "sigma_conocida": a.sigma, "error_estandar": r_sig(ee),
+           "intervalo_confianza_media": {"nivel_confianza": r_sig(1 - a.alfa, 10), "inferior": r_sig(bajo, 10),
+                                         "superior": r_sig(alto, 10)},
            "estadistico_z": r(z), "p": r_p(p, a.alfa), "decision": decision(p, a.alfa),
            "supuestos": "Sigma del proceso conocida (histórica, no la de esta muestra) y datos normales o una "
                         "muestra grande. Si sigma sale de estos datos, usa prueba-t --objetivo.",
@@ -3600,7 +3601,7 @@ def cmd_prueba_varianza(a):
             sys.exit("Error: con datos resumidos da --n y además --desv o --varianza de la muestra.")
         n, s2 = _n_resumido(a, 2), a.varianza if a.varianza is not None else a.desv * a.desv
     var0 = a.objetivo * a.objetivo if a.escala == "desv" else a.objetivo
-    if var0 == 0:  # a tiny deviation squared underflows
+    if var0 == 0 or s2 == 0:  # a tiny deviation squared underflows
         _exigir_calculo(math.nan)
     gl = n - 1
     chi2 = gl * s2 / var0
@@ -3616,11 +3617,11 @@ def cmd_prueba_varianza(a):
     raiz = lambda v: None if v is None else r_sig(math.sqrt(v))
     res = {"tipo": "prueba de 1 varianza (chi-cuadrada)", "H0": f"{nombre} = {a.objetivo}",
            "alternativa": _texto_alt(a.alternativa, nombre, f"{a.objetivo}"), "n": n,
-           "desv_muestral": r_sig(math.sqrt(s2)), "varianza_muestral": r_sig(s2), "gl": gl,
+           "desv_muestral": r_sig(math.sqrt(s2), 10), "varianza_muestral": r_sig(s2, 10), "gl": gl,
            "estadistico_chi2": r(chi2), "p": r_p(p, a.alfa), "decision": decision(p, a.alfa),
-           "intervalo_confianza_desv": {"nivel_confianza": r(1 - a.alfa), "inferior": raiz(bajo),
+           "intervalo_confianza_desv": {"nivel_confianza": r_sig(1 - a.alfa, 10), "inferior": raiz(bajo),
                                         "superior": raiz(alto)},
-           "intervalo_confianza_varianza": {"nivel_confianza": r(1 - a.alfa), "inferior": r_sig(bajo),
+           "intervalo_confianza_varianza": {"nivel_confianza": r_sig(1 - a.alfa, 10), "inferior": r_sig(bajo),
                                             "superior": r_sig(alto)},
            "supuestos": "Datos normales. La prueba y el intervalo chi-cuadrada son muy sensibles a que no lo sean, "
                         "también con muestras grandes.",
@@ -3657,7 +3658,7 @@ def cmd_prueba_signo(a):
            "p": r_p(p, a.alfa),
            "decision": decision(p, a.alfa) if concluyente else decision_no_concluyente(p, p_min, a.alfa),
            "interpretacion": (_lectura_p(p, a.alfa, afirmacion) if concluyente else
-                              f"No se puede concluir: con {n} valores distintos del objetivo el menor valor p "
+                              f"No se puede concluir: con {n} valor(es) distinto(s) del objetivo el menor valor p "
                               f"posible es {p_min:.4g}, no menor que {a.alfa}."),
            "supuestos": "Observaciones independientes. No supone normalidad ni simetría, y tiene menos potencia "
                         "que la prueba t o que Wilcoxon cuando sus supuestos se cumplen."}

@@ -79,8 +79,24 @@ class PruebaZ(unittest.TestCase):
         self.assertAlmostEqual(r["estadistico_z"], 2 * math.sqrt(3), places=4)
         self.assertEqual(r["filas_ignoradas"]["cantidad"], 1)
 
+    def test_very_small_and_very_large_means_keep_their_figures(self):
+        # n=25, sigma 2e-8: se = 4e-9, so the limits are 3.2e-7 -+ 1.96 * 4e-9
+        r = ok("prueba-z", "--n", "25", "--media", "3.2e-7", "--objetivo", "3e-7", "--sigma", "2e-8")
+        ic = r["intervalo_confianza_media"]
+        self.assertAlmostEqual(ic["inferior"] / (3.2e-7 - Z975 * 4e-9), 1, places=8)
+        self.assertAlmostEqual(ic["superior"] / (3.2e-7 + Z975 * 4e-9), 1, places=8)
+        grande = ok("prueba-z", "--n", "25", "--media", "1000000.4", "--objetivo", "1000000", "--sigma", "0.5")
+        self.assertEqual(grande["media"], 1000000.4)
+
+    def test_another_alpha_and_the_wording_without_evidence(self):
+        r = ok("prueba-z", "--n", "25", "--media", "10.1", "--objetivo", "10", "--sigma", "0.5", "--alfa", "0.10")
+        self.assertEqual(r["intervalo_confianza_media"]["nivel_confianza"], 0.9)
+        self.assertAlmostEqual(r["intervalo_confianza_media"]["inferior"], 10.1 - Z95 * 0.1, places=8)
+        self.assertIn("para afirmar que la media difiere", r["interpretacion"])
+
     def test_bad_input_stops_without_a_verdict(self):
-        for args, filas in ((("--n", "5", "--media", "1", "--sigma", "0"), None),
+        for args, filas in ((("--n", "1e300", "--media", "1", "--sigma", "1"), None),
+                            (("--n", "5", "--media", "1", "--sigma", "0"), None),
                             (("--n", "5", "--sigma", "1"), None),
                             (("--n", "0", "--media", "1", "--sigma", "1"), None),
                             (("--sigma", "1"), None),
@@ -114,6 +130,11 @@ class PruebaVarianza(unittest.TestCase):
         self.assertAlmostEqual(menor["p"], 1 - chi2_sf(40, 10), places=4)
         self.assertIsNone(mayor["intervalo_confianza_desv"]["superior"])
         self.assertIsNone(menor["intervalo_confianza_desv"]["inferior"])
+        # one bound leaves all of alpha in one tail: 40 / chi2 with 0.05 above (mayor) or 0.95 above (menor)
+        self.assertAlmostEqual(mayor["intervalo_confianza_varianza"]["inferior"],
+                               40 / chi2_cuantil_superior(0.05, 10), places=5)
+        self.assertAlmostEqual(menor["intervalo_confianza_varianza"]["superior"],
+                               40 / chi2_cuantil_superior(0.95, 10), places=4)
 
     def test_variance_scale_and_variance_input_give_the_same_test(self):
         a = ok("prueba-varianza", "--n", "11", "--varianza", "4", "--objetivo", "9", "--escala", "varianza")
@@ -130,6 +151,9 @@ class PruebaVarianza(unittest.TestCase):
 
     def test_bad_input_stops_without_a_verdict(self):
         for args, filas in ((("--n", "1", "--desv", "1"), None),
+                            (("--n", "5", "--desv", "1e-200"), None),
+                            (("--n", "1e300", "--desv", "1"), None),
+                            ((), ["1e-200", "2e-200", "3e-200"]),
                             (("--n", "5", "--desv", "0"), None),
                             (("--n", "5",), None),
                             (("--n", "5", "--desv", "1", "--varianza", "1"), None),
@@ -138,6 +162,7 @@ class PruebaVarianza(unittest.TestCase):
             with self.subTest(args=args, filas=filas):
                 p = correr("prueba-varianza", "--objetivo", "1", "--escala", "desv", *args, filas=filas)
                 self.assertNotEqual(p.returncode, 0)
+                self.assertNotIn("Traceback", p.stderr)
                 self.assertEqual(p.stdout, "")
 
     def test_the_scale_of_the_target_is_required(self):
