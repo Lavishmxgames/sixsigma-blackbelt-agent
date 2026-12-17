@@ -61,3 +61,4 @@ Tiempos en minutos por caja de 2 000 piezas, de una observación inventada de la
 
 ## Supuestos pendientes de confirmar
 * [ ] Los tiempos son de una sola observación y se deben confirmar con más lotes [SUPUESTO: Jorge Ibarra]
+* [ ] Medir por separado el tiempo de separar el scrap y el de empacar [SUPUESTO: Jorge Ibarra]

@@ -757,7 +757,7 @@ def nivel_capacidad(c: float | None) -> str | None:
 
 
 def cmd_capacidad(a):
-    if getattr(a, "grafica", None) and not getattr(a, "percentiles", None):
+    if getattr(a, "grafica", None) is not None and not getattr(a, "percentiles", None):
         sys.exit("Error: --grafica es la gráfica de probabilidad del método de percentiles: úsala con --percentiles.")
     if getattr(a, "grupo", None):
         return estratificar(a, cmd_capacidad, "capacidad", _fila_capacidad, a.col)
@@ -1216,9 +1216,15 @@ def capacidad_percentiles(a):
     avisos.append("Anderson-Darling compara las distribuciones entre sí pero no prueba que el ajuste sea bueno: "
                   "revisa la gráfica de probabilidad. La capacidad solo es válida si el proceso es estable.")
     res["advertencia"] = " ".join(avisos)
-    if getattr(a, "grafica", None):
-        grafica_de_probabilidad(v, dist, mejor, a.col, a.grafica)
-        res["grafica"] = a.grafica
+    if getattr(a, "grafica", None) is not None:
+        ruta = a.grafica if Path(a.grafica).suffix else f"{a.grafica}.png"
+        try:  # a plot that cannot be saved does not lose the indices, also with --grupo
+            if not a.grafica.strip():
+                raise ValueError("la ruta está vacía")
+            grafica_de_probabilidad(v, dist, mejor, a.col, ruta)
+            res["grafica"] = ruta
+        except (OSError, ValueError) as e:
+            res["grafica_error"] = f"No se pudo guardar la gráfica en '{ruta}': revisa la carpeta y la extensión ({e})"
     return res
 
 
@@ -1238,8 +1244,10 @@ def grafica_de_probabilidad(v: np.ndarray, dist, nombre: str, col: str, ruta: st
     ax.set_title(f"Gráfica de probabilidad ({nombre}): {col}")
     ax.set_xlabel(f"Cuantiles de la distribución {nombre} ajustada")
     ax.set_ylabel("Datos ordenados")
-    fig.tight_layout(); fig.savefig(ruta, dpi=120)
-    plt.close(fig)
+    try:
+        fig.tight_layout(); fig.savefig(ruta, dpi=120)
+    finally:
+        plt.close(fig)
 
 
 def cmd_sigma(a):
