@@ -13,7 +13,7 @@ La lista de entregables por fase está en [lista-entregables.md](../plantillas/l
 ## Cómo se usa
 * Fases: D (Define), M (Measure), A (Analyze), I (Improve) y C (Control). Revisa en cada tollgate los requisitos de esa fase, y en la auditoría los de las fases hasta la actual
 * Estado `Por confirmar`: reporta lo que falte como observación, di que el requisito está por confirmar con el PDF y no cambies el dictamen ni el puntaje solo por él. Lo que ya exige un checklist, un skill o una plantilla se evalúa como siempre. No recomiendes "certificable" sin listar los requisitos que faltan
-* Estado `Confirmado`: un requisito sin cumplir es un hallazgo mayor (en el tollgate cuenta como Parcial), y el proyecto no se declara certificable mientras siga abierto
+* Estado `Confirmado`: un requisito sin cumplir es un hallazgo mayor (en el tollgate cuenta al menos como Parcial; si además es un criterio crítico del checklist, manda el checklist), y el proyecto no se declara certificable mientras siga abierto
 
 ## Requisitos
 | # | Fase | Requisito | Cómo se revisa | Estado |
