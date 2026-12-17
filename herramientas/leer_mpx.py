@@ -31,6 +31,8 @@ VERSION_PROBADA = 20200604.0
 
 # The file is untrusted. Ordinary projects stay far below these limits (a few MB, a few hundred entries).
 MAX_ARCHIVO = 50 * 1024 * 1024
+# Parsed JSON takes about 12 times its size in memory (40 MB of it reached a peak near 490 MB), so a file near this
+# limit can need more than 600 MB. Running out of memory ends with a message, see main()
 MAX_DESCOMPRIMIDO = 50 * 1024 * 1024
 MAX_ENTRADAS = 5000
 MAX_CELDAS = 5_000_000  # rows x columns of one CSV
@@ -107,6 +109,7 @@ class Proyecto:
             self.entradas[nombre] = i
         self.nombre = p.name
         self.no_leido: list[str] = []
+        self._hojas: dict[str, object] = {}  # parsed once: the sheets are read again to name columns
         desconocidas = [n for n in self.entradas if not CONOCIDAS.search(n)]
         if desconocidas:
             muestra = ", ".join(limpio(n)[:60] for n in desconocidas[:5])
@@ -117,13 +120,18 @@ class Proyecto:
 
     def json(self, nombre: str):
         """The JSON of an entry, or None if it is missing or unreadable (and it is said why)."""
+        if nombre in self._hojas:
+            return self._hojas[nombre]
         info = self.entradas.get(nombre)
         if info is None:
             return None
         try:
             with self.zip.open(info) as f:
                 # the declared size was already added up and limited, and no more than that is expanded
-                return json.loads(f.read(info.file_size).decode("utf-8-sig"))
+                contenido = json.loads(f.read(info.file_size).decode("utf-8-sig"))
+                if nombre.startswith("sheets/"):
+                    self._hojas[nombre] = contenido
+                return contenido
         except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError,
                 ValueError, RecursionError) as e:
             self.no_leido.append(f"'{limpio(nombre)}' está dañado, cifrado o no es JSON ({type(e).__name__}).")
@@ -204,6 +212,9 @@ def leer_columna(col: dict, posicion: int) -> dict:
         if not all(t is None or isinstance(t, str) for t in textos):
             raise ValueError("texto inesperado")
         res.update(tipo="texto", valores=[limpio(t) or None if t else None for t in textos])
+        cambiadas = sum(1 for t in textos if t and any(c in t for c in "\r\n\t"))
+        if cambiadas:
+            res["aviso"] = f"{cambiadas} celdas traían tabuladores o saltos de línea y se cambiaron por espacios"
     else:
         formato = (cuerpo.get("Format") or {}).get("Value") or {}
         res.update(tipo="número", valores=[_numero(x) for x in numeros])

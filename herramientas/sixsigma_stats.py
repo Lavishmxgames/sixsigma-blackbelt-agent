@@ -1521,6 +1521,8 @@ def carta_por_etapas(a, calcular, tipo: str, xlabel: str | None = None, enteros:
             conclusion += (f" Meses consecutivos en control: {meses['meses_consecutivos_en_control']} de "
                            f"{MESES_EN_CONTROL}"
                            + (" (llega)." if meses["alcanza_los_meses_requeridos"] else " (no llega)."))
+            if meses["alcanza_los_meses_requeridos"] and ultima["puntos"] < PUNTOS_RECOMENDADOS:
+                conclusion += f" Provisional: la última etapa tiene menos de {PUNTOS_RECOMENDADOS} puntos."
         out["meses_en_control_ultima_etapa"] = meses
     if avisos:
         out["avisos"] = avisos
@@ -2844,12 +2846,13 @@ def mood_mediana(grupos: dict) -> dict:
     notas = []
     chicos = int((esperados < 5).sum())
     if chicos:
-        notas.append(f"{chicos} de {esperados.size} conteos esperados son menores que 5: la aproximación "
-                     "chi-cuadrada es débil, toma el valor p como orientación y junta más datos")
+        notas.append(f"{chicos} de {esperados.size} conteos esperados {'es menor' if chicos == 1 else 'son menores'} "
+                     "que 5: la aproximación chi-cuadrada es débil, toma el valor p como orientación y junta más datos")
     empatados = int((todos == mediana).sum())
     if empatados:
-        notas.append(f"{empatados} datos son iguales a la mediana global y se cuentan como 'en o abajo', "
-                     "igual que Minitab")
+        iguales = ("dato es igual a la mediana global y se cuenta" if empatados == 1
+                   else "datos son iguales a la mediana global y se cuentan")
+        notas.append(f"{empatados} {iguales} como 'en o abajo', igual que Minitab")
     return {"mediana_global": mediana, "nombres": nombres, "abajo": abajo.tolist(), "arriba": arriba.tolist(),
             "chi2": float(chi2), "gl": int(gl), "p": float(p), "notas": notas}
 
@@ -3609,8 +3612,11 @@ def cmd_prueba_varianza(a):
     abajo, arriba = float(stats.chi2.cdf(chi2, gl)), float(stats.chi2.sf(chi2, gl))
     p = {"menor": abajo, "mayor": arriba, "distinto": min(1.0, 2 * min(abajo, arriba))}[a.alternativa]
     cola = a.alfa / 2 if a.alternativa == "distinto" else a.alfa
-    bajo = None if a.alternativa == "menor" else gl * s2 / float(stats.chi2.isf(cola, gl))
-    alto = None if a.alternativa == "mayor" else gl * s2 / float(stats.chi2.ppf(cola, gl))
+    q_alto, q_bajo = float(stats.chi2.isf(cola, gl)), float(stats.chi2.ppf(cola, gl))
+    if a.alternativa != "mayor" and q_bajo == 0:  # an alpha so small that the quantile underflows
+        sys.exit("Error: --alfa es demasiado pequeño para calcular el intervalo. Usa un valor como 0.05 o 0.01.")
+    bajo = None if a.alternativa == "menor" else gl * s2 / q_alto
+    alto = None if a.alternativa == "mayor" else gl * s2 / q_bajo
     nombre = "desviación estándar" if a.escala == "desv" else "varianza"
     afirmacion = (f"la {nombre} difiere del objetivo" if a.alternativa == "distinto"
                   else f"la {nombre} es {a.alternativa} que el objetivo")
@@ -3653,7 +3659,7 @@ def cmd_prueba_signo(a):
     concluyente = p_min < a.alfa
     res = {"tipo": "prueba del signo de 1 muestra", "metodo": "binomial exacta con p = 0.5",
            "H0": f"mediana = {a.objetivo}", "alternativa": _texto_alt(a.alternativa, "mediana", f"{a.objetivo}"),
-           "n": int(len(x)), "mediana": r_sig(float(x.median())),
+           "n": int(len(x)), "mediana": r_sig(float(x.median()), 10),
            "conteos": {"debajo": abajo, "iguales": int(len(x)) - n, "arriba": arriba}, "n_efectivo": n,
            "p": r_p(p, a.alfa),
            "decision": decision(p, a.alfa) if concluyente else decision_no_concluyente(p, p_min, a.alfa),
@@ -4347,8 +4353,8 @@ def cmd_doe(a):
                  "parámetros): sin réplicas no hay forma de estimar el error y no se da un veredicto. Agrega réplicas "
                  "(doe-diseno --replicas) o usa --orden menor.")
     if bloque and np.linalg.matrix_rank(X.to_numpy()) < p:
-        sys.exit("Error: el bloque y los puntos centrales no se pueden separar entre sí (por ejemplo, un bloque "
-                 "que solo tiene puntos centrales y ninguna corrida factorial). Reparte los puntos centrales entre "
+        sys.exit("Error: el efecto del bloque no se puede separar de la curvatura de los puntos centrales (por "
+                 "ejemplo, un bloque que solo tiene puntos centrales y ninguna corrida factorial). Reparte los puntos centrales entre "
                  "los bloques y agrega corridas factoriales a cada uno.")
     ss_t = float(((y - y.mean()) ** 2).sum())
     # The response does not vary when its range is within a few units of the float resolution at its
@@ -4367,10 +4373,11 @@ def cmd_doe(a):
     ss_curv = None
     if n_c:
         yf, yc = y.loc[factorial].mean(), y.loc[centro].mean()
-        ss_curv = n_f * n_c * (yf - yc) ** 2 / (n_f + n_c)
         if bloque:  # the centers are not spread in proportion to the runs of each block, so adjust for the block
             i_pc = list(X.columns).index("PtCentral")
             ss_curv = float(coef["PtCentral"]) ** 2 / float(inv[i_pc, i_pc])
+        else:
+            ss_curv = n_f * n_c * (yf - yc) ** 2 / (n_f + n_c)
     ss_e = float((modelo.resid ** 2).sum())
     ms_e = ss_e / gl_e if gl_e > 0 else None
 

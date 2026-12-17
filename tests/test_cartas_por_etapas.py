@@ -130,6 +130,19 @@ class TestImrPorEtapas(Base):
         self.assertTrue(a["estable"])
         self.assertNotIn("Provisional", a["veredicto"])
 
+    def test_9_points_give_a_verdict_and_8_do_not(self):
+        for puntos, estable in ((8, None), (9, True)):
+            with self.subTest(puntos=puntos):
+                df = pd.DataFrame({"Etapa": ["A"] * puntos, "Y": ([10, 12] * 5)[:puntos]})
+                self.assertIs(self.imr(df)["etapas"][0]["estable"], estable)
+
+    def test_rule_2_does_not_cross_the_change(self):
+        # Each stage ends or starts with 5 points above its center line: 10 in a row if they were joined
+        a = [8, 8, 8, 8, 8, 12, 12, 12, 12, 12]
+        df = pd.DataFrame({"Etapa": ["A"] * 10 + ["B"] * 10, "Y": a + a[::-1]})
+        for etapa in self.imr(df)["etapas"]:
+            self.assertEqual(etapa["regla2_9_seguidos_mismo_lado_termina_en_punto"], "ninguno")
+
     def test_the_conclusion_is_about_the_last_stage(self):
         res = self.imr(self.datos())
         self.assertTrue(res["conclusion"].startswith("Última etapa 'Despues': FUERA DE CONTROL"))
@@ -186,6 +199,19 @@ class TestFilasEImprevistos(Base):
     def test_one_stage_only_is_said(self):
         df = pd.DataFrame({"Etapa": ["A"] * 10, "Y": [10, 12] * 5})
         self.assertIn("una sola etapa", self.imr(df)["avisos"][0])
+
+
+class TestProvisionalEnLaConclusion(Base):
+    def conclusion(self, por_mes: int) -> str:
+        fechas = [mes(m, d) for m in (3, 4, 5, 6) for d in range(1, por_mes + 1)]
+        df = pd.DataFrame({"Etapa": ["A"] * len(fechas), "Y": ([10, 12] * len(fechas))[:len(fechas)],
+                           "Fecha": [f.isoformat() for f in fechas]})
+        return self.imr(df, fecha="Fecha")["conclusion"]
+
+    def test_four_months_with_few_points_repeat_that_it_is_provisional(self):
+        texto = self.conclusion(3)  # 12 points
+        self.assertIn("(llega). Provisional: la última etapa tiene menos de 20 puntos.", texto)
+        self.assertTrue(self.conclusion(5).endswith("(llega)."))  # 20 points
 
 
 class TestMesesEnControl(unittest.TestCase):
