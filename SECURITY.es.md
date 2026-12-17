@@ -26,6 +26,8 @@ English: [SECURITY.md](SECURITY.md)
 
 ### Datos de la autorización por confirmar
 
+* Mientras la tabla no esté llena, usa solo datos inventados
+
 | Dato | Respuesta |
 |---|---|
 | Puesto de quien autorizó, sin nombres | Por confirmar |

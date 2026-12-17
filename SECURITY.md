@@ -26,6 +26,8 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 
 ### Authorization details to confirm
 
+* Until this table is filled, use only invented data
+
 | Detail | Answer |
 |---|---|
 | Position of who authorized, without names | To be confirmed |
