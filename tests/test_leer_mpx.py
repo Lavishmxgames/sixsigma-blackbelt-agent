@@ -510,7 +510,7 @@ class RevisionDeSeguridad(Base):
 
     def test_git_ignores_minitab_files_anywhere(self):
         lineas = (RAIZ / ".gitignore").read_text(encoding="utf-8").splitlines()
-        for patron in ("*.mpx", "*.mpj", "*.mwx", "*.mtw"):
+        for patron in ("*.[mM][pP][xX]", "*.[mM][pP][jJ]", "*.[mM][wW][xX]", "*.[mM][tT][wW]"):
             self.assertIn(patron, lineas)
 
 

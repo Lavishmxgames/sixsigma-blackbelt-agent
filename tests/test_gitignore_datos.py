@@ -1,4 +1,5 @@
 """Data files must stay out of Git in every folder (issue #73). Only paths are checked, no data."""
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 
 def git(*args, entrada=None):
-    return subprocess.run(["git", "-C", str(RAIZ), *args], input=entrada, capture_output=True, text=True)
+    return subprocess.run(["git", "-C", str(RAIZ), "-c", f"core.excludesFile={os.devnull}", *args], input=entrada, capture_output=True, text=True)
 
 
 def ignorado(ruta):
@@ -22,7 +23,9 @@ class TestArchivosDeDatos(unittest.TestCase):
     def test_se_ignoran_fuera_de_proyectos(self):
         for carpeta in ("", "docs/", "herramientas/", "conocimiento/", "tests/"):
             for nombre in ("base.csv", "base.CSV", "base.tsv", "base.xls", "base.xlsx", "Base.XLSX",
-                           "base.xlsm", "base.xlsb", "base.ods", "base.mpx"):
+                           "base.xlsm", "base.xlsb", "base.ods",
+                           "base.fods", "base.xlt", "base.xltx", "base.xlam", "base.mpx", "base.MPX", "base.mpj",
+                           "base.MPJ", "base.mwx", "base.MWX", "base.mtw", "base.MTW"):
                 with self.subTest(ruta=carpeta + nombre):
                     self.assertTrue(ignorado(carpeta + nombre))
 
@@ -36,14 +39,17 @@ class TestArchivosDeDatos(unittest.TestCase):
             with self.subTest(carpeta=carpeta):
                 self.assertTrue(ignorado(carpeta + "/base.xlsx"))
 
-    def test_csv_versionados_a_proposito(self):
-        for ruta in ("plantillas/nueva.csv", "proyectos/ejemplo-dmaic/datos/nuevo.csv",
-                     "proyectos/ejemplo-plantillas-nuevas/entregables/nuevo.csv", "tests/datos/verificacion/nuevo.csv"):
+    def test_un_csv_nuevo_se_ignora_en_las_carpetas_versionadas(self):
+        for ruta in ("plantillas/real.csv", "proyectos/_plantilla-proyecto/datos/real.csv",
+                     "proyectos/ejemplo-dmaic/datos/real.csv",
+                     "proyectos/ejemplo-plantillas-nuevas/entregables/real.csv", "tests/datos/verificacion/real.csv"):
             with self.subTest(ruta=ruta):
-                self.assertFalse(ignorado(ruta))
+                self.assertTrue(ignorado(ruta))
 
     def test_ningun_archivo_versionado_queda_ignorado(self):
-        self.assertEqual("", git("ls-files", "-ci", "--exclude-standard").stdout)
+        r = git("ls-files", "-ci", "--exclude-standard")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", r.stdout)
 
 
 if __name__ == "__main__":

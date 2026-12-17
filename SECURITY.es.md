@@ -15,9 +15,9 @@ English: [SECURITY.md](SECURITY.md)
 * Los proyectos reales de `proyectos/` tienen datos de la empresa (mediciones, defectos, costos, nombres). Git los ignora y nunca se suben, sea privado o público el repositorio, ver [ADR 0003](docs/adr/0003-real-projects-out-of-the-repository.es.md)
 * Solo se versionan la plantilla, el ejemplo con datos inventados y la guía de la carpeta
 * El agente trabaja con Claude: los archivos que lee se envían al modelo para analizarlos. Úsalo solo con datos que la política de la organización permita procesar con Claude
-* La empresa autorizó procesar datos de proyectos con Claude. El dueño lo confirmó el 2026-12-16
-* Los archivos de datos se quedan en la computadora local, dentro de `proyectos/<año>-<nombre>/`
-* Git ignora también los archivos de Excel, CSV, TSV y ODS en cualquier otra carpeta, salvo las plantillas, los ejemplos y los datos de prueba versionados. Es una red de seguridad, no un motivo para guardar datos fuera de `proyectos/`
+* La empresa de los Green Belts de este repositorio autorizó procesar datos de proyectos con Claude. El dueño lo confirmó el 2026-12-16
+* Los archivos de datos se quedan en la computadora local, dentro de `proyectos/<año>-<nombre>/`, o en los lugares que permite el ADR 0003
+* Git ignora también los archivos de Excel, CSV, TSV, ODS y Minitab en otras carpetas. No ignora los cambios a archivos ya versionados. Es una red de seguridad, no un motivo para guardar datos fuera de `proyectos/`
 * Se recomienda quitar los nombres de personas y clientes, y los números de parte que identifiquen a un cliente, antes de que el agente lea un archivo
 * Con una cuenta personal de Claude, desactiva en la configuración de privacidad el uso de tus conversaciones para entrenar modelos
 * Nunca agregues un proyecto real a un commit, ni con `git add -f`, y nunca pongas datos reales en `_plantilla-proyecto/` ni en `ejemplo-dmaic/`, que sí se versionan

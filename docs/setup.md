@@ -69,7 +69,7 @@ git config core.hooksPath .githooks
 ## First steps with the agent
 
 * "Crea el proyecto 2026-practica" creates a project folder from the template
-* Keep every data file inside your project folder in `proyectos/`. Git ignores everything there. Outside it, Git ignores Excel, CSV and Minitab files but not other files
+* Keep every data file inside your project folder in `proyectos/`. Git ignores everything in the folder of a real project. Outside it, Git ignores Excel, CSV and Minitab files but not other files
 * Before you give the agent real data, read "Project data" in [SECURITY.md](../SECURITY.md)
 * "¿Qué me falta en Define?" compares the project with the checklist
 * "Calcula el Cpk de proyectos/2026-practica/datos/espesor.csv con LIE 9.5 y LSE 10.5" runs the statistics script
