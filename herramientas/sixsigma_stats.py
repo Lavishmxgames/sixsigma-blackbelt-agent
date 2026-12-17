@@ -818,7 +818,8 @@ def cmd_capacidad(a):
 #   This is also Minitab's default ("Methods and formulas for Nonnormal Capability Analysis", ISO method).
 SUGERENCIA_NO_NORMAL = ("La normalidad no está verificada, así que Cp, Cpk, Pp y Ppk calculados con la normal pueden "
                         "estar equivocados, sobre todo en las colas. Elige --transformacion box-cox o "
-                        "--percentiles (método ISO 22514-2) por la forma de los datos, antes de ver sus índices.")
+                        "--percentiles (método ISO 22514-2) por la forma de los datos y lo que se sabe del proceso, "
+                        "antes de ver sus índices.")
 LAMBDA_MIN, LAMBDA_MAX = -5.0, 5.0  # Minitab searches lambda in [-5, 5]
 METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB = "max-verosimilitud", "minitab"
 # Rounded values that Minitab lists as common in "Methods and formulas for Box-Cox Transformation"

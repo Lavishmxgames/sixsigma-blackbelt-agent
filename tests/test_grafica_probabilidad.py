@@ -76,6 +76,7 @@ class GraficaDeProbabilidad(unittest.TestCase):
     def test_the_suggestion_does_not_ask_to_compute_both_and_compare(self):
         sugerencia = json.loads(self.correr().stdout)["sugerencia"]
         self.assertIn("antes de ver sus índices", sugerencia)
+        self.assertIn("lo que se sabe del proceso", sugerencia)
         self.assertNotIn("compara", sugerencia)
 
     def test_one_plot_per_group(self):
