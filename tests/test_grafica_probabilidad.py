@@ -73,6 +73,11 @@ class GraficaDeProbabilidad(unittest.TestCase):
         self.assertEqual(res["grafica"], f"{ruta}.png")
         self.assertTrue(Path(res["grafica"]).is_file())
 
+    def test_the_suggestion_does_not_ask_to_compute_both_and_compare(self):
+        sugerencia = json.loads(self.correr().stdout)["sugerencia"]
+        self.assertIn("antes de ver sus índices", sugerencia)
+        self.assertNotIn("compara", sugerencia)
+
     def test_one_plot_per_group(self):
         ruta = Path(self.dir.name) / "prob.png"
         p = self.correr("--percentiles", "--grupo", "g", "--grafica", str(ruta))

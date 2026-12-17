@@ -2,7 +2,7 @@
 
 Proceso: inyección de la tapa TR-38, línea 3  Puesto: técnico de ajuste  Producto: tapa roscada de polipropileno  Versión: 1  Fecha: 2026-06-12
 
-Caso inventado para práctica. Empresa, personas y tiempos son ficticios. Es la hoja del arranque de un lote, después de verificar la causa del peso (la temperatura del molde de M3) en Analyze. Es la versión previa a terminar la implementación del [plan de piloto](i1-plan-de-piloto.md): la alarma, el paro y el bloqueo de la presión quedan listos el 19 de junio y la capacitación de los técnicos el 26. Hasta entonces los pasos 2 y 3 no se pueden cumplir como están escritos.
+Caso inventado para práctica. Empresa, personas y tiempos son ficticios. Es la hoja del arranque de un lote, después de verificar la causa del peso (la temperatura del molde de M3) en Analyze. Es la versión previa a terminar la implementación del [plan de piloto](i1-plan-de-piloto.md): la alarma, el paro y el bloqueo de la presión quedan listos el 19 de junio y la capacitación de los técnicos el 26. Hasta el 19 de junio los pasos 2 y 3 no se pueden cumplir como están escritos.
 
 ## 1. Qué se estandariza
 | Concepto | Valor |
@@ -47,5 +47,6 @@ Caso inventado para práctica. Empresa, personas y tiempos son ficticios. Es la 
 
 ## Supuestos pendientes de confirmar
 * [ ] Los tiempos de cada paso son de una observación inventada y deben medirse con más arranques [SUPUESTO: Jorge Ibarra]
+* [ ] Los otros 60 minutos del paso 2 son del montaje del molde [SUPUESTO: se confirma con Jorge Ibarra]
 * [ ] Calidad aprueba que el técnico de ajuste pese en el arranque [SUPUESTO: lo aprueba Calidad]
 * [ ] Medir el tiempo de máquina y el de caminata [SUPUESTO: Jorge Ibarra]
