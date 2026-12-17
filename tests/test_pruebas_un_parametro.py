@@ -166,11 +166,13 @@ class PruebaVarianza(unittest.TestCase):
                 self.assertEqual(p.stdout, "")
 
     def test_an_alpha_that_underflows_the_quantile_is_a_message(self):
-        p = correr("prueba-varianza", "--n", "2", "--desv", "1", "--objetivo", "1", "--escala", "desv",
-                   "--alfa", "1e-200")
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("--alfa es demasiado pequeño", p.stderr)
-        self.assertNotIn("Traceback", p.stderr)
+        for alfa in ("1e-200", "1e-161"):
+            with self.subTest(alfa=alfa):
+                p = correr("prueba-varianza", "--n", "2", "--desv", "1", "--objetivo", "1", "--escala", "desv",
+                           "--alfa", alfa)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("--alfa es demasiado pequeño", p.stderr)
+                self.assertNotIn("Traceback", p.stderr)
 
     def test_the_scale_of_the_target_is_required(self):
         p = correr("prueba-varianza", "--n", "5", "--desv", "1", "--objetivo", "1")

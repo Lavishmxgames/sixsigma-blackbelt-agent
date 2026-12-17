@@ -15,6 +15,7 @@ import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -28,6 +29,7 @@ ENTORNO = {**os.environ, **{v: os.environ.get(v, "1") for v in
 RAN = re.compile(r"^Ran (\d+) tests? in", re.MULTILINE)
 SKIPPED = re.compile(r"^(?:OK|FAILED) \(.*?skipped=(\d+)", re.MULTILINE)
 TIEMPO_LIMITE = 600  # seconds per file; the slowest one takes about 2 minutes
+ESPERA_FINAL = 10  # seconds to collect the output of a file that was stopped
 
 
 def archivos(patron: str) -> list[Path]:
@@ -55,12 +57,42 @@ def detener(p: subprocess.Popen) -> None:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
 
 
-def correr(ruta: Path, limite: float = TIEMPO_LIMITE) -> tuple[Path, int, int, float, str]:
+class Vivos:
+    """The files running now, so an interrupted run can stop them: they are in their own session and do not get
+    the Ctrl+C of the terminal, and only the main thread sees KeyboardInterrupt."""
+
+    def __init__(self):
+        self.procesos: set[subprocess.Popen] = set()
+        self.candado = threading.Lock()
+        self.parando = False
+
+    def abrir(self, *args, **kwargs) -> subprocess.Popen | None:
+        with self.candado:
+            if self.parando:
+                return None
+            p = subprocess.Popen(*args, **kwargs)
+            self.procesos.add(p)
+            return p
+
+    def quitar(self, p: subprocess.Popen) -> None:
+        with self.candado:
+            self.procesos.discard(p)
+
+    def detener_todos(self) -> None:
+        with self.candado:
+            self.parando = True
+            for p in self.procesos:
+                detener(p)
+
+
+def correr(ruta: Path, vivos: Vivos, limite: float = TIEMPO_LIMITE) -> tuple[Path, int, int, float, str]:
     """Run one file. Return (file, exit code, tests run, seconds, combined output)."""
     inicio = time.monotonic()
-    p = subprocess.Popen([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", ruta.name],
-                         cwd=RAIZ, env=ENTORNO, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                         errors="replace", start_new_session=True)
+    p = vivos.abrir([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", ruta.name],
+                    cwd=RAIZ, env=ENTORNO, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
+                    errors="replace", start_new_session=True)
+    if p is None:
+        return ruta, 1, 0, 0.0, f"{ruta.name} did not start: the run was interrupted."
     try:
         out, err = p.communicate(timeout=limite)
         salida, codigo = out + err, p.returncode
@@ -68,11 +100,16 @@ def correr(ruta: Path, limite: float = TIEMPO_LIMITE) -> tuple[Path, int, int, f
             salida += f"\n{ruta.name} died with signal {-codigo} (exit code {codigo})."
     except subprocess.TimeoutExpired:
         detener(p)
-        out, err = p.communicate()
+        try:
+            out, err = p.communicate(timeout=ESPERA_FINAL)
+        except subprocess.TimeoutExpired:  # a process outside the group still holds the output pipes
+            out, err = "", "Its output could not be read: a process it started is still running."
+            p.stdout.close()
+            p.stderr.close()
+            p.wait()
         salida, codigo = f"{out}{err}\n{ruta.name} passed the timeout of {limite:g} s and was stopped.", 1
-    except BaseException:  # Ctrl+C: the new session does not get the signal of the terminal
-        detener(p)
-        raise
+    finally:
+        vivos.quitar(p)
     m = RAN.search(salida)
     return ruta, codigo, int(m.group(1)) if m else 0, time.monotonic() - inicio, salida
 
@@ -96,8 +133,15 @@ def main(argv: list[str] | None = None) -> int:
     inicio = time.monotonic()
     fallos: list[str] = []
     total = omitidas = 0
-    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        pendientes = [pool.submit(correr, ruta, args.timeout) for ruta in lista]
+    vivos = Vivos()
+
+    def interrumpir(*_):
+        raise KeyboardInterrupt
+
+    anterior = signal.signal(signal.SIGTERM, interrumpir)  # kill and CI cancellation stop the files too
+    pool = ThreadPoolExecutor(max_workers=max(1, args.jobs))
+    try:
+        pendientes = [pool.submit(correr, ruta, vivos, args.timeout) for ruta in lista]
         for futuro in as_completed(pendientes):
             ruta, codigo, n, seg, salida = futuro.result()
             total += n
@@ -110,6 +154,13 @@ def main(argv: list[str] | None = None) -> int:
             if estado == "FAIL":
                 fallos.append(ruta.name)
                 print(salida if n else f"{salida}\nNo test ran in {ruta.name}.", flush=True)
+    except BaseException:
+        pool.shutdown(wait=False, cancel_futures=True)
+        vivos.detener_todos()
+        raise
+    finally:
+        pool.shutdown()
+        signal.signal(signal.SIGTERM, anterior)
     seg = time.monotonic() - inicio
     resumen = f", {omitidas} skipped" if omitidas else ""
     print(f"\nRan {total} tests{resumen} in {len(lista)} files in {seg:.1f}s with {args.jobs} processes")

@@ -44,17 +44,18 @@ def secciones(texto: str) -> dict[str, list[str]]:
 
 def celdas_de(linea: str) -> list[str]:
     """Cells of a Markdown row. "\\|" is a bar inside a cell, not the end of it."""
-    partes = re.split(r"(?<!\\)\|", linea)[1:]
-    if partes and not partes[-1].strip():
-        partes.pop()
+    partes = re.split(r"(?<!\\)\|", re.sub(r"^\|+|(?<!\\)\|+$", "", linea))
     return [c.strip().replace("\\|", "|") for c in partes]
+
+
+TITULO = re.compile(r"#{1,6}(\s|$)")  # "#3 lote" is not a heading: Markdown asks for a space
 
 
 def tabla(lineas: list[str], seccion: str, columnas: tuple[str, ...]) -> list[dict[str, str]]:
     """Rows of the Markdown table of a section. Anything that cannot be read stops with a message."""
     lineas = [l for l in lineas if l]
     con_barra = [i for i, l in enumerate(lineas) if l.startswith("|")]
-    rotas = [l for i, l in enumerate(lineas) if not l.startswith("|")
+    rotas = [l for i, l in enumerate(lineas) if not l.startswith("|") and not TITULO.match(l)
              and ("|" in l or (con_barra and con_barra[0] < i < con_barra[-1]))]
     if rotas:
         sys.exit(f"Error: en \"{seccion}\" esta fila no empieza con \"|\": {rotas[0]}")
@@ -135,7 +136,7 @@ def resumen(texto: str, hoy: date) -> dict:
 
     alertas = []
     for linea in partes.get("alertas abiertas", []):
-        if linea.startswith("#") or re.fullmatch(r"(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,}", linea):
+        if TITULO.match(linea) or re.fullmatch(r"(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,}", linea):
             continue  # a subheading or a horizontal rule, not an alert
         m = re.fullmatch(r"(?:[-*+]\s*)?(?:\[\s*([xX]?)\s*\]\s*)?(.*)", linea)
         if linea and not m.group(1) and m.group(2):

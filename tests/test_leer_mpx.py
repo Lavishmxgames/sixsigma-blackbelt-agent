@@ -485,15 +485,17 @@ class RevisionDeSeguridad(Base):
     def test_the_uncompressed_limit_is_50_mb(self):
         self.assertEqual(leer_mpx.MAX_DESCOMPRIMIDO, 50 * 1024 * 1024)
 
-    def test_each_sheet_is_parsed_once(self):
-        mpx = self.mpx(partes_de_ejemplo([columna(1, "Y", [1.0])]))
-        p = leer_mpx.Proyecto(str(mpx))
-        self.assertIs(p.json("sheets/0/sheet.json"), p.json("sheets/0/sheet.json"))
-
     def test_tabs_and_newlines_turned_into_spaces_are_reported(self):
         mpx = self.mpx(partes_de_ejemplo([columna(1, "Nota", ["a\tb", "c\nd", "e"])]))
         avisos = " ".join(self.json("listar", mpx)["no_leido"])
         self.assertIn("2 celdas traían tabuladores o saltos de línea", avisos)
+
+    def test_the_tab_warning_stays_next_to_another_one(self):
+        nota = columna(1, "Nota", ["a\tb", "e"])
+        nota["WorksheetVarBody"]["VarData"]["VarDataBody"]["CellCt"] = 3
+        avisos = " ".join(self.json("listar", self.mpx(partes_de_ejemplo([nota])))["no_leido"])
+        self.assertIn("1 celda traía tabuladores", avisos)
+        self.assertIn("el archivo dice 3 celdas", avisos)
 
     def test_running_out_of_memory_is_a_message(self):
         codigo = ("import sys; sys.path.insert(0, sys.argv[1]); import leer_mpx\n"

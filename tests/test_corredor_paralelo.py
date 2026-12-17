@@ -2,13 +2,19 @@
 small invented tests/ folder and runs the runner on it."""
 import contextlib
 import io
+import os
+import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "run_tests_parallel.py"
+sys.path.insert(0, str(SCRIPT.parent))
 import run_tests_parallel as corredor  # noqa: E402
 
 
@@ -42,9 +48,45 @@ class Corredor(unittest.TestCase):
 
     def test_a_file_that_hangs_is_stopped_with_the_processes_it_started(self):
         cuelga = "subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])"
+        inicio = time.monotonic()
         codigo, salida = self.correr({"test_cuelga.py": caso(cuelga)}, "--timeout", "3")
         self.assertEqual(codigo, 1)
         self.assertIn("passed the timeout of 3 s", salida)
+        self.assertLess(time.monotonic() - inicio, 30)  # without the group kill it waits the 60 s of the child
+
+    @unittest.skipIf(sys.platform == "win32", "uses POSIX sessions")
+    def test_a_process_outside_the_group_does_not_hang_the_runner(self):
+        suelto = ("subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(40)'], start_new_session=True)\n"
+                  "time.sleep(40)")
+        inicio = time.monotonic()
+        with mock.patch.object(corredor, "ESPERA_FINAL", 2):
+            codigo, salida = self.correr({"test_suelto.py": caso(suelto)}, "--timeout", "3")
+        self.assertEqual(codigo, 1)
+        self.assertIn("could not be read", salida)
+        self.assertLess(time.monotonic() - inicio, 30)
+
+    @unittest.skipIf(sys.platform == "win32", "sends POSIX signals")
+    def test_interrupting_stops_the_running_files_and_the_queued_ones(self):
+        for senal in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(senal=senal), tempfile.TemporaryDirectory() as d:
+                raiz = Path(d)
+                (raiz / "scripts").mkdir()
+                (raiz / "tests").mkdir()
+                shutil.copy(SCRIPT, raiz / "scripts")
+                for i in range(4):  # each file leaves a mark when it starts and another when it ends
+                    cuerpo = f"open('empezo{i}', 'w').close()\ntime.sleep(20)\nopen('termino{i}', 'w').close()"
+                    (raiz / "tests" / f"test_{i}.py").write_text(caso(cuerpo), encoding="utf-8")
+                p = subprocess.Popen([sys.executable, str(raiz / "scripts" / SCRIPT.name), "-j", "2"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                limite = time.monotonic() + 30
+                while len(list(raiz.glob("empezo*"))) < 2 and time.monotonic() < limite:
+                    time.sleep(0.1)
+                inicio = time.monotonic()
+                os.killpg(p.pid, senal)
+                self.assertNotEqual(p.wait(timeout=30), 0)
+                self.assertLess(time.monotonic() - inicio, 10)
+                self.assertEqual(len(list(raiz.glob("empezo*"))), 2)
+                self.assertEqual(list(raiz.glob("termino*")), [])
 
     @unittest.skipIf(sys.platform == "win32", "Windows has no signals")
     def test_a_file_killed_by_a_signal_says_which(self):

@@ -109,7 +109,6 @@ class Proyecto:
             self.entradas[nombre] = i
         self.nombre = p.name
         self.no_leido: list[str] = []
-        self._hojas: dict[str, object] = {}  # parsed once: the sheets are read again to name columns
         desconocidas = [n for n in self.entradas if not CONOCIDAS.search(n)]
         if desconocidas:
             muestra = ", ".join(limpio(n)[:60] for n in desconocidas[:5])
@@ -120,18 +119,13 @@ class Proyecto:
 
     def json(self, nombre: str):
         """The JSON of an entry, or None if it is missing or unreadable (and it is said why)."""
-        if nombre in self._hojas:
-            return self._hojas[nombre]
         info = self.entradas.get(nombre)
         if info is None:
             return None
         try:
             with self.zip.open(info) as f:
                 # the declared size was already added up and limited, and no more than that is expanded
-                contenido = json.loads(f.read(info.file_size).decode("utf-8-sig"))
-                if nombre.startswith("sheets/"):
-                    self._hojas[nombre] = contenido
-                return contenido
+                return json.loads(f.read(info.file_size).decode("utf-8-sig"))
         except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError,
                 ValueError, RecursionError) as e:
             self.no_leido.append(f"'{limpio(nombre)}' está dañado, cifrado o no es JSON ({type(e).__name__}).")
@@ -214,7 +208,8 @@ def leer_columna(col: dict, posicion: int) -> dict:
         res.update(tipo="texto", valores=[limpio(t) or None if t else None for t in textos])
         cambiadas = sum(1 for t in textos if t and any(c in t for c in "\r\n\t"))
         if cambiadas:
-            res["aviso"] = f"{cambiadas} celdas traían tabuladores o saltos de línea y se cambiaron por espacios"
+            res["aviso"] = (f"{cambiadas} {'celda traía' if cambiadas == 1 else 'celdas traían'} tabuladores o saltos "
+                            f"de línea y se {'cambió' if cambiadas == 1 else 'cambiaron'} por espacios")
     else:
         formato = (cuerpo.get("Format") or {}).get("Value") or {}
         res.update(tipo="número", valores=[_numero(x) for x in numeros])
@@ -222,10 +217,12 @@ def leer_columna(col: dict, posicion: int) -> dict:
             res.update(tipo="formato desconocido", aviso=(
                 "formato no reconocido, puede ser fecha u hora: se lee el número guardado. Si en Minitab es una "
                 "fecha, exporta con --fecha y el nombre de la columna"))
+    avisos = [res["aviso"]] if res["aviso"] else []
     if ajenas:
-        res["aviso"] = f"columna desconocida en parte: además trae datos en {ajenas}, que no se leen"
+        avisos.append(f"columna desconocida en parte: además trae datos en {ajenas}, que no se leen")
     if celdas != len(res["valores"]):
-        res["aviso"] = f"el archivo dice {celdas} celdas y trae {len(res['valores'])}: revísala contra Minitab"
+        avisos.append(f"el archivo dice {celdas} celdas y trae {len(res['valores'])}: revísala contra Minitab")
+    res["aviso"] = "; ".join(avisos) or None
     return res
 
 

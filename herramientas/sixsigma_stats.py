@@ -3617,6 +3617,8 @@ def cmd_prueba_varianza(a):
         sys.exit("Error: --alfa es demasiado pequeño para calcular el intervalo. Usa un valor como 0.05 o 0.01.")
     bajo = None if a.alternativa == "menor" else gl * s2 / q_alto
     alto = None if a.alternativa == "mayor" else gl * s2 / q_bajo
+    if alto is not None and not math.isfinite(alto):
+        sys.exit("Error: --alfa es demasiado pequeño para calcular el intervalo. Usa un valor como 0.05 o 0.01.")
     nombre = "desviación estándar" if a.escala == "desv" else "varianza"
     afirmacion = (f"la {nombre} difiere del objetivo" if a.alternativa == "distinto"
                   else f"la {nombre} es {a.alternativa} que el objetivo")
@@ -4353,6 +4355,10 @@ def cmd_doe(a):
                  "parámetros): sin réplicas no hay forma de estimar el error y no se da un veredicto. Agrega réplicas "
                  "(doe-diseno --replicas) o usa --orden menor.")
     if bloque and np.linalg.matrix_rank(X.to_numpy()) < p:
+        if not n_c:
+            sys.exit("Error: el efecto del bloque no se puede separar de los términos del modelo: las corridas no "
+                     "alcanzan para estimarlos a la vez. Usa --orden menor o repite con bloques de réplicas "
+                     "completas (doe-diseno --bloques).")
         sys.exit("Error: el efecto del bloque no se puede separar de la curvatura de los puntos centrales (por "
                  "ejemplo, un bloque que solo tiene puntos centrales y ninguna corrida factorial). Reparte los puntos centrales entre "
                  "los bloques y agrega corridas factoriales a cada uno.")

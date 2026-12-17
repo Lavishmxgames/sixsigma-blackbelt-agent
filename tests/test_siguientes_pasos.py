@@ -66,6 +66,15 @@ class FormatosRaros(unittest.TestCase):
         r = pasos_en_json(INVENTADO + "\n---\n### Calidad\n* * *\n* [ ] Otra alerta\n", "2026-03-10")
         self.assertEqual(r["alertas"], ["Falta la firma del Champion", "Otra alerta"])
 
+    def test_an_alert_that_starts_with_a_number_sign_is_kept(self):
+        r = pasos_en_json(INVENTADO + "#3 lote sin liberar\n#urgente falta firma\n", "2026-03-10")
+        self.assertEqual(r["alertas"][1:], ["#3 lote sin liberar", "#urgente falta firma"])
+
+    def test_subheadings_between_rows_and_a_double_closing_bar_still_work(self):
+        texto = INVENTADO.replace("| Measure | MSA | Pendiente | | |", "### Measure\n| Measure | MSA | Pendiente | | ||")
+        texto = texto.replace("| Define | 2026-03-01 |", "|| Define | 2026-03-01 ||")
+        self.assertIn("Measure: MSA (Pendiente)", pasos_en_json(texto, "2026-03-10")["siguientes_pasos"])
+
     def test_an_escaped_bar_stays_inside_its_cell(self):
         texto = INVENTADO.replace("| Measure | MSA |", "| Measure | MSA \\| Gage |")
         r = pasos_en_json(texto, "2026-03-10")
