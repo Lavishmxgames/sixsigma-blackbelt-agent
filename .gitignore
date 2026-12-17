@@ -16,6 +16,17 @@ proyectos/*
 *.mpj
 *.mwx
 *.mtw
+# Excel, CSV and similar files hold data: ignored in every folder, in any letter case
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xXmMbB]
+*.[oO][dD][sS]
+# Versioned on purpose: templates, the examples with invented data and test data
+!plantillas/*.csv
+!proyectos/ejemplo-dmaic/**/*.csv
+!proyectos/ejemplo-plantillas-nuevas/**/*.csv
+!tests/datos/**/*.csv
 
 # Sistema / editor
 .DS_Store

@@ -69,7 +69,8 @@ git config core.hooksPath .githooks
 ## Primeros pasos con el agente
 
 * "Crea el proyecto 2026-practica" crea la carpeta de un proyecto a partir de la plantilla
-* Guarda todos los archivos de datos dentro de la carpeta de tu proyecto en `proyectos/`. Git los ignora ahí, y solo ahí
+* Guarda todos los archivos de datos dentro de la carpeta de tu proyecto en `proyectos/`. Git ignora todo lo que está ahí. Fuera de esa carpeta ignora los archivos de Excel, CSV y Minitab, pero no los demás
+* Antes de darle datos reales al agente, lee "Datos de los proyectos" en [SECURITY.es.md](../SECURITY.es.md)
 * "¿Qué me falta en Define?" compara el proyecto con el checklist
 * "Calcula el Cpk de proyectos/2026-practica/datos/espesor.csv con LIE 9.5 y LSE 10.5" corre el script de estadística
 
