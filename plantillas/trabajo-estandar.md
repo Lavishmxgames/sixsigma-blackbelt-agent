@@ -20,6 +20,8 @@ Proceso: ______  Puesto: ______  Producto o servicio: ______  Versión: ______  
 
 * Punto clave: lo que hay que hacer de una manera exacta para que salga bien o seguro
 * La razón es lo que permite entrenar sin que el trabajo se vuelva un ritual
+* La columna es solo de tiempo manual. Anota aparte el tiempo de máquina y el de caminata, que también ocupan el ciclo si la persona tiene que esperar o desplazarse
+* El tiempo disponible es el takt time si el ciclo se repite al ritmo del cliente, o la ventana del paso en el VSM si es un arranque o un cambio. Di cuál usaste
 
 ## 3. Resumen de tiempos
 | Concepto | Valor |

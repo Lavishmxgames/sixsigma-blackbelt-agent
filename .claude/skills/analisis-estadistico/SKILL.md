@@ -56,7 +56,7 @@ Agrega `--json` para salida estructurada.
    * Si la normalidad no está verificada, `capacidad` lo dice en el campo `sugerencia`. Calcula la capacidad también con `--transformacion box-cox` o con `--percentiles` y reporta el método usado. Cómo elegir: `conocimiento/guia-herramientas-estadisticas.md`, sección "Capacidad con datos no normales".
    * Box-Cox necesita datos y límites mayores que 0; si no, el script se detiene y lo explica. Revisa que los datos transformados sí sean normales (`normalidad_datos_transformados`).
    * Box-Cox estima λ por máxima verosimilitud. Si el Green Belt compara con Minitab, usa `--lambda-metodo minitab` (mínima sigma dentro de subgrupos, redondeada a un valor común si cae en el intervalo de 95 %) y di en el reporte cuál método usaste: está en `metodo_lambda`. El intervalo y la regla de redondeo son criterio del script, Minitab no los documenta del todo.
-   * `--percentiles` sin nombre ajusta normal, lognormal, Weibull y gamma y usa la de menor Anderson-Darling; para forzar una, escribe su nombre. Solo da Pp y Ppk.
+   * `--percentiles` sin nombre ajusta normal, lognormal, Weibull y gamma y usa la de menor Anderson-Darling; para forzar una, escribe su nombre. Solo da Pp y Ppk. Agrega siempre `--grafica`, mira la gráfica de probabilidad y guárdala con el análisis; con menos de 100 datos di que el índice es poco preciso. Elige el método antes de ver el índice y usa el mismo antes y después.
    * Con valores de 0 o menos solo queda la normal: `--percentiles` da lo mismo que la capacidad normal y el script lo dice. No lo presentes como un método para datos no normales.
    * Lee siempre `advertencia`: avisa si hay más piezas fuera de especificación de las que el modelo espera o si ninguna distribución ajusta bien. Con `lectura_lambda` que dice que λ no se puede estimar, no uses Box-Cox.
 4. **Corre el comando** que corresponda:
@@ -68,7 +68,7 @@ $P resumen      datos.csv --col Y [--grupo Tipo]            # --grupo: un result
 $P normalidad   datos.csv --col Y
 $P capacidad    datos.csv --col Y --lie 9.5 --lse 10.5 [--subgrupo Lote]
 $P capacidad    datos.csv --col Y --grupo Tipo --limites limites.csv   # límites por grupo: columnas Tipo, LIE y LSE
-$P capacidad    datos.csv --col Y --lse 15 --transformacion box-cox [--lambda 0 | --lambda-metodo minitab] | --percentiles [lognormal|weibull|gamma|normal]
+$P capacidad    datos.csv --col Y --lse 15 --transformacion box-cox [--lambda 0 | --lambda-metodo minitab] | --percentiles [lognormal|weibull|gamma|normal] [--grafica probabilidad.png]
 $P sigma        --defectos 37 --unidades 1200 --oportunidades 1
 $P sigma        datos.csv --grupo Linea --defectos ColDef --unidades ColUni   # un nivel sigma por grupo
 $P carta-p      muestras.csv --defectuosos Defectuosos --tamano Inspeccionadas [--grafica salida.png]

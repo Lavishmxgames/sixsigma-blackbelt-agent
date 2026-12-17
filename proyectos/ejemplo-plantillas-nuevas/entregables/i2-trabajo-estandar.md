@@ -2,7 +2,7 @@
 
 Proceso: inyección de la tapa TR-38, línea 3  Puesto: técnico de ajuste  Producto: tapa roscada de polipropileno  Versión: 1  Fecha: 2026-06-12
 
-Caso inventado para práctica. Empresa, personas y tiempos son ficticios. Es la hoja del arranque de un lote, después de verificar la causa del peso (la temperatura del molde de M3) en Analyze.
+Caso inventado para práctica. Empresa, personas y tiempos son ficticios. Es la hoja del arranque de un lote, después de verificar la causa del peso (la temperatura del molde de M3) en Analyze. Es la versión previa a terminar la implementación del [plan de piloto](i1-plan-de-piloto.md): la alarma, el bloqueo de la presión y la capacitación se completan entre el 19 y el 26 de junio.
 
 ## 1. Qué se estandariza
 | Concepto | Valor |
@@ -22,6 +22,8 @@ Caso inventado para práctica. Empresa, personas y tiempos son ficticios. Es la 
 | 4 | Arrancar y purgar el barril | Purgar hasta que la resina salga limpia | Una resina vieja en el barril deja piezas con llenado incompleto | 10 min |
 | 5 | Pesar 5 piezas de la cavidad 1 | En la balanza junto a la línea, sin esperar a calidad | Se detecta el desvío antes de producir el lote | 6 min |
 | 6 | Registrar peso y temperatura | En el registro de la línea, con la hora | Deja el dato para la carta de control | 2 min |
+
+* Cambia quién pesa en el arranque: en el [mapa de proceso](m1-mapa-de-proceso.md) pesa la técnica de calidad en el laboratorio y aquí pesa el técnico de ajuste junto a la línea [SUPUESTO: lo aprueba Calidad]
 
 ## 3. Resumen de tiempos
 | Concepto | Valor |

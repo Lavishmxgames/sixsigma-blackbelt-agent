@@ -757,6 +757,8 @@ def nivel_capacidad(c: float | None) -> str | None:
 
 
 def cmd_capacidad(a):
+    if getattr(a, "grafica", None) and not getattr(a, "percentiles", None):
+        sys.exit("Error: --grafica es la gráfica de probabilidad del método de percentiles: úsala con --percentiles.")
     if getattr(a, "grupo", None):
         return estratificar(a, cmd_capacidad, "capacidad", _fila_capacidad, a.col)
     if getattr(a, "limites", None):
@@ -1214,7 +1216,30 @@ def capacidad_percentiles(a):
     avisos.append("Anderson-Darling compara las distribuciones entre sí pero no prueba que el ajuste sea bueno: "
                   "revisa la gráfica de probabilidad. La capacidad solo es válida si el proceso es estable.")
     res["advertencia"] = " ".join(avisos)
+    if getattr(a, "grafica", None):
+        grafica_de_probabilidad(v, dist, mejor, a.col, a.grafica)
+        res["grafica"] = a.grafica
     return res
+
+
+def grafica_de_probabilidad(v: np.ndarray, dist, nombre: str, col: str, ruta: str) -> None:
+    """Data against the quantiles of the fitted distribution, at the plotting positions (i - 0.375) / (n + 0.25)
+    (Blom). A good fit follows the straight line, also at both ends, which is what the indices extrapolate."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    n = len(v)
+    teoricos = dist.ppf((np.arange(1, n + 1) - 0.375) / (n + 0.25))
+    observados = np.sort(v)
+    fig, ax = plt.subplots(figsize=(6, 6))
+    ax.plot(teoricos, observados, "o", markersize=4)
+    extremos = [min(teoricos[0], observados[0]), max(teoricos[-1], observados[-1])]
+    ax.plot(extremos, extremos, color="gray", linewidth=1)
+    ax.set_title(f"Gráfica de probabilidad ({nombre}): {col}")
+    ax.set_xlabel(f"Cuantiles de la distribución {nombre} ajustada")
+    ax.set_ylabel("Datos ordenados")
+    fig.tight_layout(); fig.savefig(ruta, dpi=120)
+    plt.close(fig)
 
 
 def cmd_sigma(a):
@@ -5218,6 +5243,7 @@ def main():
     g.add_argument("--transformacion", choices=["box-cox"], help="Transforma datos y límites con Box-Cox")
     g.add_argument("--percentiles", nargs="?", const="auto", choices=["auto", *DISTRIBUCIONES],
                    help="Método de percentiles ISO 22514-2 con la distribución indicada (auto: menor Anderson-Darling)")
+    s.add_argument("--grafica", help="Con --percentiles: ruta PNG de la gráfica de probabilidad")
     s.add_argument("--lambda", dest="lambda_", type=float, help="λ fijo para Box-Cox (si no, se estima)")
     s.add_argument("--lambda-metodo", dest="lambda_metodo", choices=[METODO_LAMBDA_ML, METODO_LAMBDA_MINITAB],
                    help="Cómo elegir λ en Box-Cox: max-verosimilitud (por defecto) o minitab (mínima sigma dentro de "
