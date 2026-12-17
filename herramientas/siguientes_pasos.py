@@ -34,19 +34,32 @@ def secciones(texto: str) -> dict[str, list[str]]:
     for linea in re.sub(r"<!--.*?-->", "", texto, flags=re.DOTALL).splitlines():
         if linea.startswith("## "):
             actual = clave(linea[3:])
+            if actual in partes and actual in map(clave, SECCIONES):
+                sys.exit(f"Error: la sección \"{linea[3:].strip()}\" está dos veces en estado.md. Junta las dos en una")
             partes[actual] = []
         else:
             partes[actual].append(linea.strip())
     return partes
 
 
+def celdas_de(linea: str) -> list[str]:
+    """Cells of a Markdown row. "\\|" is a bar inside a cell, not the end of it."""
+    partes = re.split(r"(?<!\\)\|", re.sub(r"^\|+|(?<!\\)\|+$", "", linea))
+    return [c.strip().replace("\\|", "|") for c in partes]
+
+
+TITULO = re.compile(r"#{1,6}(\s|$)")  # "#3 lote" is not a heading: Markdown asks for a space
+
+
 def tabla(lineas: list[str], seccion: str, columnas: tuple[str, ...]) -> list[dict[str, str]]:
     """Rows of the Markdown table of a section. Anything that cannot be read stops with a message."""
     lineas = [l for l in lineas if l]
-    rotas = [l for l in lineas if "|" in l and not l.startswith("|")]
+    con_barra = [i for i, l in enumerate(lineas) if l.startswith("|")]
+    rotas = [l for i, l in enumerate(lineas) if not l.startswith("|") and not TITULO.match(l)
+             and ("|" in l or (con_barra and con_barra[0] < i < con_barra[-1]))]
     if rotas:
         sys.exit(f"Error: en \"{seccion}\" esta fila no empieza con \"|\": {rotas[0]}")
-    filas = [(l, [c.strip() for c in l.strip("|").split("|")]) for l in lineas if l.startswith("|")]
+    filas = [(l, celdas_de(l)) for l in lineas if l.startswith("|")]
     if not filas:
         sys.exit(f"Error: \"{seccion}\" no tiene tabla")
     encabezado = [clave(c) for c in filas[0][1]]
@@ -123,6 +136,8 @@ def resumen(texto: str, hoy: date) -> dict:
 
     alertas = []
     for linea in partes.get("alertas abiertas", []):
+        if TITULO.match(linea) or re.fullmatch(r"(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,}", linea):
+            continue  # a subheading or a horizontal rule, not an alert
         m = re.fullmatch(r"(?:[-*+]\s*)?(?:\[\s*([xX]?)\s*\]\s*)?(.*)", linea)
         if linea and not m.group(1) and m.group(2):
             alertas.append(m.group(2))
@@ -137,6 +152,8 @@ def resumen(texto: str, hoy: date) -> dict:
         "alertas": alertas,
         "siguientes_pasos": pasos[:PASOS],
         "secciones_que_faltan": faltan,
+        "secciones_con_otro_nivel": [s for s in faltan if re.search(
+            rf"^(?:#|###+)[ \t]*{re.escape(s)}[ \t]*$", texto, flags=re.MULTILINE | re.IGNORECASE)],
         "fase_fuera_del_cronograma": bool(cronograma) and actual is None,
     }
 
@@ -160,6 +177,9 @@ def texto_de(r: dict) -> str:
         lineas.append("La fase actual no está en el cronograma: revisa cómo está escrita")
     if r["secciones_que_faltan"]:
         lineas.append(f"Faltan en estado.md las secciones: {', '.join(r['secciones_que_faltan'])}")
+    if r["secciones_con_otro_nivel"]:
+        lineas.append(f"Están escritas con otro nivel de título: {', '.join(r['secciones_con_otro_nivel'])}. "
+                      "Escríbelas con \"## \"")
     lineas.append("Alertas abiertas:" if r["alertas"] else "Alertas abiertas: ninguna escrita")
     lineas += [f"* {a}" for a in r["alertas"]]
     lineas.append("Siguientes pasos:" if r["siguientes_pasos"] else "Siguientes pasos: no se pueden leer de estado.md")

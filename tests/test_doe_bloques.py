@@ -167,6 +167,18 @@ class NoAnalizable(Base):
             filas.append((1 if a * b * c < 0 else 2, a, b, c, ys[i]))
         return pd.DataFrame(filas, columns=["Bloque", "A", "B", "C", "Y"])
 
+    def test_a_block_of_only_center_points_cannot_be_separated_from_the_curvature(self):
+        df = dos_a_la_dos().assign(Bloque=1)
+        centros = pd.DataFrame([(2, 0, 0, y) for y in (27, 29, 31)], columns=df.columns)
+        p = self.falla(pd.concat([df, centros], ignore_index=True), ["A", "B"], "--bloque", "Bloque")
+        self.assertIn("no se puede separar de la curvatura", p.stderr)
+
+    def test_without_center_points_the_message_does_not_name_them(self):
+        filas = [(2 if (a, b) == (1, 1) else 1, a, b, y) for a, b, y in
+                 [(-1, -1, 10), (1, -1, 14), (-1, 1, 12), (1, 1, 19), (-1, -1, 11), (1, -1, 15), (-1, 1, 13), (1, 1, 21)]]
+        p = self.falla(pd.DataFrame(filas, columns=["Bloque", "A", "B", "Y"]), ["A", "B"], "--bloque", "Bloque")
+        self.assertNotIn("puntos centrales", p.stderr)
+
     def test_block_confounded_with_the_highest_interaction(self):
         p = self.falla(self.cubo_en_dos_bloques(), ["A", "B", "C"], "--bloque", "Bloque")
         self.assertIn("confundido con A*B*C", p.stderr)

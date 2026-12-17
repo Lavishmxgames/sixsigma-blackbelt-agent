@@ -4,6 +4,7 @@
 * The checklist ids and the templates named in the course map exist
 * The numbers quoted to read the outputs are the ones the script gives on the data of the example project
 """
+import functools
 import json
 import re
 import subprocess
@@ -22,10 +23,16 @@ def leer(ruta: Path) -> str:
     return ruta.read_text(encoding="utf-8")
 
 
+@functools.lru_cache(maxsize=None)
+def ayuda_de(*comando: str) -> str:
+    """--help of the script or of a command, asked once: each call starts Python and imports scipy."""
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), *comando, "--help"], capture_output=True,
+                          encoding="utf-8").stdout
+
+
 def comandos_del_script() -> set[str]:
     """The commands the script itself lists in its help, so none is missed."""
-    ayuda = subprocess.run([sys.executable, "-I", str(SCRIPT), "--help"], capture_output=True,
-                           encoding="utf-8").stdout
+    ayuda = ayuda_de()
     return set(re.search(r"\{([a-z0-9,-]+)\}", ayuda).group(1).split(","))
 
 
@@ -63,8 +70,7 @@ class Tabla(unittest.TestCase):
     def test_every_option_in_the_table_exists_in_that_command(self):
         for f in self.filas:
             comando = f[0].strip("`")
-            ayuda = subprocess.run([sys.executable, "-I", str(SCRIPT), comando, "--help"], capture_output=True,
-                                   encoding="utf-8").stdout
+            ayuda = ayuda_de(comando)
             for opcion in re.findall(r"`(--[a-z0-9-]+)`", f[2]):
                 with self.subTest(comando=comando, opcion=opcion):
                     self.assertIn(opcion, ayuda)
@@ -115,7 +121,6 @@ class Mapa(unittest.TestCase):
         for frase in ("#179", "Faltan por recibir", "no se suben al repositorio"):
             with self.subTest(frase=frase):
                 self.assertIn(frase, self.texto)
-
 
     def test_a_command_that_exists_is_not_listed_as_missing(self):
         faltan = self.texto.split("## Pruebas del curso que el script no tiene")[1].split("\n## ")[0]

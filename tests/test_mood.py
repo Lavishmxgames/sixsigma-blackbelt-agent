@@ -99,6 +99,23 @@ class Mood(Base):
         res = self.correr(self.filas(A=range(1, 6), B=range(6, 11)), *self.ARGS)
         self.assertTrue(any("menores que 5" in n for n in res["notas"]))
 
+    def test_one_tie_is_singular_and_many_ties_are_counted(self):
+        # A = 1 2 3, B = 3 4 5 6: the median of the 7 values is 3, and 2 of them are equal to it
+        muchos = self.correr(self.filas(A=[1, 3, 3, 3, 3], B=[3, 3, 3, 8, 9]), *self.ARGS)
+        self.assertEqual(muchos["mediana_global"], 3.0)
+        self.assertIn("7 datos son iguales a la mediana global y se cuentan", " ".join(muchos["notas"]))
+        uno = self.correr(self.filas(A=[1, 2, 3], B=[4, 5]), *self.ARGS)
+        self.assertIn("1 dato es igual a la mediana global y se cuenta", " ".join(uno["notas"]))
+
+    def test_the_text_output_without_json(self):
+        ruta = Path(self.dir.name) / "datos.csv"
+        ruta.write_text("\n".join(self.filas(A=range(1, 6), B=range(6, 11))) + "\n", encoding="utf-8")
+        p = subprocess.run([sys.executable, str(SCRIPT), "mood", str(ruta), *self.ARGS], capture_output=True,
+                           encoding="utf-8")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("mediana_global: 5.5", p.stdout)
+        self.assertIn("chi2: 10.0", p.stdout)
+
     def test_ignored_rows_are_reported(self):
         filas = self.filas(A=range(1, 6), B=range(6, 11)) + ["B,", ",7"]
         res = self.correr(filas, *self.ARGS)

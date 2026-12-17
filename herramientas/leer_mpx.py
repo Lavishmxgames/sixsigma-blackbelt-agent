@@ -31,6 +31,8 @@ VERSION_PROBADA = 20200604.0
 
 # The file is untrusted. Ordinary projects stay far below these limits (a few MB, a few hundred entries).
 MAX_ARCHIVO = 50 * 1024 * 1024
+# Parsed JSON takes about 12 times its size in memory (40 MB of it reached a peak near 490 MB), so a file near this
+# limit can need more than 600 MB. Running out of memory ends with a message, see main()
 MAX_DESCOMPRIMIDO = 50 * 1024 * 1024
 MAX_ENTRADAS = 5000
 MAX_CELDAS = 5_000_000  # rows x columns of one CSV
@@ -204,6 +206,10 @@ def leer_columna(col: dict, posicion: int) -> dict:
         if not all(t is None or isinstance(t, str) for t in textos):
             raise ValueError("texto inesperado")
         res.update(tipo="texto", valores=[limpio(t) or None if t else None for t in textos])
+        cambiadas = sum(1 for t in textos if t and any(c in t for c in "\r\n\t"))
+        if cambiadas:
+            res["aviso"] = (f"{cambiadas} {'celda traía' if cambiadas == 1 else 'celdas traían'} tabuladores o saltos "
+                            f"de línea y se {'cambió' if cambiadas == 1 else 'cambiaron'} por espacios")
     else:
         formato = (cuerpo.get("Format") or {}).get("Value") or {}
         res.update(tipo="número", valores=[_numero(x) for x in numeros])
@@ -211,10 +217,12 @@ def leer_columna(col: dict, posicion: int) -> dict:
             res.update(tipo="formato desconocido", aviso=(
                 "formato no reconocido, puede ser fecha u hora: se lee el número guardado. Si en Minitab es una "
                 "fecha, exporta con --fecha y el nombre de la columna"))
+    avisos = [res["aviso"]] if res["aviso"] else []
     if ajenas:
-        res["aviso"] = f"columna desconocida en parte: además trae datos en {ajenas}, que no se leen"
+        avisos.append(f"columna desconocida en parte: además trae datos en {ajenas}, que no se leen")
     if celdas != len(res["valores"]):
-        res["aviso"] = f"el archivo dice {celdas} celdas y trae {len(res['valores'])}: revísala contra Minitab"
+        avisos.append(f"el archivo dice {celdas} celdas y trae {len(res['valores'])}: revísala contra Minitab")
+    res["aviso"] = "; ".join(avisos) or None
     return res
 
 

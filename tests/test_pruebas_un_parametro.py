@@ -165,6 +165,15 @@ class PruebaVarianza(unittest.TestCase):
                 self.assertNotIn("Traceback", p.stderr)
                 self.assertEqual(p.stdout, "")
 
+    def test_an_alpha_that_underflows_the_quantile_is_a_message(self):
+        for alfa in ("1e-200", "1e-161"):
+            with self.subTest(alfa=alfa):
+                p = correr("prueba-varianza", "--n", "2", "--desv", "1", "--objetivo", "1", "--escala", "desv",
+                           "--alfa", alfa)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("--alfa es demasiado pequeño", p.stderr)
+                self.assertNotIn("Traceback", p.stderr)
+
     def test_the_scale_of_the_target_is_required(self):
         p = correr("prueba-varianza", "--n", "5", "--desv", "1", "--objetivo", "1")
         self.assertNotEqual(p.returncode, 0)
@@ -195,6 +204,10 @@ class PruebaSigno(unittest.TestCase):
         self.assertNotIn("no se rechaza H0 (sin evidencia suficiente)", r["decision"])
         one_sided = ok("prueba-signo", "--objetivo", "0", "--alternativa", "mayor", filas=[1, 2, 3, 4, 5])
         self.assertAlmostEqual(one_sided["p"], 1 / 32, places=6)  # 5 values are enough for one tail
+
+    def test_the_median_keeps_its_figures(self):
+        r = ok("prueba-signo", "--objetivo", "1000000", filas=[1000000.3, 1000000.4, 1000000.5])
+        self.assertEqual(r["mediana"], 1000000.4)
 
     def test_nothing_left_stops_and_ignored_rows_are_reported(self):
         p = correr("prueba-signo", "--objetivo", "3", filas=[3, 3, 3])
