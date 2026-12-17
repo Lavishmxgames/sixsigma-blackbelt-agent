@@ -32,6 +32,7 @@ Español: [SECURITY.es.md](SECURITY.es.md)
 | Date of the authorization | To be confirmed |
 | Types of data covered, such as measurements, defects, costs and names | To be confirmed |
 | Claude account used, personal or company | To be confirmed |
+| What is removed or anonymized before the agent reads a file: names, customers, part numbers, costs | To be confirmed |
 
 ## Protections in place
 

@@ -32,6 +32,7 @@ English: [SECURITY.md](SECURITY.md)
 | Fecha de la autorización | Por confirmar |
 | Tipos de datos que cubre, como mediciones, defectos, costos y nombres | Por confirmar |
 | Cuenta de Claude que se usa, personal o de empresa | Por confirmar |
+| Qué se quita o anonimiza antes de que el agente lea un archivo: nombres, clientes, números de parte, costos | Por confirmar |
 
 ## Protecciones activas
 
