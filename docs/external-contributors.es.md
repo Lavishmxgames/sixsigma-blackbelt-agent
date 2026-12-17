@@ -4,7 +4,7 @@ English: [external-contributors.md](external-contributors.md)
 
 Gracias por tu interés. Esta guía es corta.
 
-* El repositorio es público. Por ahora, solo los colaboradores pueden abrir issues y pull requests
+* El repositorio es público. Cualquier persona con cuenta de GitHub puede abrir un issue. Por ahora, solo los colaboradores pueden abrir pull requests
 * La licencia MIT permite a cualquiera hacer un fork del repositorio y usarlo, ver [LICENSE](../LICENSE)
 * Para reportar una vulnerabilidad en privado, ver [SECURITY.es.md](../SECURITY.es.md)
 
