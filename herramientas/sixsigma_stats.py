@@ -3498,6 +3498,172 @@ def cmd_prueba_proporciones(a):
     return prueba_2_proporciones(x1, n1, x2, n2, a.alfa, a.alternativa, a.metodo, nombres)
 
 
+# ------------------------------------------------- pruebas de un parámetro
+# References:
+# * One sample Z, sigma known: z = (mean - mu0) / (sigma / sqrt(n)) (Montgomery and Runger, Applied
+#   Statistics and Probability for Engineers, sec. 9-2).
+# * One variance: chi2 = (n - 1) s^2 / sigma0^2 with n - 1 degrees of freedom and the chi-square interval
+#   (same book, sec. 9-4 and 8-3). Two sided p = 2 * min(lower tail, upper tail). Both assume normal data.
+#   Minitab also reports Bonett's method, which the script does not have.
+# * Sign test: exact binomial with p = 0.5 on the values that differ from the target (same book, sec. 9-9).
+
+def _exigir_finito(v, nombre: str, positivo: bool = False) -> None:
+    if v is not None and (not math.isfinite(v) or (positivo and v <= 0)):
+        sys.exit(f"Error: {nombre} debe ser un número{' mayor que 0' if positivo else ''}.")
+
+
+def _validar_un_parametro(a, resumidos: tuple[str, ...]) -> None:
+    """A test of one parameter takes a file with --col or the summarized data, never a mix of both."""
+    if not 0 < a.alfa < 1:
+        sys.exit("Error: --alfa debe estar entre 0 y 1 (por ejemplo 0.05).")
+    dados = [o for o in resumidos if getattr(a, o) is not None]
+    opciones = ", ".join(f"--{o}" for o in resumidos)
+    if a.archivo is not None:
+        if not a.col:
+            sys.exit("Error: con un archivo usa --col (la columna de mediciones).")
+        if dados:
+            sys.exit(f"Error: {opciones} son para datos resumidos; con un archivo no aplican.")
+    elif a.col:
+        sys.exit("Error: --col es para un archivo; falta el archivo.")
+    elif not dados:
+        sys.exit(f"Error: da un archivo con --col, o los datos resumidos ({opciones}).")
+
+
+def _exigir_calculo(*valores: float) -> None:
+    """Values so large that the arithmetic overflows: the test did not run and there is no verdict."""
+    if not all(math.isfinite(v) for v in valores):
+        sys.exit("Error: no se pudo calcular la prueba: revisa que los datos no tengan valores fuera de escala.")
+
+
+def _n_resumido(a, minimo: int) -> int:
+    n = _entero_no_negativo(a.n, "--n")
+    if n < minimo:
+        sys.exit(f"Error: esta prueba necesita --n de al menos {minimo}.")
+    return n
+
+
+def cmd_prueba_z(a):
+    _validar_un_parametro(a, ("n", "media"))
+    _exigir_finito(a.objetivo, "--objetivo")
+    _exigir_finito(a.sigma, "--sigma", positivo=True)
+    _exigir_finito(a.media, "--media")
+    avisos = []
+    x = None
+    if a.archivo is not None:
+        x = columna(leer(a.archivo), a.col, minimo=1)
+        n, media = int(len(x)), float(x.mean())
+        if n > 1 and sin_variacion(x, x):
+            avisos.append(f"Todos los valores de '{a.col}' son iguales: revisa que sea la columna de mediciones "
+                          "y la resolución del instrumento.")
+    else:
+        if a.media is None:
+            sys.exit("Error: con datos resumidos da --n y --media.")
+        n, media = _n_resumido(a, 1), a.media
+    ee = a.sigma / math.sqrt(n)
+    z = (media - a.objetivo) / ee
+    _exigir_calculo(media, ee, z)
+    p = _p_normal(z, a.alternativa)
+    bajo, alto = _ic_normal_prop(media, ee, a.alfa, a.alternativa)
+    afirmacion = ("la media difiere del objetivo" if a.alternativa == "distinto"
+                  else f"la media es {a.alternativa} que el objetivo")
+    res = {"tipo": "Z de 1 muestra (sigma conocida)", "H0": f"media = {a.objetivo}",
+           "alternativa": _texto_alt(a.alternativa, "media", f"{a.objetivo}"),
+           "n": n, "media": r_sig(media), "sigma_conocida": a.sigma, "error_estandar": r_sig(ee),
+           "intervalo_confianza_media": _texto_ic(bajo, alto, 1 - a.alfa, False),
+           "estadistico_z": r(z), "p": r_p(p, a.alfa), "decision": decision(p, a.alfa),
+           "supuestos": "Sigma del proceso conocida (histórica, no la de esta muestra) y datos normales o una "
+                        "muestra grande. Si sigma sale de estos datos, usa prueba-t --objetivo.",
+           "interpretacion": _lectura_p(p, a.alfa, afirmacion)}
+    if x is not None:
+        if n > 1:
+            res["desv_muestral"] = r_sig(float(x.std()))
+        res["normalidad"] = normalidad_supuesto(x)
+    if avisos:
+        res["advertencias"] = avisos
+    return res
+
+
+def cmd_prueba_varianza(a):
+    _validar_un_parametro(a, ("n", "desv", "varianza"))
+    _exigir_finito(a.objetivo, "--objetivo", positivo=True)
+    _exigir_finito(a.desv, "--desv", positivo=True)
+    _exigir_finito(a.varianza, "--varianza", positivo=True)
+    x = None
+    if a.archivo is not None:
+        x = columna(leer(a.archivo), a.col)
+        if sin_variacion(x, x):
+            sys.exit(f"Error: todos los valores de '{a.col}' son iguales: no hay variación y la prueba de una "
+                     "varianza no se puede calcular. Revisa la columna y la resolución del instrumento.")
+        n, s2 = int(len(x)), float(x.var())
+    else:
+        if a.desv is None and a.varianza is None:
+            sys.exit("Error: con datos resumidos da --n y además --desv o --varianza de la muestra.")
+        n, s2 = _n_resumido(a, 2), a.varianza if a.varianza is not None else a.desv * a.desv
+    var0 = a.objetivo * a.objetivo if a.escala == "desv" else a.objetivo
+    if var0 == 0:  # a tiny deviation squared underflows
+        _exigir_calculo(math.nan)
+    gl = n - 1
+    chi2 = gl * s2 / var0
+    _exigir_calculo(s2, var0, chi2)
+    abajo, arriba = float(stats.chi2.cdf(chi2, gl)), float(stats.chi2.sf(chi2, gl))
+    p = {"menor": abajo, "mayor": arriba, "distinto": min(1.0, 2 * min(abajo, arriba))}[a.alternativa]
+    cola = a.alfa / 2 if a.alternativa == "distinto" else a.alfa
+    bajo = None if a.alternativa == "menor" else gl * s2 / float(stats.chi2.isf(cola, gl))
+    alto = None if a.alternativa == "mayor" else gl * s2 / float(stats.chi2.ppf(cola, gl))
+    nombre = "desviación estándar" if a.escala == "desv" else "varianza"
+    afirmacion = (f"la {nombre} difiere del objetivo" if a.alternativa == "distinto"
+                  else f"la {nombre} es {a.alternativa} que el objetivo")
+    raiz = lambda v: None if v is None else r_sig(math.sqrt(v))
+    res = {"tipo": "prueba de 1 varianza (chi-cuadrada)", "H0": f"{nombre} = {a.objetivo}",
+           "alternativa": _texto_alt(a.alternativa, nombre, f"{a.objetivo}"), "n": n,
+           "desv_muestral": r_sig(math.sqrt(s2)), "varianza_muestral": r_sig(s2), "gl": gl,
+           "estadistico_chi2": r(chi2), "p": r_p(p, a.alfa), "decision": decision(p, a.alfa),
+           "intervalo_confianza_desv": {"nivel_confianza": r(1 - a.alfa), "inferior": raiz(bajo),
+                                        "superior": raiz(alto)},
+           "intervalo_confianza_varianza": {"nivel_confianza": r(1 - a.alfa), "inferior": r_sig(bajo),
+                                            "superior": r_sig(alto)},
+           "supuestos": "Datos normales. La prueba y el intervalo chi-cuadrada son muy sensibles a que no lo sean, "
+                        "también con muestras grandes.",
+           "interpretacion": _lectura_p(p, a.alfa, afirmacion)}
+    if x is None:
+        res["advertencias"] = ["Con datos resumidos no se puede revisar la normalidad: confírmala con los datos."]
+    else:
+        res["normalidad"] = normalidad_supuesto(x)
+        if res["normalidad"].get("veredicto") != "normal":
+            res["advertencias"] = ["La normalidad no está verificada en estos datos: el valor p y el intervalo "
+                                   "no son confiables como definitivos."]
+    return res
+
+
+def cmd_prueba_signo(a):
+    if not 0 < a.alfa < 1:
+        sys.exit("Error: --alfa debe estar entre 0 y 1 (por ejemplo 0.05).")
+    _exigir_finito(a.objetivo, "--objetivo")
+    x = columna(leer(a.archivo), a.col, minimo=1)
+    abajo, arriba = int((x < a.objetivo).sum()), int((x > a.objetivo).sum())
+    n = abajo + arriba
+    if n == 0:
+        sys.exit(f"Error: todos los valores de '{a.col}' son iguales a {a.objetivo}: no queda ninguno para la "
+                 "prueba del signo.")
+    p = float(stats.binomtest(arriba, n, 0.5, alternative=ALTERNATIVAS_PROP[a.alternativa]).pvalue)
+    p_min = min(1.0, (2 if a.alternativa == "distinto" else 1) * 0.5 ** n)
+    afirmacion = ("la mediana difiere del objetivo" if a.alternativa == "distinto"
+                  else f"la mediana es {a.alternativa} que el objetivo")
+    concluyente = p_min < a.alfa
+    res = {"tipo": "prueba del signo de 1 muestra", "metodo": "binomial exacta con p = 0.5",
+           "H0": f"mediana = {a.objetivo}", "alternativa": _texto_alt(a.alternativa, "mediana", f"{a.objetivo}"),
+           "n": int(len(x)), "mediana": r_sig(float(x.median())),
+           "conteos": {"debajo": abajo, "iguales": int(len(x)) - n, "arriba": arriba}, "n_efectivo": n,
+           "p": r_p(p, a.alfa),
+           "decision": decision(p, a.alfa) if concluyente else decision_no_concluyente(p, p_min, a.alfa),
+           "interpretacion": (_lectura_p(p, a.alfa, afirmacion) if concluyente else
+                              f"No se puede concluir: con {n} valores distintos del objetivo el menor valor p "
+                              f"posible es {p_min:.4g}, no menor que {a.alfa}."),
+           "supuestos": "Observaciones independientes. No supone normalidad ni simetría, y tiene menos potencia "
+                        "que la prueba t o que Wilcoxon cuando sus supuestos se cumplen."}
+    return res
+
+
 def cmd_regresion(a):
     """Least squares regression. The fit is made with x and y centered at their means and then brought back
     to the original scale. With large x that vary little (x = 100000001 to 100000012) the raw design matrix
@@ -5134,6 +5300,33 @@ def main():
                    help="distinto (dos colas), menor o mayor; con 2 grupos compara el primero contra el segundo")
     s.add_argument("--metodo", choices=["exacto", "fisher", "normal"],
                    help="Si no se da: normal cuando se cumplen las condiciones, y si no exacto (1) o Fisher (2)")
+    def un_parametro(s, resumidos: bool = True):
+        """Options shared by the tests of one parameter."""
+        if resumidos:  # the file is optional: the summarized data can replace it
+            s.add_argument("archivo", nargs="?", help="CSV o Excel (o usa los datos resumidos sin archivo)")
+            s.add_argument("--n", type=float, help="Tamaño de muestra (datos resumidos)")
+        s.add_argument("--col", required=not resumidos, help="Columna de mediciones")
+        s.add_argument("--alfa", type=float, default=ALFA)
+        s.add_argument("--alternativa", choices=list(ALTERNATIVAS_PROP), default="distinto",
+                       help="distinto (dos colas), menor o mayor")
+
+    s = nuevo("prueba-z", cmd_prueba_z, "Prueba Z de 1 muestra (sigma conocida)", archivo=False)
+    un_parametro(s)
+    s.add_argument("--objetivo", type=float, required=True, help="Media contra la que se compara")
+    s.add_argument("--sigma", type=float, required=True, help="Desviación estándar conocida del proceso")
+    s.add_argument("--media", type=float, help="Media de la muestra (datos resumidos)")
+    s = nuevo("prueba-varianza", cmd_prueba_varianza, "Prueba de 1 varianza o desviación estándar (chi-cuadrada)",
+              archivo=False)
+    un_parametro(s)
+    s.add_argument("--objetivo", type=float, required=True, help="Valor contra el que se compara, ver --escala")
+    s.add_argument("--escala", choices=["desv", "varianza"], required=True,
+                   help="Qué es --objetivo: una desviación estándar (desv) o una varianza")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--desv", type=float, help="Desviación estándar de la muestra (datos resumidos)")
+    g.add_argument("--varianza", type=float, help="Varianza de la muestra (datos resumidos)")
+    s = nuevo("prueba-signo", cmd_prueba_signo, "Prueba del signo de 1 muestra para la mediana")
+    un_parametro(s, resumidos=False)
+    s.add_argument("--objetivo", type=float, required=True, help="Mediana contra la que se compara")
     s = nuevo("correlacion", cmd_correlacion, "Correlación de Pearson y Spearman entre 2 o más columnas")
     s.add_argument("--col", nargs="+", required=True, help="2 o más columnas numéricas")
     s.add_argument("--grafica", help="Ruta PNG de salida con la dispersión")

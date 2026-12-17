@@ -112,7 +112,7 @@ class Mapa(unittest.TestCase):
                     self.assertIn(nombre, comandos_del_script())
 
     def test_the_missing_course_material_and_the_open_issues_are_named(self):
-        for frase in ("#186", "#179", "Faltan por recibir", "no se suben al repositorio"):
+        for frase in ("#179", "Faltan por recibir", "no se suben al repositorio"):
             with self.subTest(frase=frase):
                 self.assertIn(frase, self.texto)
 
