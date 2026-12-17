@@ -26,6 +26,9 @@ El curso se imparte con Minitab. El agente calcula con `herramientas/sixsigma_st
 | `gage-estabilidad` | Carta de control del patrón medido en el tiempo. Minitab no tiene un menú único (verificar) | `--col`, `--subgrupo`, `--referencia` | Puntos fuera de control del patrón |
 | `kappa` | Estadísticas > Herramientas de calidad > Estudio de Gage > Análisis del sistema de medición por atributos (verificar) | `--parte`, `--evaluador`, `--resultado`, `--estandar` | Kappa por evaluador, contra el estándar y del sistema |
 | `prueba-t` | Estadísticas > Estadísticas básicas > t de 1 muestra o t de 2 muestras | `--col`, `--grupo`, `--objetivo` | Diferencia, estadístico t y valor p. El método por defecto es Welch, sin suponer varianzas iguales |
+| `prueba-z` | Estadísticas > Estadísticas básicas > Z de 1 muestra (verificar) | `--col`, `--objetivo`, `--sigma`, `--n`, `--media` | Estadístico Z, valor p e intervalo de la media |
+| `prueba-varianza` | Estadísticas > Estadísticas básicas > 1 varianza (verificar) | `--col`, `--objetivo`, `--escala`, `--n`, `--desv`, `--varianza` | Estadístico chi cuadrada, valor p e intervalo. Minitab da además el método de Bonett, que el script no tiene: compara la línea de chi cuadrada |
+| `prueba-signo` | Estadísticas > No paramétricos > Signos de 1 muestra (verificar) | `--col`, `--objetivo` | Conteos debajo, iguales y arriba, mediana y valor p. El script usa siempre la binomial exacta; con muestras grandes Minitab puede usar una aproximación normal |
 | `pareada` | Estadísticas > Estadísticas básicas > t pareada | `--antes`, `--despues` | Diferencia media y valor p |
 | `anova` | Estadísticas > ANOVA > Unidireccional (verificar) | `--col`, `--grupo`, `--tukey` | F y valor p. `--tukey` da las comparaciones por pares |
 | `varianzas` | Estadísticas > Estadísticas básicas > Prueba de varianzas iguales (verificar) | `--col`, `--grupo` | Valor p de Levene y de Bartlett |
@@ -53,9 +56,9 @@ Los números de esta sección salen del script, corrido sobre los datos inventad
 * La regla de aceptación del Gage R&R y del Kappa es la del checklist (M2) y no la que Minitab sugiera en su salida
 
 ## Pruebas del curso que el script no tiene
-* Z de 1 muestra (sigma conocida), prueba de 1 varianza y prueba del signo: el issue #186 las pide
 * Ryan-Joiner (normalidad): el script usa Anderson-Darling y Shapiro-Wilk
-* Hasta que existan, no las calcules a mano. Dile al Green Belt que el comando falta, y usa la prueba más cercana que sí está, diciendo la diferencia
+* Bonett para 1 varianza: el script usa chi cuadrada, que supone datos normales
+* No calcules a mano lo que falta. Dile al Green Belt que el comando falta, y usa la prueba más cercana que sí está, diciendo la diferencia
 
 ## Mapa del curso
 La tabla sigue los títulos de las carpetas y de los módulos del curso. No copia su contenido.
@@ -67,7 +70,7 @@ La tabla sigue los títulos de las carpetas y de los módulos del curso. No copi
 | 1. Definir y Medir | Medir II: análisis del sistema de medición, datos continuos y discretos | M | M2 | `gage-rr`, `gage-sesgo`, `gage-linealidad`, `gage-estabilidad`, `kappa` |
 | 1. Definir y Medir | Medir III: entender los datos, métodos gráficos, capacidad | M | M3, M4, M5 | `resumen`, `normalidad`, `carta-imr`, `capacidad`, `sigma` |
 | 2. Lean Manufacturing | Fundamentos, desperdicios, herramientas Lean y mapa de flujo de valor | M, I | M6 | Las plantillas Lean están en el issue #179 |
-| 3. Analizar | Fundamentos de la prueba de hipótesis y pruebas de un parámetro | A | A3, A4, A6 | `prueba-t`, `prueba-proporciones`, `tamano-muestra`, `normalidad` |
+| 3. Analizar | Fundamentos de la prueba de hipótesis y pruebas de un parámetro | A | A3, A4, A6 | `prueba-z`, `prueba-t`, `prueba-proporciones`, `prueba-varianza`, `prueba-signo`, `tamano-muestra`, `normalidad` |
 | 3. Analizar | Pruebas de dos parámetros | A | A3, A4, A5 | `prueba-t`, `pareada`, `anova`, `varianzas`, `prueba-proporciones` |
 | 3. Analizar | Pruebas no paramétricas | A | A3, A4 | `mann-whitney`, `kruskal`, `wilcoxon`, `chi2` |
 | 3. Analizar | Transición a Mejorar | A, I | A5, I1 | `regresion`, `correlacion` |

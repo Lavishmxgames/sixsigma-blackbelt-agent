@@ -4,7 +4,7 @@
 
 | Y \ X | X discreta (grupos) | X continua |
 |---|---|---|
-| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`; `mood` si hay colas largas) · varianzas: **Levene** | **Correlación / regresión** |
+| **Y continua** | 1 muestra vs. objetivo: **prueba t 1 muestra** (media; `prueba-z` si sigma es conocida, `prueba-signo` para la mediana, `prueba-varianza` para la dispersión) · 2 grupos: **prueba t 2 muestras** (o `mann-whitney` si no normal) · 2 mediciones del mismo objeto: **t pareada** (o `wilcoxon` si las diferencias no son normales) · 3+ grupos: **ANOVA** (o `kruskal`; `mood` si hay colas largas) · varianzas: **Levene** | **Correlación / regresión** |
 | **Y discreta** (pasa/falla, categorías) | **Chi-cuadrada** · proporciones: **prueba de proporciones** | **Regresión logística** |
 
 ## Si el Green Belt trabaja con Minitab
@@ -196,6 +196,21 @@ Comando `prueba-proporciones` de `herramientas/sixsigma_stats.py`.
 * Los resultados pueden diferir de Minitab (por defecto usa proporciones separadas en la z de 2 proporciones y Blaker ajustado en el exacto de 1 proporción) y no se comparó con él.
 * No rechazar H0 con pocos datos no prueba que las proporciones sean iguales: revisa el intervalo y corre `tamano-muestra` con `--n`.
 * Una columna de resultados debe tener 2 valores. Con más, corrige los datos: contar "todo lo demás" como bueno esconde errores de captura.
+
+## Pruebas de un parámetro
+
+| Pregunta | Comando |
+|---|---|
+| ¿La media es distinta del objetivo y la sigma del proceso ya se conoce? | `prueba-z --objetivo --sigma` |
+| ¿La media es distinta del objetivo y la sigma sale de la muestra? | `prueba-t --objetivo` |
+| ¿La variación es distinta de un valor? | `prueba-varianza --objetivo --escala desv` (o `varianza`) |
+| ¿La mediana es distinta del objetivo, sin suponer normalidad ni simetría? | `prueba-signo --objetivo` |
+
+* `prueba-z` y `prueba-varianza` aceptan un archivo con `--col` o datos resumidos (`--n` con `--media`, `--desv` o `--varianza`), no ambos
+* La hipótesis de una cola (`--alternativa menor` o `mayor`) se define antes de ver los datos. El intervalo es entonces una cota de un solo lado
+* `prueba-z`: la sigma conocida viene del historial del proceso. Si se calcula de la misma muestra, la prueba correcta es la t
+* `prueba-varianza`: supone datos normales y es muy sensible a que no lo sean, también con muestras grandes. Con la normalidad no verificada no presentes el valor p como definitivo. Con datos resumidos no se puede revisar. El script no tiene el método de Bonett
+* `prueba-signo`: descarta los datos iguales al objetivo y usa la binomial exacta. Con pocos datos puede que ningún resultado baje de 0.05 (con 5 datos el menor valor p de dos colas es 0.0625): la salida dice que no se puede concluir
 
 ## Tamaño de muestra y potencia
 
