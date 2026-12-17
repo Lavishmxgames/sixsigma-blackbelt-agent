@@ -3,6 +3,8 @@
 Cada dimensión se califica de 0 a 4 y se multiplica por su peso.
 0 = ausente · 1 = muy débil · 2 = parcial · 3 = adecuado · 4 = ejemplar
 
+Si el proyecto es del programa de certificación Green Belt, revisa también [certificacion-greenbelt.md](certificacion-greenbelt.md).
+
 | Dimensión | Peso | Qué se evalúa |
 |---|---|---|
 | 1. Definición del problema y alcance | 3 | Problema medible, Y bien definida, meta SMART, alcance manejable |
@@ -26,6 +28,6 @@ Suma de pesos = 25 → puntaje máximo 25 × 4 = 100.
 | 55 a 69 | En desarrollo | Corregir hallazgos y re-auditar |
 | < 55 | Insuficiente | Fallas metodológicas de fondo |
 
-**Regla:** cualquier hallazgo crítico abierto impide el nivel "Sólido" o mayor, sin importar el puntaje.
+**Regla:** cualquier hallazgo crítico abierto impide el nivel "Sólido" o mayor, sin importar el puntaje. En un proyecto del programa de certificación, un requisito `Confirmado` sin cumplir también impide declararlo certificable.
 
 Para proyectos que aún no cierran, califica solo las dimensiones de las fases completadas y reporta el puntaje como porcentaje de lo evaluable.
