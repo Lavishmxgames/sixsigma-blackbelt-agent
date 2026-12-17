@@ -98,9 +98,19 @@ class Corredor(unittest.TestCase):
         for senal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(senal=senal):
                 codigo, empezados, terminados, segundos = self.interrumpir(senal)
-                self.assertNotEqual(codigo, 0)
+                self.assertEqual(codigo, -signal.SIGINT)  # the KeyboardInterrupt path, not killed by the signal
                 self.assertEqual((empezados, terminados), (2, 0))
                 self.assertLess(segundos, 10)
+
+    def test_a_second_signal_cannot_cut_the_cleanup_short(self):
+        anteriores = {s: signal.getsignal(s) for s in corredor.SENALES}
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                corredor.interrumpir(signal.SIGTERM, None)
+            self.assertEqual([signal.getsignal(s) for s in corredor.SENALES], [signal.SIG_IGN] * len(anteriores))
+        finally:
+            for s, anterior in anteriores.items():
+                signal.signal(s, anterior)
 
     @unittest.skipIf(sys.platform == "win32", "sends POSIX signals")
     def test_an_ignored_hangup_stays_ignored(self):
