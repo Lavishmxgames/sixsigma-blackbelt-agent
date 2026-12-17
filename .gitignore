@@ -12,10 +12,43 @@ proyectos/*
 !proyectos/ejemplo-plantillas-nuevas/
 
 # Minitab files carry the data of the project inside: ignored wherever they are (ADR 0003)
-*.mpx
-*.mpj
-*.mwx
-*.mtw
+*.[mM][pP][xX]
+*.[mM][pP][jJ]
+*.[mM][wW][xX]
+*.[mM][tT][wW]
+# Excel, CSV and similar files hold data: ignored in every folder, in any letter case
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xXmMbB]
+*.[xX][lL][tT]
+*.[xX][lL][tT][xXmM]
+*.[xX][lL][aA][mM]
+*.[oO][dD][sS]
+*.[fF][oO][dD][sS]
+# Versioned on purpose, one by one: templates, invented examples and test data.
+# Add a line here only for a new file with no company data
+!plantillas/fmea.csv
+!plantillas/matriz-causa-efecto.csv
+!plantillas/matriz-pugh.csv
+!plantillas/registro-pruebas-hipotesis.csv
+!proyectos/ejemplo-dmaic/datos/control.csv
+!proyectos/ejemplo-dmaic/datos/estratificado.csv
+!proyectos/ejemplo-dmaic/datos/gage-rr.csv
+!proyectos/ejemplo-dmaic/datos/linea-base.csv
+!proyectos/ejemplo-dmaic/datos/piloto-antes-despues.csv
+!proyectos/ejemplo-dmaic/datos/piloto-despues.csv
+!proyectos/ejemplo-dmaic/entregables/a1-matriz-causa-efecto.csv
+!proyectos/ejemplo-dmaic/entregables/i2-fmea-solucion.csv
+!proyectos/ejemplo-plantillas-nuevas/datos/control.csv
+!proyectos/ejemplo-plantillas-nuevas/datos/estratificado.csv
+!proyectos/ejemplo-plantillas-nuevas/datos/gage-rr.csv
+!proyectos/ejemplo-plantillas-nuevas/datos/linea-base.csv
+!proyectos/ejemplo-plantillas-nuevas/datos/piloto-antes-despues.csv
+!proyectos/ejemplo-plantillas-nuevas/datos/piloto-despues.csv
+!proyectos/ejemplo-plantillas-nuevas/entregables/a1-amef.csv
+!proyectos/ejemplo-plantillas-nuevas/entregables/a2-registro-pruebas-hipotesis.csv
+!tests/datos/verificacion/tickets.csv
 
 # Sistema / editor
 .DS_Store
