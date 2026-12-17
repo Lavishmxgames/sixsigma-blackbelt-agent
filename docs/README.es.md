@@ -17,3 +17,4 @@ English: [README.md](README.md)
   * [0005](adr/0005-agents-merge-when-the-owner-asks.es.md): los agentes fusionan cuando el dueño lo pide
   * [0006](adr/0006-mit-license.es.md): el proyecto usa la licencia MIT
   * [0007](adr/0007-data-check-as-a-skill.es.md): la verificación de datos es un skill
+  * [0008](adr/0008-public-repository-and-old-emails.es.md): el repositorio sigue público y los correos antiguos quedan en el historial

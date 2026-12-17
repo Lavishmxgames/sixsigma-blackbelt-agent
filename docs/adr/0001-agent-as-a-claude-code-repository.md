@@ -23,6 +23,6 @@ Español: [0001-agent-as-a-claude-code-repository.es.md](0001-agent-as-a-claude-
 
 ## Consequences
 
-* Every user needs Claude Code and access to this private repository
+* Every user needs Claude Code and a copy of this repository
 * The criteria in `conocimiento/` can be reviewed like code
 * A claude.ai Project can still be made later from the same files for people who do not use Claude Code
