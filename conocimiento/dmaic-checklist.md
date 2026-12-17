@@ -2,6 +2,7 @@
 
 Los criterios marcados (crítico) son obligatorios: sin ellos la fase no se aprueba.
 Ajusta este archivo a los estándares de tu organización: es la fuente de verdad del agente.
+Si el proyecto es del programa de certificación Green Belt, revisa también [certificacion-greenbelt.md](certificacion-greenbelt.md).
 
 ## D: Define
 

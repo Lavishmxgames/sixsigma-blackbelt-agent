@@ -3,6 +3,8 @@
 Se usa para **diseñar** un proceso, producto o servicio nuevo, o rediseñar uno que no se puede mejorar con DMAIC.
 Los criterios marcados (crítico) son obligatorios.
 
+Si el proyecto es del programa de certificación Green Belt, revisa también [certificacion-greenbelt.md](certificacion-greenbelt.md).
+
 ## D: Define
 
 | # | Criterio | Evidencia esperada |

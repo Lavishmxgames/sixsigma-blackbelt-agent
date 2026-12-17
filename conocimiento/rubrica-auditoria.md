@@ -3,6 +3,8 @@
 Cada dimensión se califica de 0 a 4 y se multiplica por su peso.
 0 = ausente · 1 = muy débil · 2 = parcial · 3 = adecuado · 4 = ejemplar
 
+Si el proyecto es del programa de certificación Green Belt, revisa también [certificacion-greenbelt.md](certificacion-greenbelt.md).
+
 | Dimensión | Peso | Qué se evalúa |
 |---|---|---|
 | 1. Definición del problema y alcance | 3 | Problema medible, Y bien definida, meta SMART, alcance manejable |
