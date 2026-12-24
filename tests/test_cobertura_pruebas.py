@@ -276,6 +276,12 @@ class Plantilla(unittest.TestCase):
         self.assertIn("al menos el 50 %", t)
         self.assertIn("Una prueba sin acción no cuenta", t)
 
+    def test_the_50_percent_rule_is_marked_to_confirm_until_the_program_confirms_it(self):
+        # Remove this test in the same change that confirms P2 with the official document
+        for ruta in (GUIA, RAIZ / "plantillas" / "lista-entregables.md"):
+            with self.subTest(archivo=ruta.name):
+                self.assertIn("por confirmar", ruta.read_text(encoding="utf-8"))
+
     def test_the_tollgate_skill_and_the_guide_mention_the_check(self):
         skill = (RAIZ / ".claude" / "skills" / "revision-tollgate" / "SKILL.md").read_text(encoding="utf-8")
         guia = (RAIZ / "conocimiento" / "guia-herramientas-estadisticas.md").read_text(encoding="utf-8")
