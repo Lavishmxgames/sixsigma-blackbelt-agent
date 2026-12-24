@@ -15,7 +15,7 @@ Acompaña a `registro-pruebas-hipotesis.csv`: una fila por prueba, ligada a una 
 * `Acción en el AMEF`: qué se hace con la causa por esta prueba. Si la prueba no apoya la causa, escribe qué se decide y por qué. Una prueba sin acción no cuenta
 
 ## Cobertura
-* El programa de certificación Green Belt pide pruebas de hipótesis para al menos el 50 % de las X del AMEF
+* El programa de certificación Green Belt pediría pruebas de hipótesis para al menos el 50 % de las X del AMEF. Requisito por confirmar con el documento oficial del programa
 * Revísalo con:
 
 ```bash
