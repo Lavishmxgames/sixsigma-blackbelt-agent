@@ -14,7 +14,7 @@ description: Auditar un proyecto Six Sigma completo (todas las fases hasta la ac
 3. **Verifica los datos y las cifras** con el skill `verificacion-datos` y **recalcula** con el skill `analisis-estadistico`: línea base, capacidad antes/después, MSA, pruebas de hipótesis y la mejora. Anota diferencias.
 4. **Revisa los beneficios.** ¿El ahorro tiene cálculo explícito, supuestos razonables y validación de Finanzas? Distingue ahorro duro (en el estado de resultados) de suave (evitado, capacidad liberada).
 5. **Revisa las revisiones de tollgate previas** en `revisiones/`: ¿se cerraron las condiciones?
-6. **Puntúa** con `conocimiento/rubrica-auditoria.md`.
+6. **Puntúa** con `conocimiento/rubrica-auditoria.md`. Si el proyecto es del programa de certificación Green Belt, revisa también `conocimiento/certificacion-greenbelt.md` y reporta cada requisito.
 7. **Escribe el reporte** en `proyectos/<proyecto>/revisiones/AAAA-MM-DD-auditoria.md`:
 
 ```markdown

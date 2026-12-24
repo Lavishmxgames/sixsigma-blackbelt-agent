@@ -127,7 +127,7 @@ Se usa cuando la Y es pasa/falla o una categoría y la decide una persona o un e
 
 ## Cobertura de pruebas de hipótesis sobre el AMEF
 
-* El programa de certificación Green Belt pide pruebas de hipótesis para al menos el 50 % de las X del AMEF, cada una con su acción
+* El programa de certificación Green Belt pediría pruebas de hipótesis para al menos el 50 % de las X del AMEF, cada una con su acción. Requisito por confirmar (P2 en `certificacion-greenbelt.md`): no lo presentes como confirmado
 * Registra cada prueba en `plantillas/registro-pruebas-hipotesis.csv` y revisa la cobertura con `herramientas/cobertura_pruebas.py amef.csv registro.csv`
 * El script cuenta filas completas (causa, valor p entre 0 y 1, conclusión y acción). No calcula estadística ni revisa que la prueba sea la correcta
 
