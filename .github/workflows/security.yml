@@ -29,10 +29,22 @@ jobs:
     name: Dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # Temporary, issue #225: pillow 13.0.0 (ImageMath, GHSA-rr9w-vmjp-9cg9) has no fixed release yet
+      # and this repository does not use ImageMath. Remove this line and the ignore date check below
+      # when a fixed pillow is released. The check fails after the review date so it cannot be forgotten
+      PILLOW_IGNORE: --ignore-vuln GHSA-rr9w-vmjp-9cg9
+      PILLOW_IGNORE_UNTIL: '20270131'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that the temporary pillow ignore has not expired
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt "$PILLOW_IGNORE_UNTIL" ]; then
+            echo "The temporary pillow ignore expired on $PILLOW_IGNORE_UNTIL. Review issue #225." >&2
+            exit 1
+          fi
       # pip picks different releases for each Python, so both ends that CI tests are audited
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -40,7 +52,7 @@ jobs:
       - name: Audit what a Python 3.11 user installs
         run: |
           python -m pip install pip-audit
-          python -m pip_audit -r herramientas/requirements.txt
+          python -m pip_audit -r herramientas/requirements.txt $PILLOW_IGNORE
       # Runs even if the 3.11 audit failed, so one run shows both results
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: ${{ !cancelled() }}
@@ -50,4 +62,4 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python -m pip install pip-audit
-          python -m pip_audit -r herramientas/requirements.txt
+          python -m pip_audit -r herramientas/requirements.txt $PILLOW_IGNORE
