@@ -24,7 +24,7 @@ Esta lista sigue la que pide el programa de certificación. Se envía firmada y 
 | Measure | Estadística descriptiva | Datos históricos de al menos el año anterior al inicio, tendencia central, dispersión, histogramas, cajas, cartas de control e interpretación | | |
 | Measure | Validación del sistema de medición | Estudio R y R con el procedimiento, o una justificación de la confiabilidad de los datos | | |
 | Measure | Habilidad del proceso | Cp, Cpk, nivel sigma y DPMO, con interpretación | | |
-| Analyze | Pruebas de hipótesis | Análisis interpretados, para al menos el 50 % de las X del AMEF, cada una con su acción en el AMEF | | |
+| Analyze | Pruebas de hipótesis | Análisis interpretados, para al menos el 50 % de las X del AMEF, cada una con su acción en el AMEF (requisito por confirmar) | | |
 | Improve | DOE | Descripción paso a paso en el formato visto en clase, análisis e interpretación, base de las acciones y de las tolerancias de las X | | |
 | Control | Mapa del proceso mejorado | | | |
 | Control | AMEF con el RPN recalculado | | | |

@@ -5,7 +5,7 @@ Uso: python herramientas/cobertura_pruebas.py AMEF.csv REGISTRO.csv [--minimo 50
 
 Cuenta cuántas causas del AMEF tienen una prueba de hipótesis completa en el registro
 (plantillas/registro-pruebas-hipotesis.csv) y avisa si la cobertura baja del mínimo (50 % por defecto,
-el que pide el programa de certificación Green Belt). Solo cuenta filas: no calcula ninguna estadística.
+el que pediría el programa de certificación Green Belt, por confirmar). Solo cuenta filas: no calcula ninguna estadística.
 
 Una prueba cuenta cuando su fila tiene la causa, un valor p numérico entre 0 y 1, la conclusión y la acción
 en el AMEF. Una fila incompleta o con una causa que no está en el AMEF no cuenta, y se lista aparte.
